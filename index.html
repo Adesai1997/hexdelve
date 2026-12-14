@@ -1,0 +1,611 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Hexdelve</title>
+<meta name="claude:search" content="Hexdelve is a turn-based co-op dungeon crawler on a hex grid for up to six heroes. Players start or join a party with a short code, each picks heroes such as a knight, mage or cleric, then the party explores procedurally generated floors and fights tactical battles where enemy numbers and strength scale with party size. Pixel-art sprites on a dark violet dungeon map, in the spirit of Stolen Realm or a tactics roguelike.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@500;700&family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#17122b;--bg2:#211a3b;--bg3:#2c2350;--line:#3d3266;--ink:#f2ede4;--mute:#b9afd2;--acc:#ff4f6d;--ally:#4fd1c5;--gold:#f4c542;--px:"Pixelify Sans",ui-monospace,monospace}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:var(--px);font-weight:700;line-height:1.05;margin:0}
+h2{font-size:26px;margin:28px 0 12px}h3{font-size:18px;margin:18px 0 8px}
+.wrap{max-width:1240px;margin:0 auto;padding:0 20px 40px}
+.btn{font:600 16px Inter,sans-serif;min-height:44px;padding:10px 18px;border-radius:10px;border:2px solid var(--acc);background:var(--acc);color:#1a0b14;cursor:pointer}
+.btn:hover{filter:brightness(1.08)}.btn:disabled{opacity:.45;cursor:not-allowed}
+.btn.ghost{background:transparent;color:var(--ink);border-color:var(--line)}.btn.big{font-size:18px;padding:12px 22px}
+:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
+input{font:16px Inter,sans-serif;min-height:44px;padding:8px 12px;border-radius:10px;border:2px solid var(--line);background:var(--bg);color:var(--ink)}
+.note{color:var(--mute);font-size:14px}
+[hidden]{display:none!important}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+claude-header{display:block;background:var(--bg2);border-bottom:1px solid var(--line)}
+.bar{display:flex;align-items:center;gap:14px;padding:8px 20px;min-height:52px;flex-wrap:wrap}
+.brand{font-family:var(--px);font-size:24px;color:var(--gold);text-decoration:none}
+.where{color:var(--mute);font-size:14px}
+</style>
+<claude-header><div class="bar"><a class="brand" href="#">Hexdelve</a><span id="where" class="where">Co-op dungeon crawl</span></div></claude-header>
+
+<style>
+.hero{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:28px;align-items:center;max-width:1240px;margin:0 auto;padding:28px 20px}
+.pvw{background:#0d0a18;border-radius:16px;border:1px solid var(--line);overflow:hidden;line-height:0}
+#pv{width:100%;display:block}
+.pitch h1{font-size:52px;color:var(--ink)}.pitch h1 b{color:var(--acc)}
+.pitch p{font-size:17px;color:var(--mute);max-width:46ch}
+.card{background:var(--bg2);border:1px solid var(--line);border-radius:14px;padding:18px;display:grid;gap:12px;margin-top:18px}
+#joinf{display:flex;gap:8px}#joinf input{flex:1;text-transform:uppercase;letter-spacing:.12em}
+.link{background:none;border:0;color:var(--ally);font:600 15px Inter,sans-serif;cursor:pointer;padding:8px 0;text-align:left;min-height:44px}
+.open{display:grid;gap:8px}
+.orow{display:flex;align-items:center;gap:14px;background:var(--bg2);border:1px solid var(--line);border-radius:12px;padding:10px 14px;flex-wrap:wrap}
+.orow b{font-family:var(--px);font-size:22px;letter-spacing:.08em;color:var(--gold)}.orow span{color:var(--mute);flex:1}
+.steps{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}
+.step{background:var(--bg2);border-top:4px solid var(--ally);border-radius:12px;padding:16px}
+.step h3{margin:0 0 6px;color:var(--ally)}.step p{margin:0;color:var(--mute);font-size:15px}
+@media(max-width:860px){.hero{grid-template-columns:minmax(0,1fr)}.steps{grid-template-columns:repeat(2,minmax(0,1fr))}.pitch h1{font-size:40px}}
+</style>
+<section id="home">
+  <div class="hero">
+    <div class="pvw"><canvas id="pv" aria-label="A procedurally generated dungeon floor with a party of six heroes"></canvas></div>
+    <div class="pitch">
+      <h1>Delve <b>together.</b></h1>
+      <p>Turn-based co-op on a hex grid. Up to six heroes, a new dungeon every run, and foes that grow with the size of your party.</p>
+      <div class="card">
+        <button id="newp" class="btn big">Start a new party</button>
+        <form id="joinf"><input id="joinc" maxlength="5" placeholder="Party code" autocomplete="off" aria-label="Party code"><button class="btn ghost">Join</button></form>
+        <button id="solo" class="link">Play solo on this device</button>
+        <p id="netnote" class="note">Connecting…</p>
+      </div>
+    </div>
+  </div>
+  <div class="wrap">
+    <div id="openbox"><h2>Open parties</h2><div id="open" class="open"><p class="note">Looking for parties…</p></div></div>
+    <h2>How a run plays</h2>
+    <div class="steps">
+      <div class="step"><h3>Gather</h3><p>Start a party and send friends the code. Everyone opens this same page.</p></div>
+      <div class="step"><h3>Pick heroes</h3><p>Each player adds one or more heroes. Six heroes at most, from six classes.</p></div>
+      <div class="step"><h3>Explore</h3><p>Walk freely through the dark. Chests, shrines and stairs wait in side rooms.</p></div>
+      <div class="step"><h3>Fight</h3><p>When foes see you, combat starts. Every hero acts in any order, then the dungeon answers.</p></div>
+    </div>
+    <p class="note">Three floors, a boss at the bottom. Bigger parties meet more foes with more health, scaled per hero the way Stolen Realm does it.</p>
+  </div>
+</section>
+
+<section id="wait" hidden><div class="wrap"><h2 id="waitt">Opening party…</h2><p id="waitp" class="note"></p><button class="btn ghost" id="waitb">Back to start</button></div></section>
+
+<style>
+.lobtop{display:flex;align-items:center;gap:20px;justify-content:space-between;background:var(--bg3);border-radius:16px;padding:20px 24px;margin-top:24px;flex-wrap:wrap}
+.kick{margin:0;color:var(--mute);font-size:14px}
+.code{font-family:var(--px);font-size:52px;letter-spacing:.14em;color:var(--gold);line-height:1}
+.cols{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:28px}
+.heroes{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
+.hc{background:var(--bg2);border:1px solid var(--line);border-left:5px solid var(--oc);border-radius:12px;padding:10px;display:flex;gap:10px;align-items:center;position:relative}
+.hc canvas{flex:none;image-rendering:pixelated}.hc b{display:block;font-size:15px}.hc small{color:var(--mute)}
+.hc .x{position:absolute;top:2px;right:2px;background:none;border:0;color:var(--mute);font-size:20px;width:36px;height:36px;cursor:pointer}
+.empty{border:2px dashed var(--line);border-radius:12px;padding:16px;color:var(--mute)}
+#addf{display:grid;gap:12px}
+.classes{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:10px}
+.cls{background:var(--bg2);border:2px solid var(--line);border-radius:12px;padding:12px;cursor:pointer;text-align:left;color:var(--ink);font:14px/1.4 Inter,sans-serif;display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 10px}
+.cls[aria-pressed=true]{border-color:var(--ally);background:var(--bg3)}
+.cls canvas{grid-row:span 2;image-rendering:pixelated}.cls b{font-family:var(--px);font-size:19px}.cls span{color:var(--mute)}.cls em{grid-column:1/-1;font-style:normal;color:var(--mute);font-size:13px}
+.srow{display:grid;grid-template-columns:76px minmax(0,1fr) 160px;gap:10px;align-items:center;padding:6px 8px;border-radius:8px;font-size:14px;color:var(--mute)}
+.srow.on{background:var(--bg3);color:var(--ink);font-weight:600}
+.sbar{height:12px;background:var(--bg);border-radius:6px;overflow:hidden}.sbar i{display:block;height:100%;background:var(--acc)}
+.lobbtns{display:flex;gap:10px;margin-top:18px;flex-wrap:wrap}
+@media(max-width:860px){.cols{grid-template-columns:minmax(0,1fr)}.code{font-size:40px}}
+</style>
+<section id="lobby" hidden><div class="wrap">
+  <div class="lobtop">
+    <div><p class="kick">Party code</p><div id="lcode" class="code"></div><p id="lsub" class="note">Friends open this page and enter the code to join.</p></div>
+    <button id="copyc" class="btn ghost">Copy code</button>
+  </div>
+  <div class="cols">
+    <div>
+      <h2>The party <span id="lcount" class="note"></span></h2>
+      <div id="lheroes" class="heroes"></div>
+      <h2>Add a hero</h2>
+      <form id="addf">
+        <input id="hname" maxlength="16" placeholder="Hero name" aria-label="Hero name">
+        <div id="classes" class="classes"></div>
+        <div><button class="btn" id="addb">Add hero</button></div>
+      </form>
+    </div>
+    <div>
+      <h2>Enemy scaling</h2>
+      <p class="note">Each hero adds foes to every room and toughens them, so a full party of six faces about three and a half times the foes of a lone hero, each one tougher.</p>
+      <div id="scal"></div>
+      <div class="lobbtns"><button id="startb" class="btn big">Enter the dungeon</button><button id="leave" class="btn ghost">Leave party</button></div>
+      <p id="lnote" class="note"></p>
+    </div>
+  </div>
+</div></section>
+
+<style>
+.hud{display:flex;gap:10px 22px;align-items:center;padding:10px 20px;background:var(--bg3);flex-wrap:wrap;font-size:15px}
+.hud b{font-family:var(--px);font-size:20px;color:var(--gold)}
+.pill{padding:3px 10px;border-radius:99px;background:var(--bg);font-weight:600}.pill.c{background:var(--acc);color:#1a0b14}
+.play{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:0;align-items:start}
+.mapw{overflow:auto;background:#0d0a18;position:relative;max-height:calc(100vh - 110px)}
+#cv{display:block;touch-action:manipulation;cursor:pointer}
+.hint{position:sticky;left:0;bottom:0;padding:8px 14px;background:rgba(13,10,24,.85);color:var(--mute);font-size:14px}
+.side{padding:14px 16px 30px;border-left:1px solid var(--line);background:var(--bg2);min-height:100%}
+.sel{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 12px;align-items:center}
+.sel canvas{grid-row:span 3;image-rendering:pixelated}.sel b{font-family:var(--px);font-size:22px}
+.hpb{height:8px;margin-top:3px;background:var(--bg);border-radius:5px;overflow:hidden}.hpb i{display:block;height:100%;background:var(--ally)}
+.stats{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0 4px}.chip{font-size:13px;padding:2px 8px;border-radius:6px;background:var(--bg3)}
+.sk{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 8px;width:100%;text-align:left;background:var(--bg3);border:2px solid transparent;color:var(--ink);border-radius:10px;padding:9px 12px;margin-top:8px;cursor:pointer;font:14px/1.35 Inter,sans-serif;min-height:44px}
+.sk b{font-size:15px}.sk small{grid-column:1/-1;color:var(--mute)}.sk span{color:var(--gold);font-weight:700}
+.sk[aria-pressed=true]{border-color:var(--acc)}.sk:disabled{opacity:.4;cursor:not-allowed}
+.turn{margin-top:14px;padding:12px;border-radius:12px;background:var(--bg);display:grid;gap:8px}
+.prow{display:grid;grid-template-columns:12px minmax(0,1fr) 70px;gap:8px;align-items:center;padding:6px 6px;border-radius:8px;cursor:pointer;font-size:14px}
+.prow:hover,.prow.on{background:var(--bg3)}.prow>i{width:12px;height:12px;border-radius:50%}.prow.dn{opacity:.5}
+.log{list-style:none;margin:0;padding:0;font-size:13px;color:var(--mute);max-height:240px;overflow:auto}
+.log li{padding:3px 0;border-bottom:1px solid var(--bg3)}.log .warn{color:var(--acc)}.log .loot{color:var(--gold)}.log .good{color:var(--ally)}.log .big{color:var(--ink);font-weight:600}.log .bad{color:var(--acc);font-weight:700}
+.over{position:fixed;inset:0;background:rgba(10,6,20,.8);display:grid;place-items:center;z-index:5;padding:20px}
+.ovc{background:var(--bg2);border:2px solid var(--gold);border-radius:18px;padding:28px;max-width:440px;text-align:center}
+.ovc h2{font-size:44px;margin:0 0 10px;color:var(--gold)}
+.toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:10px;font-weight:600;z-index:9;max-width:90vw}
+@media(max-width:900px){.play{grid-template-columns:minmax(0,1fr)}.side{border-left:0}.mapw{max-height:70vh}}
+</style>
+<section id="game" hidden>
+  <div class="hud"><b id="gfloor"></b><span id="gmode" class="pill"></span><span id="gcode" class="note"></span><span id="gwait" class="note"></span></div>
+  <div class="play">
+    <div class="mapw" id="mapw"><canvas id="cv" aria-label="Dungeon map"></canvas><div id="hint" class="hint"></div></div>
+    <aside class="side">
+      <div id="selcard"></div>
+      <div id="actions"></div>
+      <div id="turnbox"></div>
+      <h3>Party</h3><div id="party"></div>
+      <h3>Log</h3><ol id="log" class="log"></ol>
+    </aside>
+  </div>
+  <div id="over" class="over" hidden><div class="ovc"><h2 id="ovt"></h2><p id="ovp"></p><button id="ovb" class="btn big">Back to the party room</button></div></div>
+</section>
+<div id="toast" class="toast" hidden role="status"></div>
+
+<script>
+{
+// ===== utilities
+const $=s=>document.querySelector(s);
+const el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e};
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+const clone=o=>JSON.parse(JSON.stringify(o));
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+function rng(seed){let a=seed>>>0;return()=>{a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+const ri=(R,a,b)=>a+Math.floor(R()*(b-a+1));
+const pk=(R,a)=>a[Math.floor(R()*a.length)];
+
+// ===== hex grid: odd-r offset, pointy top
+const W=26,H=18,SQ=Math.sqrt(3),FLOORS=3,SIGHT=6;
+const I=(x,y)=>y*W+x,inb=(x,y)=>x>=0&&y>=0&&x<W&&y<H;
+const cube=(x,y)=>{const q=x-((y-(y&1))>>1);return[q,y,-q-y]};
+const hd=(x1,y1,x2,y2)=>{const a=cube(x1,y1),b=cube(x2,y2);return Math.max(Math.abs(a[0]-b[0]),Math.abs(a[1]-b[1]),Math.abs(a[2]-b[2]))};
+const DE=[[1,0],[0,-1],[-1,-1],[-1,0],[-1,1],[0,1]],DO=[[1,0],[1,-1],[0,-1],[-1,0],[0,1],[1,1]];
+const nb=(x,y)=>(y&1?DO:DE).map(d=>[x+d[0],y+d[1]]).filter(p=>inb(p[0],p[1]));
+function cround(q,r,s){let a=Math.round(q),b=Math.round(r),c=Math.round(s);const dq=Math.abs(a-q),dr=Math.abs(b-r),ds=Math.abs(c-s);if(dq>dr&&dq>ds)a=-b-c;else if(dr>ds)b=-a-c;return[a,b]}
+const off=(q,r)=>[q+((r-(r&1))>>1),r];
+function hline(x1,y1,x2,y2){const a=cube(x1,y1),b=cube(x2,y2),n=hd(x1,y1,x2,y2),o=[];for(let i=0;i<=n;i++){const t=n?i/n:0;const c=cround(a[0]+(b[0]-a[0])*t+1e-6,a[1]+(b[1]-a[1])*t+2e-6,a[2]+(b[2]-a[2])*t-3e-6);o.push(off(c[0],c[1]))}return o}
+function los(m,x1,y1,x2,y2){const L=hline(x1,y1,x2,y2);for(let i=1;i<L.length-1;i++)if(!m.t[I(L[i][0],L[i][1])])return false;return true}
+
+// ===== procedural floors
+const MAPS={};
+function getMap(seed,floor){const k=seed+':'+floor;if(MAPS[k])return MAPS[k];let m=null;for(let i=0;!m&&i<30;i++)m=gen(seed+i*977,floor);return MAPS[k]=m}
+function bfsAll(t,sx,sy){const d=new Int16Array(W*H).fill(-1),q=[I(sx,sy)];d[q[0]]=0;for(let i=0;i<q.length;i++){const c=q[i];for(const [a,b] of nb(c%W,(c/W)|0)){const k=I(a,b);if(t[k]&&d[k]<0){d[k]=d[c]+1;q.push(k)}}}return d}
+function cellsWithin(x,y,r,eq){const o=[];for(let yy=Math.max(0,y-r);yy<=Math.min(H-1,y+r);yy++)for(let xx=Math.max(0,x-r-1);xx<=Math.min(W-1,x+r+1);xx++){const d=hd(xx,yy,x,y);if(eq?d===r:d<=r)o.push([xx,yy])}return o}
+function gen(seed,floor){
+  const R=rng(seed*31+floor*7919),t=new Uint8Array(W*H),rooms=[];
+  for(let k=0;k<300&&rooms.length<9;k++){const r=ri(R,2,3),x=ri(R,r+1,W-r-2),y=ri(R,r+1,H-r-2);if(rooms.some(o=>hd(o.x,o.y,x,y)<o.r+r+3))continue;rooms.push({x,y,r})}
+  if(rooms.length<5)return null;
+  rooms.sort((a,b)=>a.x-b.x||a.y-b.y);
+  rooms.forEach(o=>cellsWithin(o.x,o.y,o.r).forEach(c=>t[I(c[0],c[1])]=1));
+  const carve=(a,b)=>hline(a.x,a.y,b.x,b.y).forEach(([x,y])=>{t[I(x,y)]=1;if(R()<.3){const n=pk(R,nb(x,y));if(n[0]>0&&n[1]>0&&n[0]<W-1&&n[1]<H-1)t[I(n[0],n[1])]=1}});
+  for(let i=0;i<rooms.length-1;i++)carve(rooms[i],rooms[i+1]);
+  for(let k=0;k<2;k++){const a=pk(R,rooms),b=pk(R,rooms);if(a!==b)carve(a,b)}
+  const pil=[];
+  rooms.forEach((o,i)=>{if(i&&o.r===3&&R()<.7)for(let k=0;k<2;k++){const c=pk(R,cellsWithin(o.x,o.y,2,true));if(t[I(c[0],c[1])]){t[I(c[0],c[1])]=0;pil.push(c)}}});
+  let d=bfsAll(t,rooms[0].x,rooms[0].y);
+  if(rooms.some(o=>d[I(o.x,o.y)]<0)){pil.forEach(c=>t[I(c[0],c[1])]=1);d=bfsAll(t,rooms[0].x,rooms[0].y)}
+  let end=1;rooms.forEach((o,i)=>{if(d[I(o.x,o.y)]>d[I(rooms[end].x,rooms[end].y)])end=i});
+  rooms.forEach(o=>{o.cells=cellsWithin(o.x,o.y,o.r).filter(c=>t[I(c[0],c[1])]).sort((a,b)=>hd(a[0],a[1],o.x,o.y)-hd(b[0],b[1],o.x,o.y))});
+  return{t,rooms,end};
+}
+
+// ===== content
+const CL={
+  knight:{n:'Knight',role:'Frontline tank',hp:38,pow:2,arm:2,mv:3,sk:['strike','bash','hold']},
+  ranger:{n:'Ranger',role:'Long-range damage',hp:26,pow:2,arm:0,mv:4,sk:['shot','volley','pin']},
+  mage:{n:'Mage',role:'Area damage',hp:22,pow:3,arm:0,mv:3,sk:['bolt','fireball','nova']},
+  cleric:{n:'Cleric',role:'Healer',hp:30,pow:1,arm:1,mv:3,sk:['smite','mend','prayer']},
+  rogue:{n:'Rogue',role:'Flanker',hp:24,pow:2,arm:0,mv:5,sk:['stab','step','venom']},
+  warlock:{n:'Warlock',role:'Curses and drain',hp:25,pow:2,arm:0,mv:3,sk:['drain','doom','swarm']}
+};
+const SK={
+  strike:{n:'Strike',ap:1,r:1,tg:'foe',dmg:5,d:'Hit an adjacent foe.'},
+  bash:{n:'Shield bash',ap:1,r:1,tg:'foe',dmg:3,stun:1,cd:3,d:'Stuns the foe for its next turn.'},
+  hold:{n:'Hold the line',ap:1,tg:'self',guard:1,taunt:1,cd:3,d:'+2 armor, and foes within 5 come for you this round.'},
+  shot:{n:'Arrow',ap:1,r:6,tg:'foe',dmg:4,d:'A shot at range 6.'},
+  volley:{n:'Volley',ap:2,r:6,tg:'hex',aoe:1,dmg:3,cd:3,d:'Arrows rain on a 7-hex area.'},
+  pin:{n:'Pinning shot',ap:1,r:6,tg:'foe',dmg:2,root:2,cd:2,d:'Roots the foe in place for 2 turns.'},
+  bolt:{n:'Arcane bolt',ap:1,r:5,tg:'foe',dmg:3,d:'Magic at range 5.'},
+  fireball:{n:'Fireball',ap:2,r:5,tg:'hex',aoe:1,dmg:6,cd:3,d:'Burns every foe in a 7-hex area.'},
+  nova:{n:'Frost nova',ap:1,tg:'self',aoe:2,dmg:2,root:1,cd:3,d:'Chills and roots every foe within 2.'},
+  smite:{n:'Smite',ap:1,r:2,tg:'foe',dmg:4,d:'Holy strike at range 2.'},
+  mend:{n:'Mend',ap:1,r:4,tg:'ally',heal:9,cd:1,d:'Heals an ally for 9, or lifts a fallen one.'},
+  prayer:{n:'Prayer',ap:2,tg:'self',aoe:3,ally:1,heal:6,cd:4,d:'Heals allies within 3 for 6 and clears ailments.'},
+  stab:{n:'Backstab',ap:1,r:1,tg:'foe',dmg:5,flank:3,d:'+3 damage when another hero stands next to the foe.'},
+  step:{n:'Shadowstep',ap:1,r:4,tg:'hex',tp:1,cd:2,d:'Teleport to an empty hex in sight, up to 4 away.'},
+  venom:{n:'Venom blade',ap:1,r:1,tg:'foe',dmg:2,poison:3,cd:3,d:'Poison: 3 damage a turn for 3 turns.'},
+  drain:{n:'Drain life',ap:1,r:4,tg:'foe',dmg:4,leech:1,d:'Heals you for half the damage dealt.'},
+  doom:{n:'Doom mark',ap:1,r:5,tg:'foe',vuln:2,cd:3,d:'The foe takes 50% more damage for 2 turns.'},
+  swarm:{n:'Bat swarm',ap:2,r:5,tg:'hex',aoe:1,dmg:2,poison:2,cd:3,d:'Bites and poisons foes in a 7-hex area.'},
+  revive:{n:'Revive',ap:1,r:1,tg:'down',d:'Lift an adjacent fallen ally to 30% health.'}
+};
+const FO={
+  goblin:{n:'Goblin',hp:10,dmg:3,mv:4,r:1,c:1},
+  bat:{n:'Cave bat',hp:6,dmg:2,mv:6,r:1,c:.5},
+  archer:{n:'Skeleton archer',hp:8,dmg:3,mv:3,r:5,c:1},
+  shaman:{n:'Goblin shaman',hp:10,dmg:2,mv:3,r:4,c:1.5,healer:5},
+  brute:{n:'Orc brute',hp:18,dmg:5,mv:3,r:1,c:2,arm:1},
+  warden:{n:'The Bone Warden',hp:70,dmg:6,mv:3,r:1,arm:2,boss:1}
+};
+const POOL={1:['goblin','goblin','bat','archer'],2:['goblin','archer','shaman','brute','bat'],3:['archer','shaman','brute','brute','goblin']};
+const ITEMS=[{n:'Iron ring',mhp:5},{n:'Whetstone',pow:1},{n:'Boots of haste',mv:1},{n:'Tower shield',arm:1},{n:'Heartstone',mhp:9},{n:'Ember charm',pow:1,mhp:3},{n:'Warded cloak',arm:1,mhp:3}];
+const itemTxt=it=>[it.mhp&&`+${it.mhp} max HP`,it.pow&&`+${it.pow} power`,it.arm&&`+${it.arm} armor`,it.mv&&`+${it.mv} move`].filter(Boolean).join(', ');
+// Party-size scaling: more foes per room, more health and a little more damage per hero
+const scale=n=>({hp:1+.12*(n-1),dmg:1+.06*(n-1),bud:.9+.9*n});
+
+// ===== game state (pure functions over a plain object)
+const uidStr=()=>Math.random().toString(36).slice(2,9);
+function newState(code,by){return{v:1,code,by,phase:'lobby',created:Date.now(),seed:1,floor:1,mode:'explore',round:0,heroes:[],foes:[],loot:[],seen:'',ready:{},log:[],fx:[],rev:0}}
+function mkHero(owner,name,cls){const h={id:'h'+uidStr(),owner,name,cls};resetHero(h);return h}
+function resetHero(h){const c=CL[h.cls];Object.assign(h,{lvl:1,hp:c.hp,mhp:c.hp,pow:c.pow,arm:c.arm,mv:c.mv,x:0,y:0,ap:0,mp:0,cd:{},st:{},down:false,items:[]})}
+const log=(S,t,k)=>{S.log.push({t,k:k||''});if(S.log.length>40)S.log.splice(0,S.log.length-40)};
+const fx=(S,x,y,s,c)=>S.fx.push({x,y,s:String(s),c});
+const mapOf=S=>getMap(S.seed,S.floor);
+const live=S=>S.heroes.filter(h=>!h.down);
+const heroAt=(S,x,y)=>S.heroes.find(h=>h.x===x&&h.y===y);
+const foeAt=(S,x,y)=>S.foes.find(f=>f.hp>0&&f.x===x&&f.y===y);
+const occupied=(S,x,y)=>!!(heroAt(S,x,y)||foeAt(S,x,y));
+const own=(S,uid,id)=>S.heroes.find(h=>h.id===id&&h.owner===uid);
+const canAct=(S,uid)=>S.phase==='play'&&!(S.mode==='combat'&&S.ready[uid]);
+
+function vis(S){const m=mapOf(S),v=new Set();for(const h of S.heroes){if(h.down)continue;for(const [x,y] of cellsWithin(h.x,h.y,SIGHT))if(los(m,h.x,h.y,x,y))v.add(I(x,y))}return v}
+function reveal(S){const v=vis(S),a=S.seen.split('');v.forEach(i=>a[i]='1');S.seen=a.join('');return v}
+function wake(S,v){const g=new Set();S.foes.forEach(f=>{if(!f.awake&&v.has(I(f.x,f.y)))g.add(f.g)});let w=false;S.foes.forEach(f=>{if(!f.awake&&g.has(f.g)){f.awake=true;w=true}});if(w&&S.mode==='explore')startCombat(S);return w}
+function startCombat(S){S.mode='combat';S.round=1;S.ready={};S.heroes.forEach(h=>{h.ap=h.down?0:2;h.mp=h.down?0:h.mv;h.cd={}});log(S,'Foes spotted. Combat begins.','warn')}
+function endCombat(S){S.mode='explore';S.ready={};S.heroes.forEach(h=>{if(h.down){h.down=false;h.hp=Math.ceil(h.mhp*.25)}else h.hp=Math.min(h.mhp,h.hp+Math.ceil(h.mhp*.3));h.cd={};h.st={}});log(S,'The chamber falls silent. The party catches its breath.','good')}
+
+function mkFoe(S,kind,c,g,awake){const b=FO[kind],sc=scale(S.heroes.length),fl=1+.3*(S.floor-1),hp=Math.round(b.hp*sc.hp*fl);S.foes.push({id:'f'+uidStr(),kind,x:c[0],y:c[1],hp,mhp:hp,dmg:Math.round((b.dmg+S.floor-1)*sc.dmg),arm:b.arm||0,awake:!!awake,g,st:{}})}
+function populate(S){
+  const m=mapOf(S),R=rng(S.seed*13+S.floor*101),f=S.floor,sc=scale(S.heroes.length);
+  S.foes=[];S.loot=[];S.seen='0'.repeat(W*H);S.mode='explore';S.round=0;S.ready={};
+  const taken=new Set(),put=rm=>{for(const c of rm.cells){const k=I(c[0],c[1]);if(!taken.has(k)){taken.add(k);return c}}return null};
+  S.heroes.forEach(h=>{const c=put(m.rooms[0]);h.x=c[0];h.y=c[1]});
+  let shrine=false;
+  m.rooms.forEach((rm,i)=>{
+    if(!i)return;
+    if(i===m.end){const c=put(rm);if(f<FLOORS)S.loot.push({k:'stairs',x:c[0],y:c[1]});else mkFoe(S,'warden',c,i)}
+    else if(R()<.45){const c=put(rm);S.loot.push({k:'chest',x:c[0],y:c[1]})}
+    else if(!shrine&&R()<.6){shrine=true;const c=put(rm);S.loot.push({k:'shrine',x:c[0],y:c[1]})}
+    if(i===m.end||R()<.85){let b=sc.bud*(1+.2*(f-1))*(i===m.end&&f===FLOORS?.6:1),guard=0;
+      while(b>.25&&guard++<14){const k=pk(R,POOL[f]);if(FO[k].c>b+.5)continue;const c=put(rm);if(!c)break;mkFoe(S,k,c,i);b-=FO[k].c}}
+  });
+}
+function startRun(S){S.phase='play';S.floor=1;S.seed=(Math.random()*1e9)|0;S.log=[];S.heroes.forEach(resetHero);populate(S);log(S,'The party descends into the Hollow Depths. Floor 1.','big');const v=reveal(S);wake(S,v)}
+function toLobby(S){S.phase='lobby';S.foes=[];S.loot=[];S.log=[];S.mode='explore';S.ready={};S.heroes.forEach(resetHero)}
+
+function heal(S,t,n){if(t.down){t.down=false;t.hp=Math.min(t.mhp,n);log(S,`${t.name} is back on their feet.`,'good')}else t.hp=Math.min(t.mhp,t.hp+n);fx(S,t.x,t.y,'+'+n,'#4fd1c5')}
+function hitFoe(S,h,f,b){let d=b+h.pow-(f.arm||0);if(f.st.vuln)d=Math.ceil(d*1.5);d=Math.max(1,d);f.hp-=d;fx(S,f.x,f.y,'-'+d,'#ff4f6d');if(f.hp<=0){f.hp=0;log(S,`${FO[f.kind].n} falls to ${h.name}.`,'good');if(FO[f.kind].boss){S.phase='won';log(S,'The Bone Warden crumbles. The Depths are yours.','big')}}return d}
+function cleanup(S){S.foes=S.foes.filter(f=>f.hp>0);if(S.phase==='play'&&S.mode==='combat'&&!S.foes.some(f=>f.awake))endCombat(S)}
+function pickup(S,h){const l=S.loot.find(o=>o.x===h.x&&o.y===h.y&&!o.used&&o.k!=='stairs');if(!l)return;l.used=true;
+  if(l.k==='chest'){const it=pk(rng(S.seed+h.x*97+h.y*13+S.floor),ITEMS);if(it.mhp){h.mhp+=it.mhp;h.hp+=it.mhp}if(it.pow)h.pow+=it.pow;if(it.arm)h.arm+=it.arm;if(it.mv)h.mv+=it.mv;h.items.push(it.n);log(S,`${h.name} opens a chest: ${it.n} (${itemTxt(it)}).`,'loot');fx(S,h.x,h.y,it.n,'#f4c542')}
+  else{S.heroes.forEach(o=>{if(o.down){o.down=false;o.hp=Math.ceil(o.mhp*.3)}else o.hp=Math.min(o.mhp,o.hp+Math.ceil(o.mhp*.5))});log(S,`${h.name} touches the shrine. The party is restored.`,'loot');fx(S,h.x,h.y,'restored','#4fd1c5')}}
+
+function paths(S,h){const m=mapOf(S),lim=S.mode==='combat'?h.mp:999,d=new Int16Array(W*H).fill(-1),p=new Int32Array(W*H).fill(-1),s=I(h.x,h.y),q=[s];d[s]=0;
+  for(let i=0;i<q.length;i++){const c=q[i];if(d[c]>=lim)continue;for(const [a,b] of nb(c%W,(c/W)|0)){const k=I(a,b);if(d[k]>=0||!m.t[k]||S.seen[k]!=='1'||foeAt(S,a,b))continue;d[k]=d[c]+1;p[k]=c;q.push(k)}}
+  return{d,p}}
+const canEnd=(S,x,y,h)=>{const o=heroAt(S,x,y);return!foeAt(S,x,y)&&(!o||o===h)};
+function doMove(S,uid,hid,x,y){const h=own(S,uid,hid);if(!h||h.down||!canAct(S,uid))return false;const P=paths(S,h),k=I(x,y);if(P.d[k]<=0||!canEnd(S,x,y,h))return false;
+  const path=[];for(let c=k;c!==I(h.x,h.y);c=P.p[c])path.unshift(c);
+  const combat=S.mode==='combat';let last=[h.x,h.y];
+  for(const c of path){const x2=c%W,y2=(c/W)|0;h.x=x2;h.y=y2;if(combat)h.mp--;const other=S.heroes.some(o=>o!==h&&o.x===x2&&o.y===y2);if(!other)last=[x2,y2];const v=reveal(S);
+    if(wake(S,v)&&!combat){if(other){h.x=last[0];h.y=last[1];reveal(S)}h.mp=h.mv;break}}
+  pickup(S,h);return true}
+
+function inRange(S,h,sk,x,y){if(sk.tg==='self')return x===h.x&&y===h.y;const m=mapOf(S),d=hd(h.x,h.y,x,y);if(!inb(x,y)||d>(sk.r||1)||!m.t[I(x,y)]||S.seen[I(x,y)]!=='1')return false;return d<=1||los(m,h.x,h.y,x,y)}
+function validTarget(S,h,id,x,y){const sk=SK[id];if(!inRange(S,h,sk,x,y))return false;
+  if(sk.tg==='foe')return!!foeAt(S,x,y);
+  if(sk.tg==='ally')return!!heroAt(S,x,y);
+  if(sk.tg==='down'){const a=heroAt(S,x,y);return!!a&&a.down}
+  if(sk.tg==='hex')return sk.tp?!occupied(S,x,y):true;
+  return true}
+const skillOk=(S,h,id)=>S.mode==='combat'&&!h.down&&h.ap>=SK[id].ap&&!h.cd[id];
+function useSkill(S,uid,hid,id,x,y){const h=own(S,uid,hid),sk=SK[id];if(!h||!sk||!canAct(S,uid)||!skillOk(S,h,id))return false;if(id!=='revive'&&!CL[h.cls].sk.includes(id))return false;if(!validTarget(S,h,id,x,y))return false;
+  h.ap-=sk.ap;if(sk.cd)h.cd[id]=sk.cd;log(S,`${h.name} uses ${sk.n}.`);
+  if(sk.tp){h.x=x;h.y=y;fx(S,x,y,'step','#9b6bd6');wake(S,reveal(S));pickup(S,h);return true}
+  if(sk.tg==='down'){const a=heroAt(S,x,y);a.down=false;a.hp=Math.ceil(a.mhp*.3);fx(S,x,y,'revived','#4fd1c5');log(S,`${a.name} is back on their feet.`,'good');return true}
+  if(sk.guard){h.st.guard=1;h.st.taunt=1;fx(S,h.x,h.y,'guard','#c9d3e0')}
+  const cx=sk.tg==='self'?h.x:x,cy=sk.tg==='self'?h.y:y;let tg=[];
+  if(sk.aoe)tg=sk.ally?S.heroes.filter(a=>hd(a.x,a.y,cx,cy)<=sk.aoe):S.foes.filter(f=>f.hp>0&&hd(f.x,f.y,cx,cy)<=sk.aoe);
+  else if(sk.tg==='foe')tg=[foeAt(S,x,y)];else if(sk.tg==='ally')tg=[heroAt(S,x,y)];
+  for(const t of tg){
+    if(sk.heal){heal(S,t,sk.heal);if(sk.ally)t.st={}}
+    if(sk.dmg){let b=sk.dmg;if(sk.flank&&S.heroes.some(o=>o!==h&&!o.down&&hd(o.x,o.y,t.x,t.y)===1)){b+=sk.flank;fx(S,t.x,t.y,'flank','#f4c542')}const d=hitFoe(S,h,t,b);if(sk.leech)heal(S,h,Math.ceil(d/2))}
+    if(S.foes.includes(t)&&t.hp>0){if(sk.stun)t.st.stun=sk.stun;if(sk.root)t.st.root=Math.max(t.st.root||0,sk.root);if(sk.poison){t.st.poison=3;t.st.pd=sk.poison}if(sk.vuln){t.st.vuln=sk.vuln;fx(S,t.x,t.y,'doomed','#d94fa0')}}
+  }
+  cleanup(S);return true}
+
+const owners=S=>[...new Set(live(S).map(h=>h.owner))];
+function endTurn(S,uid){if(S.phase!=='play'||S.mode!=='combat'||S.ready[uid])return false;S.ready[uid]=true;if(owners(S).every(o=>S.ready[o]))enemyPhase(S);return true}
+function forceRound(S,uid){if(S.phase!=='play'||S.mode!=='combat'||!S.ready[uid])return false;log(S,'The round is called early.');enemyPhase(S);return true}
+function descend(S,uid,hid){const h=own(S,uid,hid);if(!h||S.phase!=='play'||S.mode!=='explore')return false;const st=S.loot.find(l=>l.k==='stairs');if(!st||h.x!==st.x||h.y!==st.y)return false;
+  S.floor++;S.heroes.forEach(x=>{x.lvl++;x.mhp+=5;x.pow+=1;if(x.down){x.down=false;x.hp=Math.ceil(x.mhp*.5)}else x.hp=Math.min(x.mhp,x.hp+Math.ceil(x.mhp*.5));x.cd={};x.st={}});
+  populate(S);log(S,`Floor ${S.floor}${S.floor===FLOORS?', the last':''}. Every hero reaches level ${h.lvl}.`,'big');wake(S,reveal(S));return true}
+
+// enemy AI
+const fcanHit=(S,f,x,y,t)=>{const r=FO[f.kind].r,d=hd(x,y,t.x,t.y);return d<=r&&(d<=1||los(mapOf(S),x,y,t.x,t.y))};
+function chooseTarget(S,f){const hs=live(S);if(!hs.length)return null;const tn=hs.filter(h=>h.st.taunt&&hd(h.x,h.y,f.x,f.y)<=5),pool=tn.length?tn:hs;let best=null,bs=1e9;for(const h of pool){const s=hd(h.x,h.y,f.x,f.y)+2*h.hp/h.mhp;if(s<bs){bs=s;best=h}}return best}
+function field(S,src){const m=mapOf(S),d=new Int16Array(W*H).fill(-1),q=[];for(const k of src)if(d[k]<0){d[k]=0;q.push(k)}for(let i=0;i<q.length;i++){const c=q[i];for(const [a,b] of nb(c%W,(c/W)|0)){const k=I(a,b);if(m.t[k]&&d[k]<0){d[k]=d[c]+1;q.push(k)}}}return d}
+function stepToward(S,f,t){const m=mapOf(S),b=FO[f.kind],s=I(f.x,f.y);
+  const df=field(S,cellsWithin(t.x,t.y,b.r).filter(([x,y])=>m.t[I(x,y)]&&fcanHit(S,f,x,y,t)).map(([x,y])=>I(x,y)));
+  const block=k=>S.heroes.some(h=>!h.down&&I(h.x,h.y)===k)||S.foes.some(o=>o!==f&&o.hp>0&&I(o.x,o.y)===k),body=k=>S.heroes.some(h=>I(h.x,h.y)===k);
+  const d=new Int16Array(W*H).fill(-1),q=[s];d[s]=0;let best=s,bs=df[s]<0?1e9:df[s]*10;
+  for(let i=0;i<q.length;i++){const c=q[i];if(df[c]>=0&&df[c]*10+d[c]<bs&&(c===s||!body(c))){bs=df[c]*10+d[c];best=c}if(d[c]>=b.mv)continue;for(const [x,y] of nb(c%W,(c/W)|0)){const k=I(x,y);if(d[k]>=0||!m.t[k]||block(k))continue;d[k]=d[c]+1;q.push(k)}}
+  f.x=best%W;f.y=(best/W)|0}
+function attack(S,f,t){const b=FO[f.kind],ts=b.boss?live(S).filter(h=>hd(h.x,h.y,f.x,f.y)===1):[t];
+  for(const h of ts){const d=Math.max(1,f.dmg-h.arm-(h.st.guard?2:0));h.hp-=d;fx(S,h.x,h.y,'-'+d,'#ff4f6d');if(h.hp<=0){h.hp=0;h.down=true;h.ap=0;h.mp=0;log(S,`${h.name} falls!`,'bad')}}
+  log(S,`${b.n} ${b.r>1?'shoots':b.boss?'cleaves':'hits'} ${ts.map(h=>h.name).join(', ')}.`)}
+const tick=f=>{if(f.st.root)f.st.root--;if(f.st.vuln)f.st.vuln--};
+function enemyPhase(S){const m=mapOf(S),V0=vis(S),hf=field(S,live(S).map(h=>I(h.x,h.y)));log(S,`Enemy turn, round ${S.round}.`,'warn');
+  for(const f of S.foes.slice()){if(f.hp<=0||!f.awake)continue;const b=FO[f.kind];
+    if(!b.boss&&!V0.has(I(f.x,f.y))&&(hf[I(f.x,f.y)]<0||hf[I(f.x,f.y)]>12)){f.awake=false;f.st={};continue}
+    if(f.st.poison){f.hp-=f.st.pd;f.st.poison--;fx(S,f.x,f.y,'-'+f.st.pd,'#9be15d');if(f.hp<=0){f.hp=0;log(S,`${b.n} succumbs to poison.`,'good');if(b.boss){S.phase='won';log(S,'The Bone Warden crumbles. The Depths are yours.','big');return}continue}}
+    if(f.st.stun){f.st.stun--;fx(S,f.x,f.y,'stunned','#f4c542');tick(f);continue}
+    if(b.boss&&S.round%3===0){const free=nb(f.x,f.y).filter(([a,c])=>m.t[I(a,c)]&&!occupied(S,a,c)).slice(0,2);free.forEach(c=>mkFoe(S,'goblin',c,f.g,true));if(free.length)log(S,'The Bone Warden calls up its servants.','warn')}
+    if(b.healer){const w=S.foes.find(o=>o!==f&&o.hp>0&&o.awake&&o.hp<o.mhp&&hd(o.x,o.y,f.x,f.y)<=b.r&&los(m,f.x,f.y,o.x,o.y));if(w){const n=Math.min(w.mhp-w.hp,b.healer+S.floor);w.hp+=n;fx(S,w.x,w.y,'+'+n,'#57b85a');log(S,`${b.n} mends the ${FO[w.kind].n.toLowerCase()}.`);tick(f);continue}}
+    const t=chooseTarget(S,f);if(!t){tick(f);continue}
+    if(!fcanHit(S,f,f.x,f.y,t)&&!f.st.root)stepToward(S,f,t);
+    if(fcanHit(S,f,f.x,f.y,t))attack(S,f,t);
+    tick(f);
+    if(!live(S).length){S.phase='lost';log(S,'The party has fallen.','bad');return}
+  }
+  S.foes=S.foes.filter(f=>f.hp>0);
+  if(!S.foes.some(f=>f.awake)){endCombat(S);return}
+  S.round++;S.ready={};
+  S.heroes.forEach(h=>{if(h.down){h.ap=0;h.mp=0;return}h.ap=2;h.mp=h.mv;for(const k in h.cd)if(--h.cd[k]<=0)delete h.cd[k];if(h.st.guard)h.st.guard--;if(h.st.taunt)h.st.taunt--});
+  wake(S,reveal(S));log(S,`Round ${S.round}. Your move.`)}
+
+// one entry point for every change, so solo and online play run the same rules
+function apply(S,uid,a){S.fx=[];switch(a.t){
+  case'add':if(S.phase!=='lobby'||S.heroes.length>=6||!CL[a.cls])return false;S.heroes.push(mkHero(uid,String(a.name||'').trim().slice(0,16)||CL[a.cls].n,a.cls));return true;
+  case'rm':{if(S.phase!=='lobby')return false;const i=S.heroes.findIndex(h=>h.id===a.id&&h.owner===uid);if(i<0)return false;S.heroes.splice(i,1);return true}
+  case'start':if(S.phase!=='lobby'||!S.heroes.length)return false;startRun(S);return true;
+  case'move':return S.phase==='play'&&doMove(S,uid,a.h,a.x,a.y);
+  case'skill':return S.phase==='play'&&useSkill(S,uid,a.h,a.s,a.x,a.y);
+  case'end':return endTurn(S,uid);
+  case'force':return forceRound(S,uid);
+  case'descend':return descend(S,uid,a.h);
+  case'lobby':if(S.phase==='play')return false;toLobby(S);return true}
+  return false}
+
+// ===== pixel sprites (auto-outlined)
+const PAL={a:'#c9d3e0',A:'#7f8ca3',r:'#d94052',n:'#3f6fd9',y:'#f4c542',s:'#f0c08a',k:'#1b1324',g:'#6cc04a',G:'#2f7a3c',b:'#8b5a2b',B:'#5a3a1e',p:'#9b6bd6',P:'#5b3a8c',c:'#5ad1e6',w:'#f4efe6',h:'#3d3550',m:'#ff5fb0',e:'#ff4d4d',d:'#e6dcc3',D:'#a89f86',o:'#f08a3c'};
+const SPR={
+  knight:["...aaa...","..aaaaa..","..akAka..","..aaaaa..",".nnrrra..","nnnryraa.","nnnrrra.a",".nnrrr..a","...A.A...","..AA.AA.."],
+  ranger:["...GGG...","..GGGGG..","..GsksG.b","..GsssG.b","...ggg..b","..ggggg.b",".sgGgGgsb","...ggg..b","...B.B...","..BB.BB.."],
+  mage:["....P....","...PPP..c","..PPyPP.b",".PPPPPPPb","..sksks.b","...sss..b","..ppppp.b",".spppppsb","..ppppp..","..ppppp.."],
+  cleric:["..yyyyy..","...sss...","..sksks..","...sss...","..wwyww..",".wwyyyww.",".swwywws.","..wwwww..","..wwwww..","..ww.ww.."],
+  rogue:["...hhh...","..hhhhh..","..hrrrh..","..sksks..","...hhh...","a.hhhhh.a","ashhhhhsa","..hhhhh..","...h.h...","..hh.hh.."],
+  warlock:["..d...d..","..dPPPd..","..PPPPP..","..smsms..","...sss...","..PmPmP..",".PPPmPPP.","mPPPPPPP.","..PPPPP..","..PP.PP.."],
+  goblin:["g.ggg.g..",".ggggg...",".gegeg..b",".ggggg..b","..BBB..bb",".BBBBBgb.",".gBBBB...","..BBB....","..g.g....",".gg.gg..."],
+  archer:["...ddd...","..ddddd..","..dkdkd.b","...ddd..b","....d...b","..ddddd.b",".d.ddd.db","...d.d..b","...d.d...","..dd.dd.."],
+  brute:[".GGGGGGG.","GGeGGGeGG","GGGGGGGGG",".GwGGGwG.","BBBBBBBBa","GBBBBBBGa","GBBBBBBGa",".BBBBBB.a",".GG..GG..",".GG..GG.."],
+  shaman:["..r.o.y..","..ggggg.c","..gegeg.b","...ggg..b","..ppppp.b",".gpppppgb","..ppppp.b","..ppppp..","...g.g...","..gg.gg.."],
+  bat:[".........",".........","P.......P","PP.P.P.PP","PPPPPPPPP",".PPePePP.","..P.P.P..",".........",".........","........."],
+  warden:["..ddddd..",".deddded.",".ddddddd.","..dkdkd..","AaaaaaaaA","AdAaaaAdA","d.AaaaA.d","..AaaaA..","..dd.dd..",".ddd.ddd."],
+  chest:[".........",".........",".........",".BBBBBBB.","BbbbbbbbB","ByyyyyyyB","BbbbybbbB","BbbbbbbbB","BBBBBBBBB","........."],
+  shrine:["....c....","...ccc...","...cwc...","..ccccc..","...ccc...","....c....","..ddddd..","..dDDDd..",".ddddddd.","........."]
+};
+const sprC={};
+function sprite(name,px){const k=name+px;if(sprC[k])return sprC[k];const rows=SPR[name],c=document.createElement('canvas');c.width=(rows[0].length+2)*px;c.height=(rows.length+2)*px;const g=c.getContext('2d');
+  g.fillStyle='#120c1c';rows.forEach((r,y)=>[...r].forEach((ch,x)=>{if(ch!=='.')g.fillRect(x*px,y*px,px*3,px*3)}));
+  rows.forEach((r,y)=>[...r].forEach((ch,x)=>{if(ch!=='.'){g.fillStyle=PAL[ch];g.fillRect((x+1)*px,(y+1)*px,px,px)}}));return sprC[k]=c}
+function spriteCanvas(name,px){const s=sprite(name,px),c=document.createElement('canvas');c.width=s.width;c.height=s.height;c.getContext('2d').drawImage(s,0,0);c.setAttribute('aria-hidden','true');return c}
+const OC=['#4fd1c5','#f4c542','#ff8fb1','#6cb6ff','#a3e05f','#ff9d4d'];
+const ownerColor=(S,o)=>{const l=[...new Set(S.heroes.map(h=>h.owner))];return OC[Math.max(0,l.indexOf(o))%OC.length]};
+
+// ===== drawing
+const FLOORC=['#4b4263','#463e5e','#51476a','#4d4466'];
+function geo(s){const pad=s*.9;return{s,pad,w:pad*2+s*SQ*(W+.5),h:pad*2+s*(1.5*(H-1)+2),c:(x,y)=>[pad+s*SQ*(x+.5*(y&1))+s*SQ/2,pad+s+s*1.5*y]}}
+function hexPath(g,cx,cy,s){g.beginPath();for(let i=0;i<6;i++){const a=Math.PI/180*(60*i-30);g.lineTo(cx+s*Math.cos(a),cy+s*Math.sin(a))}g.closePath()}
+function sizeCanvas(cv,s){const G=geo(s),dpr=window.devicePixelRatio||1;cv.width=Math.round(G.w*dpr);cv.height=Math.round(G.h*dpr);cv.style.width=G.w+'px';cv.style.height=G.h+'px';return G}
+function draw(cv,G,S,o){
+  const g=cv.getContext('2d'),dpr=cv.width/G.w,s=G.s,m=mapOf(S),all=!!o.all,V=o.vis||new Set();
+  g.setTransform(dpr,0,0,dpr,0,0);g.imageSmoothingEnabled=false;g.fillStyle='#0d0a18';g.fillRect(0,0,G.w,G.h);
+  for(let y=0;y<H;y++)for(let x=0;x<W;x++){const i=I(x,y);if(!all&&S.seen[i]!=='1'&&!V.has(i))continue;const [cx,cy]=G.c(x,y);
+    if(m.t[i]){hexPath(g,cx,cy,s*.98);g.fillStyle=FLOORC[(i*7+x*3+y)%4];g.fill();g.strokeStyle='#3a3152';g.lineWidth=1;g.stroke()}
+    else{const edge=nb(x,y).some(([a,b])=>m.t[I(a,b)]);if(!edge)continue;hexPath(g,cx,cy,s);g.fillStyle='#2a2145';g.fill();hexPath(g,cx,cy-s*.25,s*.8);g.fillStyle='#3a2f5e';g.fill()}
+    if(!all&&!V.has(i)){hexPath(g,cx,cy,s);g.fillStyle='rgba(13,10,24,.55)';g.fill()}}
+  if(o.hl)for(const [i,col] of o.hl){const [cx,cy]=G.c(i%W,(i/W)|0);hexPath(g,cx,cy,s*.9);g.fillStyle=col;g.fill()}
+  if(o.path&&o.path.length>1){g.strokeStyle='rgba(79,209,197,.9)';g.lineWidth=Math.max(2,s*.12);g.setLineDash([s*.25,s*.2]);g.beginPath();o.path.forEach((c,k)=>{const [px,py]=G.c(c%W,(c/W)|0);k?g.lineTo(px,py):g.moveTo(px,py)});g.stroke();g.setLineDash([])}
+  if(o.aoe)for(const i of o.aoe){const [cx,cy]=G.c(i%W,(i/W)|0);hexPath(g,cx,cy,s*.9);g.strokeStyle='#ff4f6d';g.lineWidth=Math.max(2,s*.1);g.stroke()}
+  const px=Math.max(2,Math.round(s/6.5)),put=(name,x,y,sc)=>{const p=Math.max(2,Math.round(px*(sc||1))),im=sprite(name,p),[cx,cy]=G.c(x,y);g.drawImage(im,Math.round(cx-im.width/2),Math.round(cy+s*.62-im.height))};
+  const shown=(x,y)=>all||V.has(I(x,y))||S.seen[I(x,y)]==='1';
+  for(const l of S.loot){if(!shown(l.x,l.y))continue;const [cx,cy]=G.c(l.x,l.y);
+    if(l.k==='stairs'){for(let k=0;k<4;k++){hexPath(g,cx,cy+k*s*.08,s*(.82-k*.18));g.fillStyle=k%2?'#1b1530':'#0a0714';g.fill()}g.strokeStyle='#f4c542';g.lineWidth=2;hexPath(g,cx,cy,s*.86);g.stroke()}
+    else{g.globalAlpha=l.used?.35:1;put(l.k,l.x,l.y);g.globalAlpha=1}}
+  const units=[...S.foes.filter(f=>all||V.has(I(f.x,f.y))).map(f=>({u:f,foe:1})),...S.heroes.map(h=>({u:h,foe:0}))].sort((a,b)=>a.u.y-b.u.y);
+  for(const {u,foe} of units){const [cx,cy]=G.c(u.x,u.y);
+    g.fillStyle='rgba(0,0,0,.4)';g.beginPath();g.ellipse(cx,cy+s*.5,s*.5,s*.18,0,0,7);g.fill();
+    if(!foe){g.strokeStyle=ownerColor(S,u.owner);g.lineWidth=Math.max(2,s*.1);g.beginPath();g.ellipse(cx,cy+s*.5,s*.55,s*.22,0,0,7);g.stroke()}
+    if(o.sel===u.id){g.strokeStyle='#fff';g.lineWidth=2;hexPath(g,cx,cy,s*.95);g.stroke()}
+    if(u.down){g.globalAlpha=.4}put(foe?u.kind:u.cls,u.x,u.y,foe&&FO[u.kind].boss?1.5:1);g.globalAlpha=1;
+    if(foe&&!u.awake){g.fillStyle='#b9afd2';g.font=`700 ${Math.round(s*.5)}px Inter,sans-serif`;g.fillText('z',cx+s*.35,cy-s*.45)}
+    const bw=s*1.2,bx=cx-bw/2,by=cy+s*.66,fr=u.hp/u.mhp;g.fillStyle='#0d0a18';g.fillRect(bx-1,by-1,bw+2,Math.max(4,s*.16)+2);g.fillStyle=foe?'#ff4f6d':'#4fd1c5';g.fillRect(bx,by,bw*fr,Math.max(4,s*.16));
+    const st=u.st||{},tags=[st.stun&&'#f4c542',st.root&&'#5ad1e6',st.poison&&'#9be15d',st.vuln&&'#d94fa0',st.guard&&'#c9d3e0'].filter(Boolean);tags.forEach((c,k)=>{g.fillStyle=c;g.fillRect(bx+k*(s*.24),by-s*.22,s*.18,s*.14)})}
+  if(o.fx){const now=performance.now();g.textAlign='center';g.font=`700 ${Math.round(Math.max(12,s*.55))}px Inter,sans-serif`;for(const f of o.fx){const t=(now-f.t0)/1300;if(t>1)continue;const [cx,cy]=G.c(f.x,f.y);g.globalAlpha=1-t*t;g.lineWidth=3;g.strokeStyle='#0d0a18';g.strokeText(f.s,cx,cy-s*.9-t*s);g.fillStyle=f.c;g.fillText(f.s,cx,cy-s*.9-t*s)}g.globalAlpha=1;g.textAlign='start'}
+}
+function cellAt(cv,G,e){const r=cv.getBoundingClientRect(),X=(e.clientX-r.left)*(G.w/r.width)-G.pad-G.s*SQ/2,Y=(e.clientY-r.top)*(G.h/r.height)-G.pad-G.s;const q=(SQ/3*X-Y/3)/G.s,rr=(2/3*Y)/G.s,c=cround(q,rr,-q-rr),[x,y]=off(c[0],c[1]);return inb(x,y)?I(x,y):-1}
+
+// ===== app state
+let db=null,user=null,me=null,online=false,canWrite=null,stateRef=null,lockRef=null,unsub=null,openUnsub=null,code=null,S=null,busy=false;
+let sel=null,skillSel=null,hover=-1,pickCls='knight',floats=[],G=null,V=new Set(),seenRev=-1;
+const TAB=uidStr();
+const toastT={};
+function toast(m){const t=$('#toast');t.textContent=m;t.hidden=false;clearTimeout(toastT.t);toastT.t=setTimeout(()=>t.hidden=true,3800)}
+const errMsg=e=>e&&e.code==='invalid_argument'?(canWrite=false,'You can watch, but this page is shared with you read-only. Ask its owner to add you as a Contributor to play.'):e&&e.code==='quota_exceeded'?'The party storage is full. Delete old parties or start fresh.':'Could not reach the party. Try again.';
+function show(v){for(const id of['home','wait','lobby','game'])$('#'+id).hidden=id!==v}
+const who=()=>S&&S.solo?'solo':me;
+const mine=h=>h&&h.owner===who();
+
+function setState(T){const fresh=!S||S.code!==T.code;if(!fresh&&(T.rev||0)<(S.rev||0))return;const newRev=T.rev!==S?.rev;S=T;
+  if(newRev&&S.fx&&S.fx.length&&!fresh){const t0=performance.now();S.fx.forEach((f,k)=>floats.push({...f,t0:t0+k*120}));anim()}
+  if(S.solo)try{localStorage.setItem('hexdelve-solo',JSON.stringify(S))}catch(e){}
+  render()}
+async function act(a){if(!S)return;
+  if(!online||S.solo){const T=clone(S);if(apply(T,who(),a)){T.rev=(T.rev||0)+1;setState(T)}else render();return}
+  if(busy)return;busy=true;document.body.style.cursor='progress';$('#gwait').textContent='…';
+  try{for(let k=0;k<15;k++){const r=await lockRef.acquire({holder:me+'-'+TAB,ttlMs:3000});
+      if(!r.acquired){await sleep(clamp(r.expiresAt?Date.parse(r.expiresAt)-Date.now():400,120,3000)+Math.random()*150);continue}
+      const sn=await stateRef.get();if(!sn.exists){toast('This party no longer exists.');return}
+      const T=clone(sn.data());if(!apply(T,who(),a)){S=T.rev>=(S.rev||0)?clone(sn.data()):S;render();return}
+      T.rev=(T.rev||0)+1;T.at=Date.now();await stateRef.set(T);setState(T);return}
+    toast('Another player is acting. Try again in a moment.')}
+  catch(e){toast(errMsg(e))}
+  finally{busy=false;document.body.style.cursor='';$('#gwait').textContent=''}}
+
+// ===== routing
+function route(){const h=location.hash.slice(1);
+  if(h.startsWith('party-')&&online){openParty(h.slice(6).toLowerCase());return}
+  if(S&&S.solo&&h==='solo'){show(S.phase==='lobby'?'lobby':'game');render();return}
+  closeParty();if(S&&!S.solo)S=null;show('home');homeInit()}
+function closeParty(){if(unsub){unsub();unsub=null}code=null}
+function openParty(c){if(code===c&&unsub)return;closeParty();code=c;S=null;stateRef=db.doc('g/'+c);lockRef=db.doc('lk/'+c);
+  $('#waitt').textContent='Opening party '+c.toUpperCase()+'…';$('#waitp').textContent='';show('wait');
+  const tm=setTimeout(()=>{if(!S)$('#waitp').textContent='The party can’t be reached yet. Check the code, or wait a moment.'},10000);
+  unsub=stateRef.onSnapshot(sn=>{if(!sn.exists){if(!sn.metadata.fromCache){clearTimeout(tm);$('#waitt').textContent='No party called '+c.toUpperCase();$('#waitp').textContent='Check the code with whoever started it.'}return}
+    clearTimeout(tm);const d=sn.data();if(S&&S.code===d.code&&(d.rev||0)<=(S.rev||0))return;setState(clone(d))},
+    ()=>{clearTimeout(tm);$('#waitp').textContent='Lost the connection to this party.'})}
+const CODEA='abcdefghjkmnpqrstuvwxyz23456789';
+const newCode=()=>Array.from({length:5},()=>CODEA[Math.floor(Math.random()*CODEA.length)]).join('');
+async function createParty(){if(!online){startSolo(true);return}if(canWrite===false){toast(errMsg({code:'invalid_argument'}));return}
+  try{let c=newCode();if((await db.doc('g/'+c).get()).exists)c=newCode();await db.doc('g/'+c).set(newState(c,me));location.hash='party-'+c}catch(e){toast(errMsg(e))}}
+function startSolo(fresh){let T=null;if(!fresh)try{T=JSON.parse(localStorage.getItem('hexdelve-solo')||'null')}catch(e){}
+  if(!T){T=newState('solo','solo');T.solo=true}S=T;location.hash='solo';show(S.phase==='lobby'?'lobby':'game');render()}
+
+// ===== home
+let pvDone=false;
+function homeInit(){$('#netnote').textContent=online?(canWrite===false?'This page is shared with you read-only, so you can watch parties but not play. Ask its owner to add you as a Contributor.':'Online. Friends with access to this page can join with your code.'):'Online play isn’t available in this view, so parties stay on this device.';
+  $('#openbox').hidden=!online;drawPreview();
+  if(online&&!openUnsub){openUnsub=db.collection('g').where('phase','==','lobby').limit(30).onSnapshot(sn=>{const box=$('#open');box.replaceChildren();
+      const rows=sn.docs.map(d=>d.data()).filter(d=>d&&d.created>Date.now()-864e5*2).sort((a,b)=>b.created-a.created).slice(0,8);
+      if(!rows.length){box.append(el('p','note','No open parties right now. Start one and share the code.'));return}
+      for(const d of rows){const r=el('div','orow');r.append(el('b','',String(d.code).toUpperCase()),el('span','',`${(d.heroes||[]).length} of 6 heroes · started ${ago(d.created)}`));const b=el('button','btn ghost','Join');b.onclick=()=>location.hash='party-'+d.code;r.append(b);box.append(r)}},
+    ()=>{$('#open').replaceChildren(el('p','note','Open parties can’t be listed right now. Join with a code instead.'))})}}
+const ago=t=>{const m=Math.round((Date.now()-t)/6e4);return m<1?'just now':m<60?m+' min ago':Math.round(m/60)+' h ago'};
+function drawPreview(){const cv=$('#pv'),w=cv.parentElement.clientWidth;if(!w)return;const s=w/(SQ*(W+.5)+1.8),G2=sizeCanvas(cv,s);cv.style.width='100%';cv.style.height='auto';
+  if(!pvDone){const P=newState('pv','x');P.seed=20261213;['knight','ranger','mage','cleric','rogue','warlock'].forEach((c,i)=>P.heroes.push(mkHero('p'+(i%3),'',c)));populate(P);P.foes.forEach(f=>f.awake=true);drawPreview.P=P;pvDone=true}
+  draw(cv,G2,drawPreview.P,{all:true})}
+
+// ===== lobby
+function renderLobby(){const L=S;$('#lcode').textContent=L.solo?'SOLO':String(L.code).toUpperCase();$('#copyc').hidden=!!L.solo;
+  $('#lsub').textContent=L.solo?'A party on this device. Add up to six heroes and play them all yourself.':'Friends open this page and enter the code to join. Each player adds their own heroes.';
+  $('#where').textContent=L.solo?'Solo party':'Party '+String(L.code).toUpperCase();
+  $('#lcount').textContent=`${L.heroes.length} of 6`;
+  const box=$('#lheroes');box.replaceChildren();
+  if(!L.heroes.length)box.append(el('div','empty','No heroes yet. Add one below.'));
+  for(const h of L.heroes){const c=el('div','hc');c.style.setProperty('--oc',ownerColor(L,h.owner));c.append(spriteCanvas(h.cls,4));const t=el('div');t.append(el('b','',h.name),el('small','',CL[h.cls].n+(L.solo?'':mine(h)?' · you':' · ally')));c.append(t);
+    if(mine(h)){const x=el('button','x','×');x.setAttribute('aria-label','Remove '+h.name);x.onclick=()=>act({t:'rm',id:h.id});c.append(x)}box.append(c)}
+  const cb=$('#classes');if(!cb.childElementCount)for(const k in CL){const c=CL[k],b=el('button','cls');b.type='button';b.dataset.k=k;b.append(spriteCanvas(k,4),el('b','',c.n),el('span','',`${c.role} · ${c.hp} HP · move ${c.mv}`),el('em','',c.sk.map(s=>SK[s].n).join(' · ')));b.onclick=()=>{pickCls=k;renderLobby()};cb.append(b)}
+  cb.querySelectorAll('.cls').forEach(b=>b.setAttribute('aria-pressed',b.dataset.k===pickCls));
+  const full=L.heroes.length>=6;$('#addb').disabled=full||canWrite===false;$('#addb').textContent=full?'Party is full':'Add '+CL[pickCls].n;
+  const n=L.heroes.length,sb=$('#scal');sb.replaceChildren();
+  for(let k=1;k<=6;k++){const sc=scale(k),r=el('div','srow'+(k===Math.max(1,n)?' on':''));const bar=el('div','sbar'),i=el('i');i.style.width=(sc.bud/scale(6).bud*100)+'%';bar.append(i);r.append(el('span','',k+(k>1?' heroes':' hero')),bar,el('span','',`~${Math.round(sc.bud)} foes · HP ×${sc.hp.toFixed(2)}`));sb.append(r)}
+  $('#startb').disabled=!n||canWrite===false;
+  $('#lnote').textContent=n?`Damage scales ×${scale(n).dmg.toFixed(2)} for a party of ${n}. Anyone in the party can start the run.`:'Add at least one hero to start.'}
+
+// ===== game screen
+const selHero=()=>S.heroes.find(h=>h.id===sel);
+function ensureSel(){const h=selHero();if(h)return;const m=S.heroes.find(x=>mine(x)&&!x.down)||S.heroes.find(mine)||S.heroes[0];sel=m?m.id:null;skillSel=null}
+function fitMap(){const w=$('#mapw').clientWidth||800,s=clamp(w/(SQ*(W+.5)+1.8),15,34);G=sizeCanvas($('#cv'),s)}
+function overlay(){const h=selHero(),hl=new Map();let path=null,aoe=null;if(!h||S.phase!=='play')return{hl};
+  if(skillSel){const sk=SK[skillSel];for(const [x,y] of cellsWithin(h.x,h.y,sk.r||0))if(validTarget(S,h,skillSel,x,y))hl.set(I(x,y),'rgba(255,79,109,.35)');
+    if(hover>=0){const hx=hover%W,hy=(hover/W)|0;if(validTarget(S,h,skillSel,hx,hy)&&sk.aoe){aoe=cellsWithin(hx,hy,sk.aoe).map(c=>I(c[0],c[1])).filter(i=>mapOf(S).t[i])}}}
+  else if(mine(h)&&!h.down&&canAct(S,who())){const P=paths(S,h);for(let i=0;i<W*H;i++)if(P.d[i]>0&&canEnd(S,i%W,(i/W)|0,h)){hl.set(i,S.mode==='combat'?'rgba(79,209,197,.24)':'rgba(79,209,197,.13)')}
+    if(hover>=0&&P.d[hover]>0){path=[];for(let c=hover;c>=0;c=P.p[c])path.unshift(c)}}
+  return{hl,path,aoe}}
+function redraw(){if(!S||S.phase==='lobby'||!G)return;const o=overlay();draw($('#cv'),G,S,{vis:V,sel,fx:floats,...o})}
+let raf=0;function anim(){if(raf)return;const loop=()=>{const now=performance.now();floats=floats.filter(f=>now-f.t0<1300);redraw();raf=floats.length?requestAnimationFrame(loop):0};raf=requestAnimationFrame(loop)}
+
+function render(){if(!S)return;
+  if(S.phase==='lobby'){show('lobby');renderLobby();return}
+  show('game');$('#where').textContent=S.solo?'Solo run':'Party '+String(S.code).toUpperCase();
+  ensureSel();V=S.phase==='play'?vis(S):new Set([...S.seen].map((c,i)=>c==='1'?i:-1).filter(i=>i>=0));if(!G)fitMap();
+  $('#gfloor').textContent=`Floor ${S.floor} of ${FLOORS}`;const gm=$('#gmode');gm.textContent=S.mode==='combat'?`Combat · round ${S.round}`:'Exploring';gm.className='pill'+(S.mode==='combat'?' c':'');
+  $('#gcode').textContent=S.solo?`${S.heroes.length} heroes`:`Code ${String(S.code).toUpperCase()} · ${S.heroes.length} heroes`;
+  renderSide();redraw();
+  const ov=$('#over');ov.hidden=!(S.phase==='won'||S.phase==='lost');if(!ov.hidden){$('#ovt').textContent=S.phase==='won'?'Victory':'Defeated';$('#ovp').textContent=S.phase==='won'?'The Bone Warden is dust. Gather the party for another descent through a new dungeon.':`The party fell on floor ${S.floor}. Regroup and try a fresh dungeon.`}}
+function bar(fr,col){const b=el('div','hpb'),i=el('i');i.style.width=clamp(fr*100,0,100)+'%';if(col)i.style.background=col;b.append(i);return b}
+function renderSide(){const h=selHero(),sc=$('#selcard'),ac=$('#actions'),tb=$('#turnbox');sc.replaceChildren();ac.replaceChildren();tb.replaceChildren();
+  let hint='';
+  if(h){const c=el('div','sel');c.append(spriteCanvas(h.cls,5),el('b','',h.name),el('span','note',`Level ${h.lvl} ${CL[h.cls].n} · ${S.solo?'yours':mine(h)?'yours':'ally’s'}`));const hb=el('div');hb.append(bar(h.hp/h.mhp),el('small','note',` ${h.hp}/${h.mhp} HP${h.down?' · fallen':''}`));c.append(hb);sc.append(c);
+    const st=el('div','stats');[`Power ${h.pow}`,`Armor ${h.arm+(h.st.guard?2:0)}`,S.mode==='combat'?`AP ${h.ap}/2`:null,S.mode==='combat'?`Move ${h.mp}/${h.mv}`:`Move ${h.mv}`,h.st.taunt?'Taunting':null,...h.items].filter(Boolean).forEach(t=>st.append(el('span','chip',t)));sc.append(st)}
+  if(h&&mine(h)&&S.phase==='play'){
+    if(h.down)hint='This hero has fallen. An ally can revive them, or they rise when the fight ends.';
+    else if(S.mode==='combat'){
+      for(const id of[...CL[h.cls].sk,'revive']){const k=SK[id],b=el('button','sk');b.type='button';b.append(el('b','',k.n),el('span','',k.ap+' AP'),el('small','',(h.cd[id]?`Ready in ${h.cd[id]} round${h.cd[id]>1?'s':''}. `:'')+k.d));b.disabled=!skillOk(S,h,id)||!canAct(S,who());b.setAttribute('aria-pressed',skillSel===id);
+        b.onclick=()=>{if(k.tg==='self'){act({t:'skill',h:h.id,s:id,x:h.x,y:h.y});return}skillSel=skillSel===id?null:id;renderSide();redraw()};ac.append(b)}
+      hint=skillSel?`Pick a target for ${SK[skillSel].n}. Esc to cancel.`:'Click a lit hex to move, or pick a skill. Keys 1 to 4 pick skills.'}
+    else{hint='Click any lit hex to walk there. Combat starts the moment foes see you.';const stx=S.loot.find(l=>l.k==='stairs');if(stx&&stx.x===h.x&&stx.y===h.y){const b=el('button','btn big','Descend to floor '+(S.floor+1));b.onclick=()=>act({t:'descend',h:h.id});ac.append(b);hint='The stairs lead down. Everyone comes along.'}}}
+  else if(h&&S.phase==='play')hint='That hero belongs to another player.';
+  if(!S.heroes.some(mine)&&!S.solo)hint='You’re watching this run. You can add a hero when the party returns to the party room.';
+  if(S.phase==='play'&&S.mode==='combat'&&S.heroes.some(x=>mine(x)&&!x.down)){const os=owners(S),rd=os.filter(o=>S.ready[o]).length;
+    if(S.ready[who()]){tb.append(el('div','',`Waiting for ${os.length-rd} more player${os.length-rd>1?'s':''} to end their turn.`));const f=el('button','btn ghost','End the round now');f.onclick=()=>act({t:'force'});tb.append(f)}
+    else{if(os.length>1)tb.append(el('div','note',`${rd} of ${os.length} players have ended their turn.`));const e=el('button','btn','End turn');e.onclick=()=>{skillSel=null;act({t:'end'})};tb.append(e)}
+    tb.className='turn'}else tb.className='';
+  $('#hint').textContent=hint;
+  const pb=$('#party');pb.replaceChildren();for(const x of S.heroes){const r=el('div','prow'+(x.id===sel?' on':'')+(x.down?' dn':''));const d=el('i');d.style.background=ownerColor(S,x.owner);const t=el('div');t.append(el('div','',x.name===CL[x.cls].n?x.name:`${x.name} · ${CL[x.cls].n}`),bar(x.hp/x.mhp));r.append(d,t,el('span','note',S.mode==='combat'&&!x.down?`${x.ap} AP${S.ready[x.owner]?' ✓':''}`:x.down?'fallen':`${x.hp} HP`));r.onclick=()=>{sel=x.id;skillSel=null;render()};pb.append(r)}
+  const lg=$('#log');lg.replaceChildren();S.log.slice(-18).reverse().forEach(l=>lg.append(el('li',l.k,l.t)))}
+
+// ===== input
+const cv=$('#cv');
+cv.addEventListener('mousemove',e=>{if(!G)return;const c=cellAt(cv,G,e);if(c!==hover){hover=c;redraw()}});
+cv.addEventListener('mouseleave',()=>{hover=-1;redraw()});
+cv.addEventListener('click',e=>{if(!S||S.phase!=='play'||!G)return;const c=cellAt(cv,G,e);if(c<0)return;const x=c%W,y=(c/W)|0,h=selHero();
+  if(skillSel&&h){if(validTarget(S,h,skillSel,x,y)){const s=skillSel;skillSel=null;act({t:'skill',h:h.id,s,x,y})}else{skillSel=null;renderSide();redraw()}return}
+  const o=heroAt(S,x,y);if(o&&o!==h){sel=o.id;render();return}
+  if(h&&mine(h)&&!h.down){const P=paths(S,h);if(P.d[c]>0&&canEnd(S,x,y,h))act({t:'move',h:h.id,x,y})}});
+cv.addEventListener('contextmenu',e=>{if(skillSel){e.preventDefault();skillSel=null;renderSide();redraw()}});
+document.addEventListener('keydown',e=>{if(!S||S.phase!=='play'||e.target.closest('input'))return;const h=selHero();
+  if(e.key==='Escape'){skillSel=null;renderSide();redraw()}
+  else if(/^[1-4]$/.test(e.key)&&h&&mine(h)){const id=[...CL[h.cls].sk,'revive'][+e.key-1];if(skillOk(S,h,id)&&canAct(S,who())){if(SK[id].tg==='self')act({t:'skill',h:h.id,s:id,x:h.x,y:h.y});else{skillSel=id;renderSide();redraw()}}}});
+new ResizeObserver(()=>{if(S&&S.phase!=='lobby'&&!$('#game').hidden){fitMap();redraw()}}).observe($('#mapw'));
+new ResizeObserver(()=>{if(!$('#home').hidden)drawPreview()}).observe($('.pvw'));
+$('#newp').onclick=createParty;
+$('#solo').onclick=()=>startSolo(false);
+$('#joinf').addEventListener('submit',e=>{e.preventDefault();const c=$('#joinc').value.trim().toLowerCase();if(!/^[a-z0-9]{5}$/.test(c)){toast('Party codes are five letters or numbers.');return}if(!online){toast('Online play isn’t available in this view.');return}location.hash='party-'+c});
+$('#addf').addEventListener('submit',e=>{e.preventDefault();act({t:'add',cls:pickCls,name:$('#hname').value});$('#hname').value=''});
+$('#startb').onclick=()=>{G=null;act({t:'start'})};
+$('#leave').onclick=()=>{if(S&&S.solo){S=null}location.hash='';route()};
+$('#waitb').onclick=()=>{location.hash='';route()};
+$('#copyc').onclick=async()=>{try{await navigator.clipboard.writeText(String(S.code).toUpperCase());toast('Code copied.')}catch(e){toast('Copy failed. The code is '+String(S.code).toUpperCase())}};
+$('#ovb').onclick=()=>{G=null;act({t:'lobby'})};
+window.addEventListener('hashchange',route);
+
+// ===== start: render offline first, light up online play when the platform answers
+me='solo';route();
+(async()=>{try{if(window.claude&&claude.use){db=await claude.use('db');user=await claude.use('user')}}catch(e){db=null}
+  online=!!db;
+  if(online){try{me=user?await user.id():null}catch(e){me=null}if(!me){try{me=localStorage.getItem('hexdelve-id')}catch(e){}if(!me){me='g'+uidStr();try{localStorage.setItem('hexdelve-id',me)}catch(e){}}}
+    try{canWrite=user?await user.can('data.write'):null}catch(e){canWrite=null}}
+  if(!(S&&S.solo))route();else homeInit()})();
+}
+</script>
+</body>
+</html>
