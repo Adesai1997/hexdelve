@@ -5,7 +5,7 @@ const test=(n,f)=>{f();console.log('ok  '+n)};
 const CLS=Object.keys(L.CL),KEYS=Object.keys(L.ST);
 // A running game: everything lit, no foes unless asked for, heroes h0.. owned by p0, p1, p0...
 function game(clss,seed){const S=L.newState('t','p0');clss.forEach((c,i)=>L.apply(S,'p'+(i%2),{t:'add',cls:c,name:'H'+i}));assert(L.apply(S,'p0',{t:'start'}));if(seed!=null)S.seed=seed;
-  S.foes=[];S.mode='explore';S.round=0;S.seen='1'.repeat(W*L.H);S.heroes.forEach((h,i)=>{h.id='h'+i;const c=L.mapOf(S).rooms[0].cells[i];h.x=c[0];h.y=c[1]});S.loot=[];return S}
+  S.foes=[];S.mode='explore';S.round=0;S.seen='1'.repeat(W*L.H);S.heroes.forEach((h,i)=>{h.id='h'+i;const c=L.mapOf(S).rooms[0].cells[i];h.x=c[0];h.y=c[1]});S.loot=[];S.traps=[];S.vault=S.haven=-1;return S}
 const foe=(S,x,y,o)=>{S.foes.push({id:'f'+S.foes.length,kind:'brute',x,y,hp:60,mhp:60,dmg:1,arm:0,awake:true,g:1,st:{},...o});S.mode='combat';S.round=1;S.heroes.forEach(h=>{h.ap=2;h.mp=h.mv})};
 const item=(id,slot,st,o)=>({id,slot,base:'Thing',rar:0,ilvl:1,n:'Thing '+id,af:[],st,...o});
 const stats=h=>L.FLAT.map(k=>h[k]).concat(h.hp);

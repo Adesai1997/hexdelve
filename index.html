@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Hexdelve</title>
-<meta name="claude:search" content="Hexdelve is a turn-based co-op dungeon crawler on a hex grid for up to six heroes. Players start or join a party with a short code, each picks heroes such as a knight, mage or cleric, then the party explores procedurally generated floors and fights tactical battles where enemy numbers and strength scale with party size. Elite foes are faster, armored, vampiric or explosive, and every foe can be inspected to see its stats, effects and likely next move. Chests and fallen foes drop procedurally generated weapons, armor and trinkets, from common to legendary, with random bonuses to equip, compare and swap. Pixel-art sprites on a dark violet dungeon map, in the spirit of Stolen Realm or a tactics roguelike.">
+<meta name="claude:search" content="Hexdelve is a turn-based co-op dungeon crawler on a hex grid for up to six heroes. Players start or join a party with a short code, each picks heroes such as a knight, mage or cleric, then the party explores procedurally generated floors and fights tactical battles where enemy numbers and strength scale with party size. Elite foes are faster, armored, vampiric or explosive, and every foe can be inspected to see its stats, effects and likely next move. Chests and fallen foes drop procedurally generated weapons, armor and trinkets, from common to legendary, with random bonuses to equip, compare and swap. On every new floor each hero picks one of three upgrades, some of which change a class skill. The three floors are a crypt, fungal caves and a forge, with poison and fire, treasure vaults, shrines and rune traps. Pixel-art sprites on a dark dungeon map, in the spirit of Stolen Realm or a tactics roguelike.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@500;700&family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
 <style>
@@ -70,10 +70,10 @@ claude-header{display:block;background:var(--bg2);border-bottom:1px solid var(--
     <div class="steps">
       <div class="step"><h3>Gather</h3><p>Start a party and send friends the code. Everyone opens this same page.</p></div>
       <div class="step"><h3>Pick heroes</h3><p>Each player adds one or more heroes. Six heroes at most, from six classes.</p></div>
-      <div class="step"><h3>Explore</h3><p>Walk freely through the dark. Chests hold weapons, armor and trinkets rolled new each run. Shrines heal.</p></div>
+      <div class="step"><h3>Explore</h3><p>Walk freely through the dark. Chests hold weapons, armor and trinkets rolled new each run. Shrines heal, runes hurt. Every floor down, each hero picks an upgrade.</p></div>
       <div class="step"><h3>Fight</h3><p>When foes see you, combat starts. Every hero acts in any order, then the dungeon answers. Elites wear a crown, have a twist of their own and always drop loot.</p></div>
     </div>
-    <p class="note">Three floors, a boss at the bottom. Bigger parties meet more foes with more health, scaled per hero the way Stolen Realm does it.</p>
+    <p class="note">Three floors: a crypt, fungal caves and a forge with a boss at the bottom. Bigger parties meet more foes with more health, scaled per hero the way Stolen Realm does it.</p>
   </div>
 </section>
 
@@ -130,6 +130,7 @@ claude-header{display:block;background:var(--bg2);border-bottom:1px solid var(--
 <style>
 .hud{display:flex;gap:10px 22px;align-items:center;padding:10px 20px;background:var(--bg3);flex-wrap:wrap;font-size:15px}
 .hud b{font-family:var(--px);font-size:20px;color:var(--gold)}
+.gtheme{font-weight:600}
 .pill{padding:3px 10px;border-radius:99px;background:var(--bg);font-weight:600}.pill.c{background:var(--acc);color:#1a0b14}
 .play{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:0;align-items:start}
 .mapw{overflow:auto;background:#0d0a18;position:relative;max-height:calc(100vh - 110px)}
@@ -176,10 +177,14 @@ claude-header{display:block;background:var(--bg2);border-bottom:1px solid var(--
 .bagd summary::before{content:'▸';width:20px}.bagd[open] summary::before{content:'▾'}
 .find{position:fixed;left:20px;bottom:20px;width:min(420px,calc(100vw - 40px));max-height:70vh;overflow:auto;z-index:4;background:var(--bg2);border:2px solid var(--gold);border-radius:14px;padding:16px;box-shadow:0 10px 40px rgba(0,0,0,.5)}
 .find h3{margin:0;color:var(--gold);font-size:20px}
+/* level-up */
+.lvh{display:grid;grid-template-columns:auto minmax(0,1fr);gap:2px 12px;align-items:center}.lvh canvas{grid-row:span 2;image-rendering:pixelated}
+.up{grid-template-columns:minmax(0,1fr)}.up small{font-size:14px}.up:hover{border-color:var(--gold)}.badge{display:inline-block;font-size:12px;font-weight:700;line-height:1.4;padding:1px 7px;border-radius:99px;background:var(--gold);color:#1a0b14;white-space:nowrap}
+.ups{margin:8px 0 0;font-size:14px}.ups b{color:var(--gold)}
 @media(max-width:900px){.hint{min-height:60px}.find{left:8px;right:8px;bottom:8px;width:auto}.play{grid-template-columns:minmax(0,1fr)}.side{border-left:0}.mapw{max-height:70vh}}
 </style>
 <section id="game" hidden>
-  <div class="hud"><b id="gfloor"></b><span id="gmode" class="pill"></span><span id="gcode" class="note"></span></div>
+  <div class="hud"><b id="gfloor"></b><span id="gtheme" class="gtheme"></span><span id="gmode" class="pill"></span><span id="gcode" class="note"></span></div>
   <div class="play">
     <div class="mapbox" id="mapbox"><div class="mapw" id="mapw"><canvas id="cv" aria-label="Dungeon map"></canvas><div class="hint"><span id="hint"></span><div class="net" role="status"></div></div></div>
       <div id="foe" class="foe" role="group" aria-labelledby="foet" hidden><button id="foex" type="button" aria-label="Close">×</button><b id="foet"></b><div id="foeb" aria-live="polite"></div></div></div>
@@ -193,6 +198,7 @@ claude-header{display:block;background:var(--bg2);border-bottom:1px solid var(--
     </aside>
   </div>
   <div id="find" class="find" role="dialog" aria-labelledby="findt" tabindex="-1" hidden></div>
+  <div id="lvl" class="find" role="dialog" aria-labelledby="lvlt" tabindex="-1" hidden></div>
   <div id="over" class="over" hidden><div class="ovc"><h2 id="ovt"></h2><p id="ovp"></p><button id="ovb" class="btn big">Back to the party room</button><div class="net" role="status"></div></div></div>
 </section>
 <div id="toast" class="toast" hidden role="status"></div>
@@ -257,26 +263,37 @@ const CL={
   rogue:{n:'Rogue',role:'Flanker',hp:24,pow:2,arm:0,mv:5,sk:['stab','step','venom']},
   warlock:{n:'Warlock',role:'Curses and drain',hp:25,pow:2,arm:0,mv:3,sk:['drain','doom','swarm']}
 };
+// {name} in a description stands for a number of the skill as this hero has it, see skTxt
 const SK={
-  strike:{n:'Strike',ap:1,r:1,tg:'foe',dmg:5,d:'Hit an adjacent foe.'},
-  bash:{n:'Shield bash',ap:1,r:1,tg:'foe',dmg:3,stun:1,cd:3,d:'Stuns the foe for its next turn.'},
+  strike:{n:'Strike',ap:1,r:1,tg:'foe',dmg:5,d:'Hits an adjacent foe for {hit}.'},
+  bash:{n:'Shield bash',ap:1,r:1,tg:'foe',dmg:3,stun:1,cd:3,d:'Hits {near} for {hit} and stuns it for {stun}.'},
   hold:{n:'Hold the line',ap:1,tg:'self',guard:1,taunt:1,cd:3,d:'+2 armor, and foes within 5 come for you this round.'},
-  shot:{n:'Arrow',ap:1,r:6,tg:'foe',dmg:4,d:'A shot at range 6.'},
-  volley:{n:'Volley',ap:2,r:6,tg:'hex',aoe:1,dmg:3,cd:3,d:'Arrows rain on a 7-hex area.'},
-  pin:{n:'Pinning shot',ap:1,r:6,tg:'foe',dmg:2,root:2,cd:2,d:'Roots the foe in place for 2 turns.'},
-  bolt:{n:'Arcane bolt',ap:1,r:5,tg:'foe',dmg:3,d:'Magic at range 5.'},
-  fireball:{n:'Fireball',ap:2,r:5,tg:'hex',aoe:1,dmg:6,cd:3,d:'Burns every foe in a 7-hex area.'},
-  nova:{n:'Frost nova',ap:1,tg:'self',aoe:2,dmg:2,root:1,cd:3,d:'Chills and roots every foe within 2.'},
-  smite:{n:'Smite',ap:1,r:2,tg:'foe',dmg:5,d:'Holy strike at range 2.'},
-  mend:{n:'Mend',ap:1,r:4,tg:'ally',heal:9,cd:1,d:'Heals an ally for 9, or lifts a fallen one. On a shared hex, a wounded hero comes first.'},
-  prayer:{n:'Prayer',ap:2,tg:'self',aoe:3,ally:1,heal:6,cd:4,d:'Heals allies within 3 for 6 and clears ailments.'},
-  stab:{n:'Backstab',ap:1,r:1,tg:'foe',dmg:5,flank:3,d:'+3 damage when another hero stands next to the foe, or when you delve alone.'},
-  step:{n:'Shadowstep',ap:1,r:4,tg:'hex',tp:1,cd:2,d:'Teleport to an empty hex in sight, up to 4 away.'},
-  venom:{n:'Venom blade',ap:1,r:1,tg:'foe',dmg:2,poison:3,cd:3,d:'Poison: 3 damage a turn for 3 turns.'},
-  drain:{n:'Drain life',ap:1,r:4,tg:'foe',dmg:4,leech:1,d:'Heals you for half the damage dealt.'},
-  doom:{n:'Doom mark',ap:1,r:5,tg:'foe',vuln:2,cd:3,d:'The foe takes 50% more damage for 2 turns.'},
-  swarm:{n:'Bat swarm',ap:2,r:5,tg:'hex',aoe:1,dmg:2,poison:2,cd:3,d:'Bites and poisons foes in a 7-hex area.'},
+  shot:{n:'Arrow',ap:1,r:6,tg:'foe',dmg:4,d:'Hits for {hit} at range {r}.'},
+  volley:{n:'Volley',ap:2,r:6,tg:'hex',aoe:1,dmg:3,cd:3,d:'Arrows rain on {area} hexes for {hit}, at range {r}.'},
+  pin:{n:'Pinning shot',ap:1,r:6,tg:'foe',dmg:2,root:2,cd:2,d:'Hits for {hit} at range {r} and roots the foe for {root}.'},
+  bolt:{n:'Arcane bolt',ap:1,r:5,tg:'foe',dmg:3,d:'Hits for {hit} at range {r}.'},
+  fireball:{n:'Fireball',ap:2,r:5,tg:'hex',aoe:1,dmg:6,cd:3,d:'Burns every foe on {area} hexes for {hit}, at range {r}.'},
+  nova:{n:'Frost nova',ap:1,tg:'self',aoe:2,dmg:2,root:1,cd:3,d:'Hits every foe within {aoe} for {hit} and roots it for {root}.'},
+  smite:{n:'Smite',ap:1,r:2,tg:'foe',dmg:5,d:'Hits for {hit} at range {r}.'},
+  mend:{n:'Mend',ap:1,r:4,tg:'ally',heal:9,cd:1,d:'Heals an ally within {r} for {heal}, or lifts a fallen one. On a shared hex, a wounded hero comes first.'},
+  prayer:{n:'Prayer',ap:2,tg:'self',aoe:3,ally:1,heal:6,cd:4,d:'Heals allies within {aoe} for {heal} and cures poison and fire.'},
+  stab:{n:'Backstab',ap:1,r:1,tg:'foe',dmg:5,flank:3,d:'Hits an adjacent foe for {hit}, and {flank} more when another hero stands next to it or when you delve alone.'},
+  step:{n:'Shadowstep',ap:1,r:4,tg:'hex',tp:1,cd:2,d:'Teleport to an empty hex in sight, up to {r} away.'},
+  venom:{n:'Venom blade',ap:1,r:1,tg:'foe',dmg:2,poison:3,cd:3,d:'Hits an adjacent foe for {hit} and poisons it: {poison} damage a turn for 3 turns.'},
+  drain:{n:'Drain life',ap:1,r:4,tg:'foe',dmg:4,leech:1,d:'Hits for {hit} at range {r} and heals you for half the damage dealt.'},
+  doom:{n:'Doom mark',ap:1,r:5,tg:'foe',vuln:2,cd:3,d:'A foe within {r} takes 50% more damage for {vuln}.'},
+  swarm:{n:'Bat swarm',ap:2,r:5,tg:'hex',aoe:1,dmg:2,poison:2,cd:3,d:'Hits foes on {area} hexes for {hit}, at range {r}, and poisons them: {poison} damage a turn for 3 turns.'},
   revive:{n:'Revive',ap:1,r:1,tg:'down',d:'Lift a fallen ally within 1 hex to 30% health. If someone stands there, they get up beside them.'}
+};
+// Level-up choices. st: added to the hero (mhp, pow, arm and mv are baked in, the rest counts like gear). sk and add: numbers added to one skill of one class, each at most once a hero
+const UP={
+  tough:{n:'Thick skin',st:{mhp:12}},power:{n:'Growing might',st:{pow:2}},armor:{n:'Hardened',st:{arm:1,mhp:4}},move:{n:'Light feet',st:{mv:1,mhp:5}},crit:{n:'Keen eye',st:{crit:25}},leech:{n:'Blood thirst',st:{leech:20}},
+  strike:{cls:'knight',n:'Honed edge',sk:'strike',add:{dmg:3}},bash:{cls:'knight',n:'Heavy shield',sk:'bash',add:{dmg:5}},throw:{cls:'knight',n:'Shield throw',sk:'bash',add:{r:2,dmg:2}},hold:{cls:'knight',n:'Unbroken line',sk:'hold',add:{cd:-1}},
+  shot:{cls:'ranger',n:'Longer draw',sk:'shot',add:{dmg:2,r:1}},volley:{cls:'ranger',n:'Full quiver',sk:'volley',add:{cd:-1,dmg:1}},storm:{cls:'ranger',n:'Arrow storm',sk:'volley',add:{aoe:1}},pin:{cls:'ranger',n:'Barbed pin',sk:'pin',add:{dmg:4}},
+  bolt:{cls:'mage',n:'Bright bolt',sk:'bolt',add:{dmg:3}},blaze:{cls:'mage',n:'Wide blaze',sk:'fireball',add:{aoe:1}},far:{cls:'mage',n:'Far fire',sk:'fireball',add:{r:2,dmg:3}},embers:{cls:'mage',n:'Quick embers',sk:'fireball',add:{cd:-1,dmg:1}},nova:{cls:'mage',n:'Deep winter',sk:'nova',add:{aoe:1,dmg:2}},
+  smite:{cls:'cleric',n:'Holy wrath',sk:'smite',add:{dmg:3}},mend:{cls:'cleric',n:'Gentle hands',sk:'mend',add:{heal:6}},reach:{cls:'cleric',n:'Long reach',sk:'mend',add:{r:2,heal:3}},prayer:{cls:'cleric',n:'Deep prayer',sk:'prayer',add:{heal:5}},vigil:{cls:'cleric',n:'Vigil',sk:'prayer',add:{cd:-1,heal:2}},
+  stab:{cls:'rogue',n:'Cruel angle',sk:'stab',add:{flank:4}},step:{cls:'rogue',n:'Quick shadow',sk:'step',add:{cd:-1}},stride:{cls:'rogue',n:'Long shadow',sk:'step',add:{r:2}},venom:{cls:'rogue',n:'Black venom',sk:'venom',add:{poison:3}},
+  drain:{cls:'warlock',n:'Deep thirst',sk:'drain',add:{dmg:3}},doom:{cls:'warlock',n:'Lasting doom',sk:'doom',add:{vuln:1,r:1}},swarm:{cls:'warlock',n:'Rabid swarm',sk:'swarm',add:{poison:2}},cloud:{cls:'warlock',n:'Bat cloud',sk:'swarm',add:{aoe:1}}
 };
 const FO={
   goblin:{n:'Goblin',hp:10,dmg:3,mv:4,r:1,c:1},
@@ -284,6 +301,8 @@ const FO={
   archer:{n:'Skeleton archer',hp:8,dmg:3,mv:3,r:5,c:1},
   shaman:{n:'Goblin shaman',hp:10,dmg:2,mv:3,r:4,c:1.5,healer:5},
   brute:{n:'Orc brute',hp:18,dmg:5,mv:3,r:1,c:2,arm:1},
+  puffer:{n:'Spore puffer',hp:9,dmg:2,mv:3,r:2,c:1,ail:'poison',ad:2,at:3,d:'Its spores poison: 2 damage a turn for 3 turns, whatever the armor.'},
+  imp:{n:'Ember imp',hp:10,dmg:3,mv:4,r:4,c:1.5,ail:'burn',ad:2,at:2,d:'Its embers set heroes on fire: 2 damage a turn for 2 turns, whatever the armor.'},
   warden:{n:'The Bone Warden',hp:70,dmg:6,mv:3,r:1,arm:2,boss:1}
 };
 // One of these makes an elite, kept on the foe as f.el. Elites have more health, hit harder, take up more of a room's budget and always drop something magic
@@ -298,7 +317,8 @@ const elite=f=>has(EL,f.el)?EL[f.el]:null;
 const foeName=f=>elite(f)?`${elite(f).n} ${FO[f.kind].n.toLowerCase()}`:FO[f.kind].n;
 const theFoe=f=>FO[f.kind].boss?FO[f.kind].n:'the '+foeName(f).toLowerCase();
 const foeMv=f=>FO[f.kind].mv+(elite(f)&&elite(f).mv||0);
-const POOL={1:['goblin','goblin','bat','archer'],2:['goblin','archer','shaman','brute','bat'],3:['archer','shaman','brute','brute','goblin']};
+const THEME=['The crypt','The fungal caves','The forge'],themeOf=f=>clamp(f|0,1,FLOORS)-1;// one look and one set of foes per floor
+const POOL={1:['goblin','goblin','bat','archer'],2:['puffer','puffer','goblin','shaman','brute','bat'],3:['imp','imp','brute','brute','shaman','archer']};
 // ===== loot: plain JSON items rolled from a seeded generator
 const has=(o,k)=>Object.prototype.hasOwnProperty.call(o,k);
 const SLOTS=['weapon','armor','trinket'],RAR=['Common','Magic','Rare','Legendary'],BAG=12;
@@ -345,10 +365,31 @@ const itemTxt=it=>Object.keys(ST).filter(k=>it.st[k]).map(k=>statTxt(k,it.st[k])
 const itemKind=it=>`${RAR[it.rar]} ${it.w||it.slot}`;
 const worth=it=>it?Object.keys(ST).reduce((a,k)=>a+(it.st[k]||0)*ST[k].w,0):0;
 const canUse=(h,it)=>it.slot!=='weapon'||has(WF,it.w)&&WF[it.w].cls.includes(h.cls);
-const gear=(h,k)=>Math.min(ST[k].all,SLOTS.reduce((a,s)=>a+(h.eq[s]&&h.eq[s].st[k]||0),0));
+const gear=(h,k)=>Math.min(ST[k].all,SLOTS.reduce((a,s)=>a+(h.eq[s]&&h.eq[s].st[k]||0),0))+h.up.reduce((a,u)=>a+(UP[u].st&&UP[u].st[k]||0),0);// upgrades come on top of what gear may add
 // Range from gear helps attack skills that already reach past 1. Rules, highlights and sight all use these two
 const skRange=(h,sk)=>(sk.r||1)+(sk.r>1&&(sk.dmg||sk.vuln)?gear(h,'rng'):0);
-const sight=h=>Math.max(SIGHT,...CL[h.cls].sk.map(id=>skRange(h,SK[id])));
+const sight=h=>Math.max(SIGHT,...CL[h.cls].sk.map(id=>skRange(h,skOf(h,id))));
+// A skill as this hero has it, upgrades counted in. Rules, previews, highlights, sight and texts all read skills through here. The result is never changed
+function skOf(h,id){let k=SK[id];for(const u of h.up)if(UP[u].sk===id){k={...k};for(const a in UP[u].add)k[a]=(k[a]||0)+UP[u].add[a]}return k}
+const cool=(h,sk)=>sk.cd?Math.max(1,sk.cd-gear(h,'cdr')):0;// rounds until it can be used again
+const turnsN=n=>n===1?'1 turn':n+' turns',hexes=r=>1+3*r*(r+1);
+function skTxt(h,id){const k=skOf(h,id),cd=cool(h,k),v={...k,r:skRange(h,k),hit:k.dmg+h.pow,area:hexes(k.aoe),near:k.r>1?'a foe within '+skRange(h,k):'an adjacent foe',stun:turnsN(k.stun),root:turnsN(k.root),vuln:turnsN(k.vuln)};
+  return k.d.replace(/\{(\w+)\}/g,(_,a)=>v[a])+(cd>1?` Cooldown ${cd} rounds.`:cd?' Once a round.':'')}
+// The numbers an upgrade changes for a hero: [what, before, after, unit]
+const upHas=(h,u)=>has(UP,u)&&(!UP[u].cls||UP[u].cls===h.cls);
+function upDiff(h,u){const U=UP[u];if(U.st)return Object.keys(U.st).map(k=>{const a=FLAT.includes(k)?h[k]:gear(h,k);return[ST[k].n,a,a+U.st[k],ST[k].u||'']});
+  const a=skOf(h,U.sk),b=skOf({...h,up:[...h.up,u]},U.sk),val={dmg:['damage',k=>k.dmg+h.pow],r:['range',k=>skRange(h,k)],aoe:U.sk==='nova'?['radius',k=>k.aoe]:['area',k=>hexes(k.aoe),' hexes'],cd:['cooldown',k=>cool(h,k),' rounds'],heal:['healing',k=>k.heal],flank:['flank bonus',k=>k.flank],poison:['poison',k=>k.poison,' a turn'],vuln:['doom',k=>k.vuln,' turns']};
+  return Object.keys(U.add).map(k=>[val[k][0],val[k][1](a),val[k][1](b),val[k][2]||''])}
+const cap1=s=>s[0].toUpperCase()+s.slice(1);
+// What it gave, for the list of those taken
+const upGain=u=>UP[u].sk?SK[UP[u].sk].n+' '+Object.keys(UP[u].add).map(k=>{const v=UP[u].add[k];return(v>0?'+':'')+v+' '+{dmg:'damage',r:'range',aoe:'radius',cd:'cooldown',heal:'healing',flank:'flank bonus',poison:'poison',vuln:'doom turns'}[k]}).join(', ')+'.':Object.keys(UP[u].st).map(k=>statTxt(k,UP[u].st[k])).join(', ')+'.';
+const upTxt=(h,u)=>(UP[u].sk?SK[UP[u].sk].n+': ':'')+upDiff(h,u).map(([n,a,b,x],i)=>`${i||UP[u].sk?n:cap1(n)} ${a}${x==='%'?x:''} to ${b}${x==='%'||b!==1?x:x.replace(/s$/,'')}`).join(', ')+(UP[u].st&&UP[u].st.mhp?', and heals '+UP[u].st.mhp:'')+'.';
+// Three to choose from: one that changes a skill, one general, and one of either. What was taken before or would do nothing right now is left out
+function rollUps(R,h){const all=Object.keys(UP).filter(u=>upHas(h,u)&&!(UP[u].cls&&h.up.includes(u))&&upDiff(h,u).some(x=>x[1]!==x[2])),take=f=>{const p=all.filter(f);return p.length?all.splice(all.indexOf(pk(R,p)),1):[]};return[...take(u=>UP[u].cls),...take(u=>!UP[u].cls),...take(()=>true)]}
+// One more level. The choice stays open for as long as its player likes; further ones wait in line as a number, h.due, and are rolled when their turn comes
+function offer(S,h){if(h.pick.length)h.due++;else h.pick=rollUps(roll(S),h)}
+function pickUp(S,uid,hid,u){const h=own(S,uid,hid);if(!idle(S)||!h||h.down||typeof u!=='string'||!h.pick.includes(u))return false;const st=UP[u].st||{};
+  log(S,`${h.name} chooses ${UP[u].n}. ${upTxt(h,u)}`,'good');for(const k of FLAT)h[k]+=st[k]||0;h.hp+=st.mhp||0;h.up.push(u);h.pick=[];if(h.due){h.due--;offer(S,h)}fx(S,h.x,h.y,UP[u].n,'#f4c542');wake(S,reveal(S));return true}
 // Party-size scaling: more foes per room, more health and a little more damage per hero
 // Foes in an average occupied room on floor 1, for the lobby: the budget over the mean cost, plus the usual overshoot less what elites take up (fits 600 seeds per size)
 const roomFoes=n=>(scale(n).bud+.06)/.87;
@@ -358,17 +399,24 @@ const apMax=n=>n===1?3:2;// AP a round by party size: a lone hero gets one more
 
 // ===== game state (pure functions over a plain object)
 const uidStr=()=>Math.random().toString(36).slice(2,9);
-function newState(code,by){return{v:2,code,by,phase:'lobby',created:Date.now(),seed:1,floor:1,mode:'explore',round:0,heroes:[],foes:[],loot:[],seen:'',ready:{},log:[],fx:[],rev:0,bag:[],rc:0,found:null,lseed:null,at:0,f:0,did:[],away:{}}}
+function newState(code,by){return{v:2,code,by,phase:'lobby',created:Date.now(),seed:1,floor:1,mode:'explore',round:0,heroes:[],foes:[],loot:[],seen:'',ready:{},log:[],fx:[],rev:0,bag:[],rc:0,found:null,traps:[],vault:-1,haven:-1,tf:'',lseed:null,useed:null,at:0,f:0,did:[],away:{}}}
 function mkHero(owner,name,cls){const h={id:'h'+uidStr(),owner,name,cls};resetHero(h);return h}
-function resetHero(h){const c=CL[h.cls];Object.assign(h,{lvl:1,hp:c.hp,mhp:c.hp,pow:c.pow,arm:c.arm,mv:c.mv,x:0,y:0,ap:0,mp:0,cd:{},st:{},down:false,items:[],eq:{weapon:null,armor:null,trinket:null}})}
+function resetHero(h){const c=CL[h.cls];Object.assign(h,{lvl:1,hp:c.hp,mhp:c.hp,pow:c.pow,arm:c.arm,mv:c.mv,x:0,y:0,ap:0,mp:0,cd:{},st:{},down:false,up:[],pick:[],due:0,items:[],eq:{weapon:null,armor:null,trinket:null}})}
 // Brings any saved state up to the current shape. Pure and idempotent; baked stats and old item names stay as they are
 const okItem=i=>!!i&&typeof i.id==='string'&&SLOTS.includes(i.slot)&&[0,1,2,3].includes(i.rar)&&!!i.st&&typeof i.st==='object';
 function migrate(o){if(!o||typeof o!=='object'||Array.isArray(o))return null;const S=clone(o),arr=k=>{if(!Array.isArray(S[k]))S[k]=[]};
   if(!(S.v>2))S.v=2;['heroes','foes','loot','log','fx','bag'].forEach(arr);S.bag=S.bag.filter(okItem);if(!Number.isInteger(S.rc))S.rc=0;if(!S.ready||typeof S.ready!=='object')S.ready={};
   // Online only. at: time of the last action, f: lease number of the last write, did: ids of the last actions, away: players the round no longer waits for
   for(const k of['at','f','rev'])if(!Number.isFinite(S[k]))S[k]=0;S.did=Array.isArray(S.did)?S.did.filter(x=>typeof x==='string').slice(-20):[];if(!S.away||typeof S.away!=='object'||Array.isArray(S.away))S.away={};
+  // traps, vault and haven belong to the floor named in tf. A tab on an older page goes on to the next floor without changing them
+  if(typeof S.tf!=='string')S.tf='';if(S.tf!==S.seed+':'+S.floor)S.traps=S.vault=S.haven=null;
+  S.traps=Array.isArray(S.traps)?S.traps.filter(k=>Number.isInteger(k)&&k>=0&&k<W*H):[];for(const k of['vault','haven'])if(!Number.isInteger(S[k]))S[k]=-1;
   if(!S.found||!Array.isArray(S.found.items)||!S.found.items.every(okItem)||!Array.isArray(S.found.eq)||!Array.isArray(S.found.lost))S.found=null;
-  for(const h of S.heroes)if(h&&typeof h==='object'){if(!Array.isArray(h.items))h.items=[];const e=h.eq&&typeof h.eq==='object'?h.eq:{};h.eq={};for(const s of SLOTS)h.eq[s]=okItem(e[s])?e[s]:null}
+  for(const h of S.heroes)if(h&&typeof h==='object'){if(!Array.isArray(h.items))h.items=[];const e=h.eq&&typeof h.eq==='object'?h.eq:{};h.eq={};for(const s of SLOTS)h.eq[s]=okItem(e[s])?e[s]:null;
+    // up: upgrades taken. pick: those on offer, if any. due: choices still in line behind it. A tab on an older page starts a run without clearing them: more choices than levels gives that away
+    const ids=k=>Array.isArray(h[k])?h[k].filter((u,i,a)=>typeof u==='string'&&upHas(h,u)&&(k==='up'||a.indexOf(u)===i)):[];h.up=ids('up');h.pick=ids('pick').slice(0,3);h.due=Number.isInteger(h.due)&&h.due>0?Math.min(h.due,9):0;if(h.up.length+h.due+(h.pick.length?1:0)>h.lvl-1){h.up=[];h.pick=[];h.due=0}}
+  // The same for upgrades, under a seed of their own, as the pages that know about gear do not know about them
+  if(S.phase==='play'&&S.useed!==S.seed){if(Number.isFinite(S.useed))S.heroes.forEach(h=>{if(h&&typeof h==='object'){h.up=[];h.pick=[];h.due=0}});S.useed=S.seed}
   // A tab still on the old page can start a new run without clearing gear. Its bonuses are not in the stats then, so drop it without subtracting
   if(S.phase==='play'&&S.lseed!==S.seed){if(Number.isFinite(S.lseed)){S.bag=[];S.found=null;S.heroes.forEach(h=>{if(h&&h.eq)for(const s of SLOTS)h.eq[s]=null})}S.lseed=S.seed}
   return S}
@@ -393,7 +441,7 @@ const canAct=(S,uid)=>S.phase==='play'&&!(S.mode==='combat'&&S.ready[uid]);
 
 function vis(S){const m=mapOf(S),v=new Set();for(const h of S.heroes){if(h.down)continue;for(const i of seenFrom(m,h.x,h.y,sight(h)))v.add(i)}return v}
 function reveal(S){const v=vis(S),a=S.seen.split('');v.forEach(i=>a[i]='1');S.seen=a.join('');return v}
-function wake(S,v){const g=new Set();S.foes.forEach(f=>{if(!f.awake&&v.has(I(f.x,f.y)))g.add(f.g)});let w=false;const up=[];S.foes.forEach(f=>{if(!f.awake&&g.has(f.g)){f.awake=true;w=true;if(elite(f)&&v.has(I(f.x,f.y)))up.push(f)}});if(w&&S.mode==='explore')startCombat(S);up.forEach(f=>log(S,`${foeName(f)}, an elite: ${elite(f).d}`,'warn'));return w}
+function wake(S,v){const g=new Set();S.foes.forEach(f=>{if(!f.awake&&v.has(I(f.x,f.y)))g.add(f.g)});let w=false;const up=[];S.foes.forEach(f=>{if(!f.awake&&g.has(f.g)){f.awake=true;w=true;if(elite(f)&&v.has(I(f.x,f.y)))up.push(f)}});if(w&&S.mode==='explore')startCombat(S);if(w&&g.has(S.vault))log(S,'A treasure vault. Two chests, and guards to match.','loot');up.forEach(f=>log(S,`${foeName(f)}, an elite: ${elite(f).d}`,'warn'));return w}
 function startCombat(S){S.mode='combat';S.round=1;S.ready={};S.heroes.forEach(h=>{h.ap=h.down?0:apMax(S.heroes.length);h.mp=h.down?0:h.mv;h.cd={}});log(S,'Foes spotted. Combat begins.','warn')}
 function endCombat(S){S.mode='explore';S.ready={};S.heroes.forEach(h=>{if(!h.down)h.hp=Math.min(h.mhp,h.hp+Math.ceil(h.mhp*.3));h.cd={};h.st={}});log(S,'The chamber falls silent. The party catches its breath.','good');rise(S,S.heroes.filter(h=>h.down),h=>h.mhp*.25)}
 
@@ -403,23 +451,35 @@ function populate(S){
   S.foes=[];S.loot=[];S.seen='0'.repeat(W*H);S.mode='explore';S.round=0;S.ready={};S.found=null;
   const taken=new Set(),put=rm=>{for(const c of rm.cells){const k=I(c[0],c[1]);if(!taken.has(k)){taken.add(k);return c}}return null};
   S.heroes.forEach(h=>{const c=put(m.rooms[0]);h.x=c[0];h.y=c[1]});
-  let shrine=false;
+  // Two kinds of room stand out. The vault: two chests behind a bigger group, with an elite whenever one fits. The haven: a shrine and no foes at all
+  const V=rng(S.seed*17+f*977),big=m.rooms.map((_,i)=>i).filter(i=>i&&i!==m.end&&m.rooms[i].cells.length>14);S.tf=S.seed+':'+f;S.vault=big.length&&V()<.5?pk(V,big):-1;S.haven=-1;
   m.rooms.forEach((rm,i)=>{
     if(!i)return;
     if(i===m.end){const c=put(rm);if(f<FLOORS)S.loot.push({k:'stairs',x:c[0],y:c[1]});else mkFoe(S,'warden',c,i)}
+    else if(i===S.vault)for(let k=0;k<2;k++){const c=put(rm);S.loot.push({k:'chest',x:c[0],y:c[1]})}
     else if(R()<.45){const c=put(rm);S.loot.push({k:'chest',x:c[0],y:c[1]})}
-    else if(!shrine&&R()<.6){shrine=true;const c=put(rm);S.loot.push({k:'shrine',x:c[0],y:c[1]})}
-    if(i===m.end||R()<.85){let b=sc.bud*(1+.2*(f-1))*(i===m.end&&f===FLOORS?.6:1),guard=0,el=R()<elP(S.heroes.length,f);
+    else if(S.haven<0&&R()<.6){S.haven=i;const c=put(rm);S.loot.push({k:'shrine',x:c[0],y:c[1]})}
+    if(i===m.end||i===S.vault||i!==S.haven&&R()<.85){let b=sc.bud*(1+.2*(f-1))*(i===m.end&&f===FLOORS?.6:i===S.vault?1.25:1),guard=0,el=R()<elP(S.heroes.length,f)||i===S.vault;
       // An elite comes first and at most once a room. If none fits the budget after a few tries, the room goes without
       while(b>.25&&guard++<14){const k=pk(R,POOL[f]),cost=FO[k].c*(el?ELC:1);if(cost>b+.5){if(guard>6)el=false;continue}const c=put(rm);if(!c)break;mkFoe(S,k,c,i,false,el?pk(R,Object.keys(EL)):'');b-=cost;el=false}}
   });
-}
-function startRun(S){S.phase='play';S.floor=1;S.seed=S.lseed=(Math.random()*1e9)|0;S.log=[];S.bag=[];S.rc=0;S.away={};S.heroes.forEach(resetHero);populate(S);log(S,'The party descends into the Hollow Depths. Floor 1.','big');if(S.heroes.length===1)log(S,`Alone, ${S.heroes[0].name} gets ${apMax(1)} AP a round instead of ${apMax(2)}.`,'good');const v=reveal(S);wake(S,v)}
-function toLobby(S){S.phase='lobby';S.foes=[];S.loot=[];S.log=[];S.mode='explore';S.ready={};S.bag=[];S.found=null;S.heroes.forEach(resetHero)}
+  S.traps=layTraps(m,V)}
+// Runes on one stretch of corridor, on about half the floors. Every place can still be reached without touching one
+function layTraps(m,R){if(R()<.35)return[];const halls=[];for(let k=0;k<W*H;k++)if(m.t[k]&&m.rooms.every(o=>hd(k%W,(k/W)|0,o.x,o.y)>o.r))halls.push(k);const all=m.t.reduce((a,b)=>a+b,0),s=m.rooms[0];
+  for(let n=0;n<12&&halls.length;n++){const c=pk(R,halls),t=m.t.slice(),o=[];for(const k of halls){if(o.length>3)break;if(hd(k%W,(k/W)|0,c%W,(c/W)|0)>2)continue;t[k]=0;if(bfsAll(t,s.x,s.y).filter(d=>d>=0).length===all-o.length-1)o.push(k);else t[k]=1}if(o.length>1)return o}
+  return[]}
+// A rune goes off once, under the first hero or foe to step on it. n: its damage before armor
+const trapAt=(S,x,y)=>S.traps.includes(I(x,y)),runeDmg=S=>4+2*S.floor;
+function spring(S,u,safe){if(!trapAt(S,u.x,u.y))return 0;S.traps=S.traps.filter(k=>k!==I(u.x,u.y));fx(S,u.x,u.y,'rune','#f08a3c');
+  if(has(u,'kind')){const d=foeTakes(u,runeDmg(S));u.hp-=d;fx(S,u.x,u.y,'-'+d,'#ff4f6d');log(S,`${foeName(u)} crosses a rune.`,'good');return d}
+  // Between fights a rune hurts but never fells
+  const d=safe?Math.min(u.hp-1,heroTakes(u,runeDmg(S))):heroTakes(u,runeDmg(S));log(S,`${u.name} steps on a rune and takes ${d} damage.`,'warn');if(d)hurt(S,u,d);return d}
+function startRun(S){S.phase='play';S.floor=1;S.seed=S.lseed=S.useed=(Math.random()*1e9)|0;S.log=[];S.bag=[];S.rc=0;S.away={};S.heroes.forEach(resetHero);populate(S);log(S,'The party descends into the Hollow Depths. Floor 1, the crypt.','big');if(S.heroes.length===1)log(S,`Alone, ${S.heroes[0].name} gets ${apMax(1)} AP a round instead of ${apMax(2)}.`,'good');const v=reveal(S);wake(S,v)}
+function toLobby(S){S.phase='lobby';S.foes=[];S.loot=[];S.log=[];S.mode='explore';S.ready={};S.bag=[];S.found=null;S.traps=[];S.heroes.forEach(resetHero)}
 
 // Where a hero gets up: the nearest free hex, on the party's side of the foes if there is one. Ties go to the lowest index
 function freeHex(S,h){const foes=new Set(S.foes.filter(f=>f.hp>0).map(f=>I(f.x,f.y))),d=field(S,[I(h.x,h.y)]),side=field(S,live(S).map(o=>I(o.x,o.y)),foes);let best=-1,bs=1e9;
-  for(let k=0;k<W*H;k++)if(d[k]>=0&&!occupied(S,k%W,(k/W)|0)){const s=d[k]+(side[k]<0?1e4:0);if(s<bs){bs=s;best=k}}return best}
+  for(let k=0;k<W*H;k++)if(d[k]>=0&&!occupied(S,k%W,(k/W)|0)){const s=d[k]+(side[k]<0?1e4:0)+(S.traps.includes(k)?1e5:0);if(s<bs){bs=s;best=k}}return best}
 // The one way back up. hp: health each hero wakes with. Everyone stands first, then new hexes are picked up, seen and woken as after a walk
 function rise(S,hs,hp){const moved=[];for(const h of hs){if(occupied(S,h.x,h.y)){const k=freeHex(S,h);if(k<0)continue;h.x=k%W;h.y=(k/W)|0;moved.push(h)}h.down=false;h.hp=clamp(Math.ceil(hp(h)),1,h.mhp)}
   if(!hs.length)return;moved.forEach(h=>pickup(S,h));wake(S,reveal(S))}
@@ -445,7 +505,7 @@ function dropItem(S,uid,id){const i=S.bag.findIndex(b=>b.id===id);if(!idle(S)||i
 // Every point of damage goes through one of these two, so what the page foretells is what happens. n: damage before armor
 const foeTakes=(f,n)=>{let d=n-(f.arm||0);if(f.st.vuln)d=Math.ceil(d*1.5);return Math.max(1,d)};
 const heroTakes=(h,n)=>Math.max(1,n-h.arm-(h.st.guard?2:0));
-function hurt(S,h,d){h.hp-=d;fx(S,h.x,h.y,'-'+d,'#ff4f6d');if(h.hp<=0){h.hp=0;h.down=true;h.ap=0;h.mp=0;log(S,`${h.name} falls!`,'bad')}}
+function hurt(S,h,d){h.hp-=d;fx(S,h.x,h.y,'-'+d,'#ff4f6d');if(h.hp<=0){h.hp=0;h.down=true;h.ap=0;h.mp=0;cure(h);log(S,`${h.name} falls!`,'bad')}}
 function slain(S,f,how){f.hp=0;log(S,`${foeName(f)} ${how}.`,'good');if(FO[f.kind].boss){S.phase='won';log(S,'The Bone Warden crumbles. The Depths are yours.','big')}else dropLoot(S,f.x,f.y,elite(f)?{q:1,min:1}:{p:.03*FO[f.kind].c});if(f.el==='explosive')burst(S,f)}
 // Foes first, then heroes. A foe caught in it may burst in turn. Each dies only once, so a chain always ends, and it stops at once when the boss falls: that is a win, whoever else lies there
 const blast=f=>Math.round(f.dmg*1.5);
@@ -454,10 +514,15 @@ function burst(S,f){const n=blast(f),by=u=>hd(u.x,u.y,f.x,f.y)===1;fx(S,f.x,f.y,
   if(S.phase==='play')for(const h of live(S).filter(by))if(!h.down)hurt(S,h,heroTakes(h,n))}
 const flanks=(S,h,sk,t)=>sk.flank&&(S.heroes.length===1||S.heroes.some(o=>o!==h&&!o.down&&hd(o.x,o.y,t.x,t.y)===1))?sk.flank:0;
 // What a skill would do to a foe. crit: chance in percent. kills: 'yes', 'crit' (only with one) or ''
-function preview(S,h,id,f){const sk=has(SK,id)&&SK[id];if(!sk||!sk.dmg)return null;const flank=flanks(S,h,sk,f),d=foeTakes(f,sk.dmg+flank+h.pow),crit=gear(h,'crit');return{d,flank,crit,max:crit?d*2:d,kills:f.hp<=d?'yes':crit&&f.hp<=d*2?'crit':''}}
+function preview(S,h,id,f){const sk=has(SK,id)&&skOf(h,id);if(!sk||!sk.dmg)return null;const flank=flanks(S,h,sk,f),d=foeTakes(f,sk.dmg+flank+h.pow),crit=gear(h,'crit');return{d,flank,crit,max:crit?d*2:d,kills:f.hp<=d?'yes':crit&&f.hp<=d*2?'crit':''}}
 function hitFoe(S,h,f,b){let d=foeTakes(f,b+h.pow);const c=gear(h,'crit');if(c&&roll(S)()*100<c){d*=2;fx(S,f.x,f.y,'crit','#f4c542')}f.hp-=d;fx(S,f.x,f.y,'-'+d,'#ff4f6d');if(f.hp<=0)slain(S,f,`falls to ${h.name}`);return d}
-// Poison keeps the stronger dose and the longer clock
-function poison(f,n){f.st.pd=f.st.poison?Math.max(f.st.pd||0,n):n;f.st.poison=Math.max(f.st.poison||0,3)}
+// What gnaws at a unit turn by turn: turns left under its name, damage a turn beside it. The stronger dose and the longer clock win
+const AIL={poison:'pd',burn:'bd'};
+function ail(u,k,n,turns){const d=AIL[k];u.st[d]=u.st[k]?Math.max(u.st[d]||0,n):n;u.st[k]=Math.max(u.st[k]||0,turns)}
+const poison=(f,n)=>ail(f,'poison',n,3);
+const cure=h=>{for(const k in AIL){delete h.st[k];delete h.st[AIL[k]]}};
+// Heroes suffer first thing on the enemy turn, before any foe acts. Armor is no help
+function ailing(S){for(const h of live(S))for(const k in AIL)if(h.st[k]&&!h.down){const d=h.st[AIL[k]]||0;if(--h.st[k]<=0){delete h.st[k];delete h.st[AIL[k]]}if(d){log(S,`${h.name} ${k==='burn'?'burns':'suffers from poison'}.`,'warn');hurt(S,h,d)}}}
 // Is the run over? With nobody left standing it is lost, even if the last foe went down in the same blast
 function ended(S){if(S.phase==='play'&&!live(S).length){S.phase='lost';log(S,'The party has fallen.','bad')}return S.phase!=='play'}
 function cleanup(S){S.foes=S.foes.filter(f=>f.hp>0);if(!ended(S)&&S.mode==='combat'&&!S.foes.some(f=>f.awake))endCombat(S)}
@@ -465,8 +530,9 @@ function pickup(S,h){const l=S.loot.find(o=>o.x===h.x&&o.y===h.y&&!o.used&&o.k!=
   if(l.k==='chest')openChest(S,h);
   else{S.heroes.forEach(o=>{if(!o.down)o.hp=Math.min(o.mhp,o.hp+Math.ceil(o.mhp*.5))});log(S,`${h.name} touches the shrine. The party is restored.`,'loot');fx(S,h.x,h.y,'restored','#4fd1c5');rise(S,S.heroes.filter(o=>o.down),o=>o.mhp*.3)}}
 
+// Ways lead around runes: one can be the end of a walk, never a step on it
 function paths(S,h){const m=mapOf(S),lim=S.mode==='combat'?h.mp:999,d=new Int16Array(W*H).fill(-1),p=new Int32Array(W*H).fill(-1),s=I(h.x,h.y),q=[s];d[s]=0;
-  for(let i=0;i<q.length;i++){const c=q[i];if(d[c]>=lim)continue;for(const [a,b] of nb(c%W,(c/W)|0)){const k=I(a,b);if(d[k]>=0||!m.t[k]||S.seen[k]!=='1'||foeAt(S,a,b))continue;d[k]=d[c]+1;p[k]=c;q.push(k)}}
+  for(let i=0;i<q.length;i++){const c=q[i];if(d[c]>=lim)continue;for(const [a,b] of nb(c%W,(c/W)|0)){const k=I(a,b);if(d[k]>=0||!m.t[k]||S.seen[k]!=='1'||foeAt(S,a,b))continue;d[k]=d[c]+1;p[k]=c;if(!S.traps.includes(k))q.push(k)}}
   return{d,p}}
 const canEnd=(S,x,y,h)=>!occupied(S,x,y)||h.x===x&&h.y===y;
 function doMove(S,uid,hid,x,y){const h=own(S,uid,hid);if(!h||h.down||!canAct(S,uid))return false;const P=paths(S,h),k=I(x,y);if(P.d[k]<=0||!canEnd(S,x,y,h))return false;
@@ -474,24 +540,27 @@ function doMove(S,uid,hid,x,y){const h=own(S,uid,hid);if(!h||h.down||!canAct(S,u
   const combat=S.mode==='combat';let last=[h.x,h.y];
   for(const c of path){const x2=c%W,y2=(c/W)|0;h.x=x2;h.y=y2;if(combat)h.mp--;const other=S.heroes.some(o=>o!==h&&!o.down&&o.x===x2&&o.y===y2);if(!other)last=[x2,y2];const v=reveal(S);
     if(wake(S,v)&&!combat){if(other){h.x=last[0];h.y=last[1];reveal(S)}h.mp=h.mv;break}}
+  spring(S,h,!combat);if(h.down){settle(S,uid);return true}
   pickup(S,h);return true}
 
 function inRange(S,h,sk,x,y){if(sk.tg==='self')return x===h.x&&y===h.y;const m=mapOf(S),d=hd(h.x,h.y,x,y);if(!inb(x,y)||d>skRange(h,sk)||!m.t[I(x,y)]||S.seen[I(x,y)]!=='1')return false;return d<=1||sees(m,h.x,h.y,x,y)}
-function validTarget(S,h,id,x,y){const sk=SK[id];if(!inRange(S,h,sk,x,y))return false;
+function validTarget(S,h,id,x,y){const sk=skOf(h,id);if(!inRange(S,h,sk,x,y))return false;
   if(sk.tg==='foe')return!!foeAt(S,x,y);
   if(sk.tg==='ally')return!!heroAt(S,x,y);
   if(sk.tg==='down')return!!downAt(S,x,y);
   if(sk.tg==='hex')return sk.tp?!occupied(S,x,y):true;
   return true}
-const skillOk=(S,h,id)=>S.mode==='combat'&&!h.down&&h.ap>=SK[id].ap&&!h.cd[id];
+const skillOk=(S,h,id)=>S.mode==='combat'&&!h.down&&h.ap>=skOf(h,id).ap&&!h.cd[id];
 // Would this skill do anything right now? And does a hero still have a use for their AP? Asked before a turn is ended
-function useful(S,h,id){if(!skillOk(S,h,id))return false;const sk=SK[id],hurt=a=>a.down||a.hp<a.mhp,foe=(x,y,r)=>S.foes.some(f=>f.hp>0&&hd(f.x,f.y,x,y)<=r);
+function useful(S,h,id){if(!skillOk(S,h,id))return false;const sk=skOf(h,id),hurt=a=>a.down||a.hp<a.mhp||sk.ally&&!!(a.st.poison||a.st.burn),foe=(x,y,r)=>S.foes.some(f=>f.hp>0&&hd(f.x,f.y,x,y)<=r);
   if(sk.tg==='self')return sk.ally?S.heroes.some(a=>hurt(a)&&hd(a.x,a.y,h.x,h.y)<=sk.aoe):foe(h.x,h.y,sk.aoe||5);
   return cellsWithin(h.x,h.y,skRange(h,sk)).some(([x,y])=>validTarget(S,h,id,x,y)&&(sk.tg==='ally'?hurt(mendAt(S,x,y)):sk.aoe?foe(x,y,sk.aoe):true))}
 const canStill=(S,h)=>S.mode==='combat'&&!h.down&&h.ap>0&&([...CL[h.cls].sk,'revive'].some(id=>useful(S,h,id))||h.mp>0&&paths(S,h).d.some((d,k)=>d>0&&canEnd(S,k%W,(k/W)|0,h)));
-function useSkill(S,uid,hid,id,x,y){const h=own(S,uid,hid),sk=has(SK,id)&&SK[id];if(!h||!sk||!canAct(S,uid)||!skillOk(S,h,id))return false;if(id!=='revive'&&!CL[h.cls].sk.includes(id))return false;if(!validTarget(S,h,id,x,y))return false;
-  h.ap-=sk.ap;if(sk.cd)h.cd[id]=Math.max(1,sk.cd-gear(h,'cdr'));log(S,`${h.name} uses ${sk.n}.`);
-  if(sk.tp){h.x=x;h.y=y;fx(S,x,y,'step','#9b6bd6');wake(S,reveal(S));pickup(S,h);return true}
+// After anything that can kill. A blast or a rune can fell the last hero the round was waiting for
+function settle(S,uid){cleanup(S);if(S.phase==='play'&&S.mode==='combat'&&!live(S).some(o=>o.owner===uid)&&!waiting(S).length)enemyPhase(S)}
+function useSkill(S,uid,hid,id,x,y){const h=own(S,uid,hid),sk=!!h&&has(SK,id)&&skOf(h,id);if(!h||!sk||!canAct(S,uid)||!skillOk(S,h,id))return false;if(id!=='revive'&&!CL[h.cls].sk.includes(id))return false;if(!validTarget(S,h,id,x,y))return false;
+  h.ap-=sk.ap;if(sk.cd)h.cd[id]=cool(h,sk);log(S,`${h.name} uses ${sk.n}.`);
+  if(sk.tp){h.x=x;h.y=y;fx(S,x,y,'step','#9b6bd6');wake(S,reveal(S));spring(S,h);if(h.down){settle(S,uid);return true}pickup(S,h);return true}
   if(sk.tg==='down'){const a=downAt(S,x,y);rise(S,[a],h=>h.mhp*.3);fx(S,a.x,a.y,'revived','#4fd1c5');log(S,`${a.name} is back on their feet.`,'good');return true}
   if(sk.guard){h.st.guard=1;h.st.taunt=1;fx(S,h.x,h.y,'guard','#c9d3e0')}
   const cx=sk.tg==='self'?h.x:x,cy=sk.tg==='self'?h.y:y;let tg=[];
@@ -499,16 +568,14 @@ function useSkill(S,uid,hid,id,x,y){const h=own(S,uid,hid),sk=has(SK,id)&&SK[id]
   else if(sk.tg==='foe')tg=[foeAt(S,x,y)];else if(sk.tg==='ally')tg=[mendAt(S,x,y)];
   let dealt=0;const venom=gear(h,'poison'),thirst=gear(h,'leech');
   for(const t of tg){const foe=S.foes.includes(t);if(foe&&t.hp<=0)continue;// already gone in somebody's blast
-    if(sk.heal){heal(S,t,sk.heal);if(sk.ally)t.st={}}
+    if(foe&&!t.awake)wake(S,new Set([I(t.x,t.y)]));// a wide area can reach round a corner. The group wakes even when the blow kills
+    if(sk.heal){heal(S,t,sk.heal);if(sk.ally)cure(t)}
     if(sk.dmg){const b=flanks(S,h,sk,t);if(b)fx(S,t.x,t.y,'flank','#f4c542');const d=hitFoe(S,h,t,sk.dmg+b);dealt+=d;if(sk.leech&&!h.down)heal(S,h,Math.ceil(d/2))}
     if(foe&&t.hp>0){if(sk.stun)t.st.stun=sk.stun;if(sk.root)t.st.root=Math.max(t.st.root||0,sk.root);if(sk.poison)poison(t,sk.poison);if(sk.dmg&&venom)poison(t,venom);if(sk.vuln){t.st.vuln=sk.vuln;fx(S,t.x,t.y,'doomed','#d94fa0')}}
   }
   // Fractions of a point are rolled, so a small percentage stays small
   if(dealt&&thirst&&!h.down&&h.hp<h.mhp){const n=Math.floor(dealt*thirst/100+roll(S)());if(n)heal(S,h,n)}
-  cleanup(S);
-  // A blast can fell the last hero the round was waiting for
-  if(S.phase==='play'&&S.mode==='combat'&&!live(S).some(o=>o.owner===uid)&&!waiting(S).length)enemyPhase(S);
-  return true}
+  settle(S,uid);return true}
 
 const owners=S=>[...new Set(live(S).map(h=>h.owner))];
 const IDLE=120000;// ms without any action before a round may be called by someone who has not ended a turn in it
@@ -521,24 +588,26 @@ function forceRound(S,uid,now){if(S.phase!=='play'||S.mode!=='combat'||!S.heroes
   const out=owners(S).filter(o=>!S.ready[o]),idle=Number.isFinite(now)&&S.at>0&&now-S.at>=IDLE;if(!S.ready[uid]&&(out.includes(uid)||!idle&&waiting(S).length))return false;
   log(S,'The round is called early.');if(idle){const gone=waiting(S);gone.forEach(o=>S.away[o]=true);if(gone.length)log(S,`${live(S).filter(h=>gone.includes(h.owner)).map(h=>h.name).join(', ')}: away. Rounds no longer wait for them until their player acts.`)}
   enemyPhase(S);return true}
+const LVHP=4;// what every level gives besides the choice
 function descend(S,uid,hid){const h=own(S,uid,hid);if(!h||S.phase!=='play'||S.mode!=='explore')return false;const st=S.loot.find(l=>l.k==='stairs');if(!st||h.x!==st.x||h.y!==st.y)return false;
-  S.floor++;S.heroes.forEach(x=>{x.lvl++;x.mhp+=5;x.pow+=1;if(x.down){x.down=false;x.hp=Math.ceil(x.mhp*.5)}else x.hp=Math.min(x.mhp,x.hp+Math.ceil(x.mhp*.5));x.cd={};x.st={}});
-  populate(S);log(S,`Floor ${S.floor}${S.floor===FLOORS?', the last':''}. Every hero reaches level ${h.lvl}.`,'big');wake(S,reveal(S));return true}
+  S.floor++;S.heroes.forEach(x=>{x.lvl++;x.mhp+=LVHP;if(x.down){x.down=false;x.hp=Math.ceil(x.mhp*.5)}else x.hp=Math.min(x.mhp,x.hp+Math.ceil(x.mhp*.5));x.cd={};x.st={};offer(S,x)});
+  populate(S);log(S,`Floor ${S.floor}${S.floor===FLOORS?', the last':''}: ${THEME[themeOf(S.floor)].toLowerCase()}. Every hero reaches level ${h.lvl}: +${LVHP} max HP and an upgrade to choose.`,'big');wake(S,reveal(S));return true}
 
 // enemy AI
 const fcanHit=(S,f,x,y,t)=>{const r=FO[f.kind].r,d=hd(x,y,t.x,t.y);return d<=r&&(d<=1||sees(mapOf(S),x,y,t.x,t.y))};
 function chooseTarget(S,f){const hs=live(S);if(!hs.length)return null;const tn=hs.filter(h=>h.st.taunt&&hd(h.x,h.y,f.x,f.y)<=5),pool=tn.length?tn:hs;let best=null,bs=1e9;for(const h of pool){const s=hd(h.x,h.y,f.x,f.y)+2*h.hp/h.mhp;if(s<bs){bs=s;best=h}}return best}
 // Steps to the nearest source over open floor. block: hexes nobody can cross
 function field(S,src,block){const m=mapOf(S),d=new Int16Array(W*H).fill(-1),q=[];for(const k of src)if(d[k]<0){d[k]=0;q.push(k)}for(let i=0;i<q.length;i++){const c=q[i];for(const [a,b] of nb(c%W,(c/W)|0)){const k=I(a,b);if(m.t[k]&&d[k]<0&&!(block&&block.has(k))){d[k]=d[c]+1;q.push(k)}}}return d}
-// Where a foe can walk this turn, nearest first: steps to each hex, and the hexes in order
-function foeSteps(S,f){const m=mapOf(S),mv=foeMv(f),s=I(f.x,f.y),block=new Set([...live(S),...S.foes.filter(o=>o!==f&&o.hp>0)].map(u=>I(u.x,u.y))),d=new Int16Array(W*H).fill(-1),q=[s];d[s]=0;
-  for(let i=0;i<q.length;i++){const c=q[i];if(d[c]>=mv)continue;for(const [x,y] of nb(c%W,(c/W)|0)){const k=I(x,y);if(d[k]>=0||!m.t[k]||block.has(k))continue;d[k]=d[c]+1;q.push(k)}}return{d,q}}
-function stepToward(S,f,t){const m=mapOf(S),s=I(f.x,f.y),df=field(S,cellsWithin(t.x,t.y,FO[f.kind].r).filter(([x,y])=>m.t[I(x,y)]&&fcanHit(S,f,x,y,t)).map(([x,y])=>I(x,y))),{d,q}=foeSteps(S,f);let best=s,bs=df[s]<0?1e9:df[s]*10;
+// Where a foe can walk this turn, nearest first: steps to each hex, and the hexes in order. runes: those it could end on. It only does so to strike at once, or when the way round is missing or over 4 steps longer, and only if it lives through it
+function foeSteps(S,f){const m=mapOf(S),mv=foeMv(f),s=I(f.x,f.y),block=new Set([...live(S),...S.foes.filter(o=>o!==f&&o.hp>0)].map(u=>I(u.x,u.y))),d=new Int16Array(W*H).fill(-1),q=[s],runes=[],bold=f.hp>foeTakes(f,runeDmg(S));d[s]=0;
+  for(let i=0;i<q.length;i++){const c=q[i];if(d[c]>=mv)continue;for(const [x,y] of nb(c%W,(c/W)|0)){const k=I(x,y);if(d[k]>=0||!m.t[k]||block.has(k))continue;d[k]=d[c]+1;if(!S.traps.includes(k))q.push(k);else if(bold)runes.push(k)}}return{d,q,runes,bold}}
+function stepToward(S,f,t){const m=mapOf(S),s=I(f.x,f.y),src=cellsWithin(t.x,t.y,FO[f.kind].r).filter(([x,y])=>m.t[I(x,y)]&&fcanHit(S,f,x,y,t)).map(([x,y])=>I(x,y)),{d,q,runes,bold}=foeSteps(S,f),dg=field(S,src);let df=field(S,src.filter(k=>!S.traps.includes(k)),new Set(S.traps));if(df[s]<0||bold&&df[s]>dg[s]+4)df=dg;let best=s,bs=df[s]<0?1e9:df[s]*10;
   for(const c of q)if(df[c]>=0&&df[c]*10+d[c]<bs){bs=df[c]*10+d[c];best=c}
+  if(df[best]!==0){let k=runes.find(k=>src.includes(k));if(k==null&&best===s)k=runes.find(k=>dg[k]>=0&&dg[k]<dg[s]);if(k!=null)best=k}
   f.x=best%W;f.y=(best/W)|0}
 function attack(S,f,t){const b=FO[f.kind],hits=(b.boss?live(S).filter(h=>hd(h.x,h.y,f.x,f.y)===1):[t]).map(h=>({id:h.id,n:h.name,d:heroTakes(h,f.dmg),h}));
-  for(const x of hits)hurt(S,x.h,x.d);
-  log(S,`${foeName(f)} ${b.r>1?'shoots':b.boss?'cleaves':'hits'} ${hits.map(x=>x.n).join(', ')}.`);
+  for(const x of hits){hurt(S,x.h,x.d);if(b.ail&&!x.h.down)ail(x.h,b.ail,b.ad,b.at)}
+  log(S,`${foeName(f)} ${b.ail?b.ail==='burn'?'throws embers at':'puffs spores at':b.r>1?'shoots':b.boss?'cleaves':'hits'} ${hits.map(x=>x.n).join(', ')}.`);
   if(f.el==='vampiric'){const n=Math.min(f.mhp-f.hp,hits.reduce((a,x)=>a+x.d,0));if(n>0){f.hp+=n;fx(S,f.x,f.y,'+'+n,'#57b85a')}}
   return hits.map(x=>({id:x.id,n:x.n,d:x.d,down:x.h.down}))}
 const tick=f=>{if(f.st.root)f.st.root--;if(f.st.vuln)f.st.vuln--};
@@ -549,33 +618,32 @@ function foeTurn(S,f,near){const m=mapOf(S),b=FO[f.kind],o={k:'none',calls:0,hit
   if(!near.has(f.g)){f.awake=false;f.st={};o.k='rest';return o}
   if(f.st.poison){f.hp-=f.st.pd;f.st.poison--;fx(S,f.x,f.y,'-'+f.st.pd,'#9be15d');if(f.hp<=0){slain(S,f,'succumbs to poison');o.k='poison';return o}}
   if(f.st.stun){f.st.stun--;fx(S,f.x,f.y,'stunned','#f4c542');tick(f);o.k='stun';return o}
-  if(b.boss&&S.round%3===0){const free=nb(f.x,f.y).filter(([a,c])=>m.t[I(a,c)]&&!occupied(S,a,c)).slice(0,2);free.forEach(c=>mkFoe(S,'goblin',c,f.g,true));o.calls=free.length;if(free.length)log(S,'The Bone Warden calls up its servants.','warn')}
+  if(b.boss&&S.round%3===0){const free=nb(f.x,f.y).filter(([a,c])=>m.t[I(a,c)]&&!occupied(S,a,c)&&!trapAt(S,a,c)).slice(0,2);free.forEach(c=>mkFoe(S,'goblin',c,f.g,true));o.calls=free.length;if(free.length)log(S,'The Bone Warden calls up its servants.','warn')}
   const mend=b.healer?b.healer+S.floor-(S.round>>3):0;// mending wears thin as a fight drags on, or it could go on forever
   if(mend>0){const w=S.foes.find(o=>o!==f&&o.hp>0&&o.awake&&o.hp<o.mhp&&hd(o.x,o.y,f.x,f.y)<=b.r&&sees(m,f.x,f.y,o.x,o.y));if(w){const n=Math.min(w.mhp-w.hp,mend);w.hp+=n;fx(S,w.x,w.y,'+'+n,'#57b85a');log(S,`${foeName(f)} mends ${theFoe(w)}.`);tick(f);return{...o,k:'mend',who:theFoe(w),w:w.id,n}}}
   const t=chooseTarget(S,f);
-  if(t){o.k='go';o.at={id:t.id,n:t.name};if(!fcanHit(S,f,f.x,f.y,t)&&!f.st.root)stepToward(S,f,t);if(fcanHit(S,f,f.x,f.y,t))o.hits=attack(S,f,t)}
+  if(t){o.k='go';o.at={id:t.id,n:t.name};if(!fcanHit(S,f,f.x,f.y,t)&&!f.st.root){stepToward(S,f,t);o.rune=spring(S,f)}if(fcanHit(S,f,f.x,f.y,t))o.hits=attack(S,f,t)}
   tick(f);return o}
 // What a foe would do if the round ended now and nobody acted before it: its real turn, played on a copy. x, y: where it would end up
-function intent(S,f){if(!f.awake)return{k:'asleep',calls:0,hits:[],x:f.x,y:f.y};const T=clone(S),g=T.foes[S.foes.indexOf(f)],o=foeTurn(T,g,onGuard(T));return{...o,x:g.x,y:g.y}}
+function intent(S,f){if(!f.awake)return{k:'asleep',calls:0,hits:[],x:f.x,y:f.y};const T=clone(S),g=T.foes[S.foes.indexOf(f)];ailing(T);const o=foeTurn(T,g,onGuard(T));return{...o,x:g.x,y:g.y}}
 // Hexes a foe can walk to this coming turn, and those it could then hit
-function threat(S,f){if(!f.awake||f.st.stun)return{go:[],hit:[]};const m=mapOf(S),go=f.st.root?[I(f.x,f.y)]:foeSteps(S,f).q,hit=new Set();for(const c of go)for(const k of seenFrom(m,c%W,(c/W)|0,FO[f.kind].r))if(m.t[k])hit.add(k);return{go,hit:[...hit]}}
+function threat(S,f){if(!f.awake||f.st.stun)return{go:[],hit:[]};const m=mapOf(S),w=foeSteps(S,f),go=f.st.root?[I(f.x,f.y)]:[...w.q,...w.runes],hit=new Set();for(const c of go)for(const k of seenFrom(m,c%W,(c/W)|0,FO[f.kind].r))if(m.t[k])hit.add(k);return{go,hit:[...hit]}}
 // The same in words, for the page
-const turnsN=n=>n===1?'1 turn':n+' turns';
 function effects(u){const s=u.st||{},o=[];
-  if(s.stun)o.push('Stunned: loses its next '+(s.stun>1?turnsN(s.stun):'turn')+'.');if(s.root)o.push(`Rooted: can’t move for ${turnsN(s.root)}.`);if(s.poison)o.push(`Poisoned: ${s.pd||0} damage a turn, ${turnsN(s.poison)} left.`);if(s.vuln)o.push(`Doomed: takes 50% more damage, ${turnsN(s.vuln)} left.`);
+  if(s.stun)o.push('Stunned: loses its next '+(s.stun>1?turnsN(s.stun):'turn')+'.');if(s.root)o.push(`Rooted: can’t move for ${turnsN(s.root)}.`);if(s.poison)o.push(`Poisoned: ${s.pd||0} damage a turn, ${turnsN(s.poison)} left.`);if(s.burn)o.push(`On fire: ${s.bd||0} damage a turn, ${turnsN(s.burn)} left.`);if(s.vuln)o.push(`Doomed: takes 50% more damage, ${turnsN(s.vuln)} left.`);
   if(s.guard)o.push('Guarding: +2 armor this round.');if(s.taunt)o.push('Taunting: foes within 5 go for this hero this round.');return o}
 const listN=a=>a.length<2?a.join(''):a.slice(0,-1).join(', ')+' and '+a[a.length-1];
 function intentTxt(S,f){const o=intent(S,f),far=o.x!==f.x||o.y!==f.y,n=o.at&&o.at.n,call=o.calls?'Likely to call up servants. ':'';
   switch(o.k){case'asleep':return'Asleep. It has not noticed you.';case'rest':return'Likely to lose track of you and settle down.';case'poison':return`Likely to die of poison before it acts${f.el==='explosive'?', and to burst':''}.`;case'stun':return'Stunned, so it loses its coming turn.';
     case'mend':{const w=S.foes.find(x=>x.id===o.w);return`Likely to mend ${w&&vis(S).has(I(w.x,w.y))?o.who:'a foe out of sight'} for ${o.n}.`}
-    case'go':if(!o.hits.length)return call+(f.st.root?`Likely to stay put: it is rooted and can’t reach ${n}.`:far?`Likely to move towards ${n}, but can’t attack this turn.`:`Likely to wait: its way to ${n} is blocked.`);
-      {const dn=o.hits.filter(x=>x.down);return`${call}Likely to ${far?'come and attack':'attack'} ${listN(o.hits.map(x=>`${x.n} for ${x.d}`))} damage.${dn.length?` That would bring down ${listN(dn.map(x=>x.n))}.`:''}`}}
+    case'go':if(!o.hits.length)return call+(f.st.root?`Likely to stay put: it is rooted and can’t reach ${n}.`:far?`Likely to ${o.rune?`cross a rune for ${o.rune} damage`:`move towards ${n}`}, but can’t attack this turn.`:`Likely to wait: its way to ${n} is blocked.`);
+      {const dn=o.hits.filter(x=>x.down);return`${call}Likely to ${o.rune?`cross a rune for ${o.rune} damage and attack`:far?'come and attack':'attack'} ${listN(o.hits.map(x=>`${x.n} for ${x.d}`))} damage${FO[f.kind].ail&&dn.length<o.hits.length?FO[f.kind].ail==='burn'?' and set them on fire':' and poison them':''}.${dn.length?` That would bring down ${listN(dn.map(x=>x.n))}.`:''}`}}
   return'Likely to wait.'}
 function previewTxt(S,h,id,f){const p=preview(S,h,id,f);if(!p)return'';const why=[p.flank&&`flank +${p.flank}`,f.arm&&`armor -${f.arm}`,f.st.vuln&&'doom +50%'].filter(Boolean).join(', ');
   let s=`${SK[id].n}: ${p.d} damage${why?` (${why})`:''}${p.crit?`, or ${p.max} with a crit (${p.crit}% chance)`:''}. ${p.kills==='yes'?'That kills it.':(p.kills?'A crit would kill it. ':'')+`Leaves it at ${f.hp-p.d} HP.`}`;
   if(p.kills&&f.el==='explosive'){const by=live(S).filter(o=>hd(o.x,o.y,f.x,f.y)===1);const then=p.kills==='crit'?'Its burst would then':'Its burst would';s+=by.length?` ${then} hit ${listN(by.map(o=>`${o.name} for ${heroTakes(o,blast(f))}`))}.`:` ${then} reach no hero.`}
   return s}
-function enemyPhase(S){const near=onGuard(S);log(S,`Enemy turn, round ${S.round}.`,'warn');
+function enemyPhase(S){log(S,`Enemy turn, round ${S.round}.`,'warn');ailing(S);if(ended(S))return;const near=onGuard(S);
   for(const f of S.foes.slice()){if(f.hp<=0||!f.awake)continue;foeTurn(S,f,near);if(ended(S)){S.foes=S.foes.filter(f=>f.hp>0);return}}
   S.foes=S.foes.filter(f=>f.hp>0);
   if(!S.foes.some(f=>f.awake)){endCombat(S);return}
@@ -600,6 +668,7 @@ function step(S,uid,a){switch(a.t){
   case'equip':return equip(S,uid,a.h,a.id);
   case'unequip':return unequip(S,uid,a.h,a.slot);
   case'drop':return dropItem(S,uid,a.id);
+  case'pick':return pickUp(S,uid,a.h,a.id);
   case'lobby':if(S.phase==='play')return false;toLobby(S);return true}
   return false}
 
@@ -617,11 +686,13 @@ const SPR={
   brute:[".GGGGGGG.","GGeGGGeGG","GGGGGGGGG",".GwGGGwG.","BBBBBBBBa","GBBBBBBGa","GBBBBBBGa",".BBBBBB.a",".GG..GG..",".GG..GG.."],
   shaman:["..r.o.y..","..ggggg.c","..gegeg.b","...ggg..b","..ppppp.b",".gpppppgb","..ppppp.b","..ppppp..","...g.g...","..gg.gg.."],
   bat:[".........",".........","P.......P","PP.P.P.PP","PPPPPPPPP",".PPePePP.","..P.P.P..",".........",".........","........."],
+  puffer:["..mmmmm..",".mmwmmmm.","mmmmmmwmm","mwmmmmmmm",".PPPPPPP.","..dkdkd..","..ddddd..","..dDDDd..","..ddddd..","...d.d..."],
+  imp:["y..o.o..y",".y.ooo.y.","..ooooo..","..okoko..","o.ooooo.o","oo.yoy.oo",".ooyyyoo.","...oyo...","...r.r...","..rr.rr.."],
   warden:["..ddddd..",".deddded.",".ddddddd.","..dkdkd..","AaaaaaaaA","AdAaaaAdA","d.AaaaA.d","..AaaaA..","..dd.dd..",".ddd.ddd."],
   chest:[".........",".........",".........",".BBBBBBB.","BbbbbbbbB","ByyyyyyyB","BbbbybbbB","BbbbbbbbB","BBBBBBBBB","........."],
   shrine:["....c....","...ccc...","...cwc...","..ccccc..","...ccc...","....c....","..ddddd..","..dDDDd..",".ddddddd.","........."],
   // Small marks over units: effects, kinds of elite, the crown every elite wears, and digits
-  stun:["..y..","yyyyy",".yyy.","yy.yy"],root:[".ccc.",".c.c.","ccccc","cc.cc","ccccc"],poison:["..g..",".ggg.","ggggg","gwggg",".ggg."],vuln:[".mmm.","m.m.m","mmmmm",".mmm.",".m.m."],guard:["aaaAA","aaaAA","aaaAA",".aAA.","..A.."],taunt:[".ooo.",".ooo.","..o..",".....","..o.."],
+  stun:["..y..","yyyyy",".yyy.","yy.yy"],root:[".ccc.",".c.c.","ccccc","cc.cc","ccccc"],poison:["..g..",".ggg.","ggggg","gwggg",".ggg."],burn:["..o..",".oo..",".oyo.","oyyyo",".oyo."],vuln:[".mmm.","m.m.m","mmmmm",".mmm.",".m.m."],guard:["aaaAA","aaaAA","aaaAA",".aAA.","..A.."],taunt:[".ooo.",".ooo.","..o..",".....","..o.."],
   fast:["w.w..",".w.w.","..w.w",".w.w.","w.w.."],armored:["yyyyy","y...y","y...y",".y.y.","..y.."],vampiric:["rrrrr","rrrrr","wr.rw","w...w"],explosive:["...yo","..y..",".aaa.","aaaaa",".aaa."],
   crown:["y.y.y","yyyyy","yyyyy"],
   n1:[".w.","ww.",".w.",".w.","www"],n2:["ww.","..w",".w.","w..","www"],n3:["ww.","..w",".w.","..w","ww."],n4:["w.w","w.w","www","..w","..w"],n5:["www","w..","ww.","..w","ww."]
@@ -635,16 +706,25 @@ const OC=['#4fd1c5','#f4c542','#ff8fb1','#6cb6ff','#a3e05f','#ff9d4d'];
 const ownerColor=(S,o)=>{const l=[...new Set(S.heroes.map(h=>h.owner))];return OC[Math.max(0,l.indexOf(o))%OC.length]};
 
 // ===== drawing
-const FLOORC=['#4b4263','#463e5e','#51476a','#4d4466'];
+// Colours by floor: four floor tones, the lines between them, the sides and tops of walls. deco: small marks on the ground, wall: on wall tops, drawn in inks
+const RUNE=['..r..','.r.r.','r.r.r','..r..','.rrr.'];
+const LOOK=[
+  {floor:['#4b4263','#463e5e','#51476a','#4d4466'],line:'#3a3152',side:'#2a2145',top:'#3a2f5e',inks:{a:'#625880',b:'#5d5285'},deco:[["a..a",".aa.","a..a"],["a....",".aa..","...a.","...aa"]],wall:[[".bbb.","b.b.b",".bbb.",".b.b."],["..b..",".bbb.","..b..","..b.."]]},
+  {floor:['#48503f','#434b3b','#4d5643','#465040'],line:'#333b2e',side:'#18242c',top:'#22363f',inks:{a:'#616d50',b:'#5b8a78',c:'#8d7aa8'},deco:[[".aa.","aaaa",".a.."],["a..","..a",".a."]],wall:[[".ccc.","ccccc","..b..","..b.."],["..c..",".ccc.","..b..","c.b..","b.b.."]]},
+  {floor:['#594645','#534140','#5f4b49','#564443'],line:'#3e2e2f',side:'#2b1a1c',top:'#4a2b27',inks:{a:'#735a55',b:'#b3582f',c:'#7a3d2c'},deco:[["a....",".aa..","..aa.","....a"],["aa.","..a","aa."]],wall:[["b....",".bb..","..bb.","...b."],["ccccc","c.b.c","ccccc"]]}
+];
+// Which mark, if any, a hex carries. From its place and the run's seed alone, so it never changes
+const mark=(S,i,n)=>{const h=Math.imul(i+1,0x9E3779B1)^Math.imul((S.seed|0)+S.floor*7919,0x85EBCA6B),v=Math.imul(h^h>>>15,0x2C1B3C6D)>>>0;return v%100<n?(v>>>12)%2:-1};
+function glyph(g,rows,inks,cx,cy,q){const x0=cx-rows[0].length*q/2,y0=cy-rows.length*q/2;rows.forEach((r,y)=>[...r].forEach((c,x)=>{if(c!=='.'){g.fillStyle=inks[c];g.fillRect(x0+x*q,y0+y*q,q+.3,q+.3)}}))}
 function geo(s){const pad=s*.9;return{s,pad,w:pad*2+s*SQ*(W+.5),h:pad*2+s*(1.5*(H-1)+2),c:(x,y)=>[pad+s*SQ*(x+.5*(y&1))+s*SQ/2,pad+s+s*1.5*y]}}
 function hexPath(g,cx,cy,s){g.beginPath();for(let i=0;i<6;i++){const a=Math.PI/180*(60*i-30);g.lineTo(cx+s*Math.cos(a),cy+s*Math.sin(a))}g.closePath()}
 function sizeCanvas(cv,s){const G=geo(s),dpr=window.devicePixelRatio||1;cv.width=Math.round(G.w*dpr);cv.height=Math.round(G.h*dpr);cv.style.width=G.w+'px';cv.style.height=G.h+'px';return G}
 // The map is drawn in layers, so a moving pointer only repaints what is under it: the floor, lit hexes and marks for the pointer, then everything standing on the floor, then floating numbers
 function penOf(cv,G){const g=cv.getContext('2d'),dpr=cv.width/G.w;g.setTransform(dpr,0,0,dpr,0,0);g.imageSmoothingEnabled=false;return g}
-function drawFloor(g,G,S,o){const s=G.s,m=mapOf(S),all=!!o.all,V=o.vis||new Set();g.fillStyle='#0d0a18';g.fillRect(0,0,G.w,G.h);
+function drawFloor(g,G,S,o){const s=G.s,m=mapOf(S),all=!!o.all,V=o.vis||new Set(),K=LOOK[themeOf(S.floor)],q=s*.11,busy=new Set([...S.loot.map(l=>I(l.x,l.y)),...S.traps]),tint=new Map();for(const [n,c] of[[S.vault,'rgba(244,197,66,.13)'],[S.haven,'rgba(170,215,255,.14)']])if(m.rooms[n])m.rooms[n].cells.forEach(([x,y])=>tint.set(I(x,y),c));g.fillStyle='#0d0a18';g.fillRect(0,0,G.w,G.h);
   for(let y=0;y<H;y++)for(let x=0;x<W;x++){const i=I(x,y);if(!all&&S.seen[i]!=='1'&&!V.has(i))continue;const [cx,cy]=G.c(x,y);
-    if(m.t[i]){hexPath(g,cx,cy,s*.98);g.fillStyle=FLOORC[(i*7+x*3+y)%4];g.fill();g.strokeStyle='#3a3152';g.lineWidth=1;g.stroke()}
-    else{const edge=nb(x,y).some(([a,b])=>m.t[I(a,b)]);if(!edge)continue;hexPath(g,cx,cy,s);g.fillStyle='#2a2145';g.fill();hexPath(g,cx,cy-s*.25,s*.8);g.fillStyle='#3a2f5e';g.fill()}
+    if(m.t[i]){hexPath(g,cx,cy,s*.98);g.fillStyle=K.floor[(i*7+x*3+y)%4];g.fill();if(tint.has(i)){g.fillStyle=tint.get(i);g.fill()}g.strokeStyle=K.line;g.lineWidth=1;g.stroke();const d=busy.has(i)?-1:mark(S,i,9);if(d>=0)glyph(g,K.deco[d],K.inks,cx,cy+s*.15,q);if(S.traps.includes(i)){hexPath(g,cx,cy,s*.8);g.fillStyle='#4a1712';g.fill();g.strokeStyle='#ff8a3c';g.lineWidth=Math.max(1.5,s*.07);g.setLineDash([s*.3,s*.14]);g.stroke();g.setLineDash([]);glyph(g,RUNE,{r:'#ffb04d'},cx,cy,s*.13)}}
+    else{const edge=nb(x,y).some(([a,b])=>m.t[I(a,b)]);if(!edge)continue;hexPath(g,cx,cy,s);g.fillStyle=K.side;g.fill();hexPath(g,cx,cy-s*.25,s*.8);g.fillStyle=K.top;g.fill();const d=mark(S,i,22);if(d>=0)glyph(g,K.wall[d],K.inks,cx,cy-s*.25,q)}
     if(!all&&!V.has(i)){hexPath(g,cx,cy,s);g.fillStyle='rgba(13,10,24,.55)';g.fill()}}}
 function drawMarks(g,G,o){const s=G.s;
   if(o.hl)for(const [i,col] of o.hl){const [cx,cy]=G.c(i%W,(i/W)|0);hexPath(g,cx,cy,s*.9);g.fillStyle=col;g.fill()}
@@ -653,6 +733,7 @@ function drawMarks(g,G,o){const s=G.s;
   if(o.area){const A=new Set(o.area.hit);g.fillStyle='rgba(255,79,109,.09)';g.strokeStyle='rgba(255,120,140,.75)';g.lineWidth=Math.max(1,s*.07);g.beginPath();for(const i of A){const [cx,cy]=G.c(i%W,(i/W)|0);
       (((i/W)|0)&1?DO:DE).forEach(([a,b],k)=>{const x=i%W+a,y=((i/W)|0)+b;if(inb(x,y)&&A.has(I(x,y)))return;for(const j of[0,1]){const v=Math.PI/180*(60*(j-k)-30);j?g.lineTo(cx+s*Math.cos(v),cy+s*Math.sin(v)):g.moveTo(cx+s*Math.cos(v),cy+s*Math.sin(v))}})}
     g.stroke();for(const i of A){const [cx,cy]=G.c(i%W,(i/W)|0);hexPath(g,cx,cy,s);g.fill()}}
+  if(o.warn>=0){const [cx,cy]=G.c(o.warn%W,(o.warn/W)|0),t='-'+o.hurt;g.font=`700 ${Math.round(Math.max(12,s*.55))}px Inter,sans-serif`;g.textAlign='center';g.lineWidth=3;g.strokeStyle='#0d0a18';g.strokeText(t,cx,cy-s*.95);g.fillStyle='#ffb04d';g.fillText(t,cx,cy-s*.95);g.textAlign='start'}
   if(o.aoe)for(const i of o.aoe){const [cx,cy]=G.c(i%W,(i/W)|0);hexPath(g,cx,cy,s*.9);g.strokeStyle='#ff4f6d';g.lineWidth=Math.max(2,s*.1);g.stroke()}}
 function drawUnits(g,G,S,o){const s=G.s,all=!!o.all,V=o.vis||new Set();
   const px=Math.max(2,Math.round(s/6.5)),put=(name,x,y,sc)=>{const p=Math.max(2,Math.round(px*(sc||1))),im=sprite(name,p),[cx,cy]=G.c(x,y);g.drawImage(im,Math.round(cx-im.width/2),Math.round(cy+s*.62-im.height))};
@@ -678,7 +759,7 @@ function drawUnits(g,G,S,o){const s=G.s,all=!!o.all,V=o.vis||new Set();
       for(const [c,w] of [['#0d0a18',q*1.5],[ownerColor(S,h.owner),q*.7]]){g.strokeStyle=c;g.lineWidth=w;g.beginPath();g.moveTo(X-q,Y-q);g.lineTo(X+q,Y+q);g.moveTo(X+q,Y-q);g.lineTo(X-q,Y+q);g.stroke()}})}}
 // Drawn after every unit, so nobody in the row below hides them. Up to four effects stand in the corners of the hex, clear of the health bar and of the hexes around it, with the turns left beside those that can last longer than one.
 // An elite wears a crown, and its kind stands in the last corner unless four effects need them all
-const ICONS=['stun','root','poison','vuln','guard','taunt'];
+const ICONS=['stun','root','poison','burn','vuln','guard','taunt'];
 function drawIcons(g,u,cx,cy,s){const c=Math.max(1,s/13),st=u.st||{},e=elite(u),list=ICONS.filter(k=>st[k]).slice(0,4).map(k=>[k,st[k]>=2?'n'+Math.min(5,Math.floor(st[k])):'']),put=(n,x,y)=>{const im=sprite(n,4);g.drawImage(im,x,y,im.width*c/4,im.height*c/4)};
   g.imageSmoothingEnabled=true;if(e)put('crown',cx-3.5*c,cy-s*1.04);if(e&&list.length<4)list[3]=[u.el,''];
   list.forEach(([k,n],i)=>{const w=(n?11:7)*c,x=i<2?cx+s*.87-w:cx-s*.87,y=i===0||i===3?cy-s*.6:cy+s*.6-7*c;put(k,x,y);if(n)put(n,x+6*c,y)});g.imageSmoothingEnabled=false}
@@ -846,15 +927,15 @@ const view=memo(()=>[S],()=>S.phase==='play'?vis(S):new Set([...S.seen].map((c,i
 const reach=memo(()=>[S,sel],()=>paths(S,selHero()));
 const walks=()=>{const h=selHero();return S.phase==='play'&&!skillSel&&mine(h)&&!h.down&&canAct(S,who())};
 const lit=memo(()=>[S,sel,skillSel,who()],()=>{const h=selHero(),hl=new Map();if(!h||S.phase!=='play')return hl;
-  if(skillSel){for(const [x,y] of cellsWithin(h.x,h.y,skRange(h,SK[skillSel])))if(validTarget(S,h,skillSel,x,y))hl.set(I(x,y),'rgba(255,79,109,.35)')}
-  else if(walks()){const P=reach();for(let i=0;i<W*H;i++)if(P.d[i]>0&&canEnd(S,i%W,(i/W)|0,h))hl.set(i,S.mode==='combat'?'rgba(79,209,197,.24)':'rgba(79,209,197,.13)')}
+  if(skillSel){for(const [x,y] of cellsWithin(h.x,h.y,skRange(h,skOf(h,skillSel))))if(validTarget(S,h,skillSel,x,y))hl.set(I(x,y),'rgba(255,79,109,.35)')}
+  else if(walks()){const P=reach();for(let i=0;i<W*H;i++)if(P.d[i]>0&&canEnd(S,i%W,(i/W)|0,h))hl.set(i,S.traps.includes(i)?'rgba(255,170,80,.3)':S.mode==='combat'?'rgba(79,209,197,.24)':'rgba(79,209,197,.13)')}
   return hl});
 const layer=f=>{const c=el('canvas');return()=>{const m=$('#cv'),g=c.getContext('2d');if(c.width!==m.width||c.height!==m.height){c.width=m.width;c.height=m.height}else{g.setTransform(1,0,0,1,0,0);g.clearRect(0,0,c.width,c.height)}f(penOf(c,G));return c}};
 const ground=memo(()=>[S,G],layer(g=>drawFloor(g,G,S,{vis:view()}))),units=memo(()=>[S,sel,who(),G],layer(g=>drawUnits(g,G,S,{vis:view(),sel})));
 // What the pointer adds: the way to the hex under it, or the area a skill would hit
 function marks(){if(hover<0||S.phase!=='play')return{};const h=selHero(),x=hover%W,y=(hover/W)|0;
-  if(skillSel){const sk=SK[skillSel];return h&&sk.aoe&&validTarget(S,h,skillSel,x,y)?{aoe:cellsWithin(x,y,sk.aoe).map(c=>I(c[0],c[1])).filter(i=>mapOf(S).t[i])}:{}}
-  if(!walks())return{};const P=reach(),path=[];if(P.d[hover]>0)for(let c=hover;c>=0;c=P.p[c])path.unshift(c);return{path}}
+  if(skillSel){const sk=h&&skOf(h,skillSel);if(h&&sk.tp&&S.traps.includes(hover)&&validTarget(S,h,skillSel,x,y))return{warn:hover,hurt:heroTakes(h,runeDmg(S))};return h&&sk.aoe&&validTarget(S,h,skillSel,x,y)?{aoe:cellsWithin(x,y,sk.aoe).map(c=>I(c[0],c[1])).filter(i=>mapOf(S).t[i])}:{}}
+  if(!walks())return{};const P=reach(),path=[];if(P.d[hover]>0)for(let c=hover;c>=0;c=P.p[c])path.unshift(c);return{path,warn:path.length>1&&S.traps.includes(hover)?hover:-1,hurt:heroTakes(h,runeDmg(S))}}
 // The foe on the card: the one under the mouse, else the one picked by tap, click or key
 const inView=f=>!!f&&f.hp>0&&view().has(I(f.x,f.y));
 function cardFoe(){if(!S||S.phase!=='play')return null;const f=hover>=0&&!touch&&foeAt(S,hover%W,(hover/W)|0);return inView(f)?f:S.foes.find(x=>x.id===pinned&&inView(x))||null}
@@ -868,13 +949,13 @@ function render(){if(!S)return;
   if(S.phase==='lobby'){show('lobby');renderLobby();return}
   show('game');$('#where').textContent=S.solo?'Solo run':'Party '+String(S.code).toUpperCase();
   ensureSel();if(!G)fitMap();
-  $('#gfloor').textContent=`Floor ${S.floor} of ${FLOORS}`;const gm=$('#gmode');gm.textContent=S.mode==='combat'?`Combat · round ${S.round}`:'Exploring';gm.className='pill'+(S.mode==='combat'?' c':'');
+  $('#gfloor').textContent=`Floor ${S.floor} of ${FLOORS}`;$('#gtheme').textContent=THEME[themeOf(S.floor)];const gm=$('#gmode');gm.textContent=S.mode==='combat'?`Combat · round ${S.round}`:'Exploring';gm.className='pill'+(S.mode==='combat'?' c':'');
   $('#gcode').textContent=S.solo?heroesN(S.heroes.length):`Code ${String(S.code).toUpperCase()} · ${heroesN(S.heroes.length)}`;
-  renderSide();renderFind();redraw();
+  renderSide();renderFind();renderPick();redraw();
   const ov=$('#over');ov.hidden=!(S.phase==='won'||S.phase==='lost');if(!ov.hidden){$('#ovt').textContent=S.phase==='won'?'Victory':'Defeated';$('#ovp').textContent=S.phase==='won'?'The Bone Warden is dust. Gather the party for another descent through a new dungeon.':`The party fell on floor ${S.floor}. Regroup and try a fresh dungeon.`}}
 function bar(fr,col){const b=el('div','hpb'),i=el('i');i.style.width=clamp(fr*100,0,100)+'%';if(col)i.style.background=col;b.append(i);return b}
 // ===== foe card
-const cardFill=memo(()=>[S,cardFoe(),skillSel,sel,who()],()=>{const f=cardFoe(),h=selHero(),b=$('#foeb'),e=elite(f);$('#foet').textContent=foeName(f);b.replaceChildren();if(e)b.append(el('div','elt',`Elite: ${e.d}`));
+const cardFill=memo(()=>[S,cardFoe(),skillSel,sel,who()],()=>{const f=cardFoe(),h=selHero(),b=$('#foeb'),e=elite(f);$('#foet').textContent=foeName(f);b.replaceChildren();if(e)b.append(el('div','elt',`Elite: ${e.d}`));if(FO[f.kind].d)b.append(el('div','elt',FO[f.kind].d));
   b.append(el('div','nums',`HP ${f.hp}/${f.mhp} · Damage ${f.dmg} · Armor ${f.arm||0} · Move ${foeMv(f)} · Range ${FO[f.kind].r}`));
   if(skillSel&&h&&SK[skillSel].dmg)b.append(el('div','pre',validTarget(S,h,skillSel,f.x,f.y)?previewTxt(S,h,skillSel,f):`${SK[skillSel].n} can’t reach it from here.`));
   effects(f).forEach(x=>b.append(el('div','',x)));b.append(el('div','int',intentTxt(S,f)))});
@@ -892,12 +973,12 @@ function nextFoe(){const h=selHero(),d=f=>h?hd(h.x,h.y,f.x,f.y):0,fs=S.foes.filt
 // ===== loot UI
 let armed=null,armT=0,find=null;// find: the chest this player just opened, copied from S.found until dismissed
 const foundKey=()=>S.found?S.seed+':'+S.found.n:'';let lastFound='';
-function seeFound(fresh){const k=foundKey();if(k!==lastFound){lastFound=k;const h=S.found&&S.heroes.find(x=>x.id===S.found.h);if(!k)find=null;else if(!fresh&&mine(h)){find={...S.found,isNew:true}}}if(fresh||S.phase!=='play'||find&&find.tried&&!find.items.some(i=>S.bag.some(b=>b.id===i.id)))find=null}
+function seeFound(fresh){seePick(fresh);const k=foundKey();if(k!==lastFound){lastFound=k;const h=S.found&&S.heroes.find(x=>x.id===S.found.h);if(!k)find=null;else if(!fresh&&mine(h)){find={...S.found,isNew:true}}}if(fresh||S.phase!=='play'||find&&find.tried&&!find.items.some(i=>S.bag.some(b=>b.id===i.id)))find=null}
 // Two buttons need a second, separate tap: 'drop:<item id>', within four seconds, and 'end'. Anything else that happens disarms them
 function arm(k){clearTimeout(armT);armed=k?{k,t:performance.now()}:null;if(k&&k!=='end')armT=setTimeout(disarm,4000)}
 function disarm(){if(armed){arm(null);if(S&&S.phase!=='lobby')renderSide()}}
 const isArmed=k=>!!armed&&armed.k===k,ripe=()=>!!armed&&!busy&&performance.now()-armed.t>400;// a double tap is one tap
-function closeFind(){find=null;renderFind()}
+function closeFind(){find=null;renderFind();renderPick()}
 const classList=it=>WF[it.w].cls.map(c=>CL[c].n.toLowerCase()+'s').join(' and ');
 const cant=(h,it)=>h&&!canUse(h,it)?`${CL[h.cls].n}s can’t use this. It suits ${has(WF,it.w)?classList(it):'no one here'}.`:'';
 // Why gear can't be changed right now, or ''
@@ -929,6 +1010,27 @@ function renderFind(){const box=$('#find'),h=find&&S.phase==='play'&&S.heroes.fi
     box.append(c)}
   const bt=el('div','ibtns');bt.append(smBtn(left?'Keep in the bag':'Close',true,'close',closeFind));box.append(bt);
   if(find.isNew||had){find.isNew=false;box.focus({preventScroll:true})}}
+// ===== level-up choices: one hero at a time, between fights only, and never on top of an opened chest
+let pickFor=null,known=new Set(),pickNew=false,pickAt=0;// the hero whose choice is on screen. known: the choices this page has shown before, so each opens by itself once
+const choosers=()=>S&&S.phase==='play'?S.heroes.filter(h=>mine(h)&&h.pick.length):[];
+function seePick(fresh){const P=choosers(),k=h=>S.seed+h.id+h.pick+h.due,news=P.some(h=>!known.has(k(h)));if(P.some(h=>h.id===pickFor&&!known.has(k(h))))pickNew=true;known=new Set(P.map(k));
+  if(fresh||!P.length)pickFor=null;else if((news||pickFor)&&!P.some(h=>h.id===pickFor)){pickFor=(P.find(h=>h.id===sel)||P[0]).id;pickNew=true}}
+function openPick(h){pickFor=h.id;pickNew=true;renderPick()}
+function closePick(){pickFor=null;renderPick();focusOn('lvl')}
+function renderPick(){const box=$('#lvl'),P=choosers(),h=S.mode==='explore'&&!find&&P.find(x=>x.id===pickFor),held=box.contains(document.activeElement);box.hidden=!h;if(!h){box.replaceChildren();if(held&&!find){const b=document.querySelector('.side button:not([disabled]),.side summary');if(b)b.focus({preventScroll:true})}return}
+  const fk=box.contains(document.activeElement)?document.activeElement.dataset.fk||'':null,top=el('div','lvh'),n=P.length-1+P.reduce((a,x)=>a+x.due,0),t=el('h3','',`${h.name} has reached level ${h.lvl-h.due}`),ch=el('div');t.id='lvlt';
+  top.append(spriteCanvas(h.cls,4),t,el('span','note','Choose one upgrade.'+(n?` ${n} more choice${n>1?'s':''} after this.`:'')));box.replaceChildren(top);ch.setAttribute('role','group');ch.setAttribute('aria-labelledby','lvlt');
+  // The next choice, of this hero or another, opens in the same place, so a double tap must not take it. Keys send no detail and need no wait
+  for(const u of h.pick){const b=el('button','sk up');b.type='button';b.dataset.fk='up'+u;b.append(el('b','',UP[u].n),el('small','',upTxt(h,u)));b.onclick=e=>{if((!e.detail||performance.now()-pickAt>400)&&free())act({t:'pick',h:h.id,id:u})};ch.append(b)}
+  const bt=el('div','ibtns');bt.append(smBtn('Choose later',true,'later',closePick));box.append(ch,bt);
+  if(pickNew||fk!=null){const b=!pickNew&&fk&&[...box.querySelectorAll('[data-fk]')].find(x=>x.dataset.fk===fk);if(pickNew)pickAt=performance.now();pickNew=false;(b||box).focus({preventScroll:true})}}
+// Upgrades taken, and the way back to a choice put off
+function renderUps(h,box){if(h.up.length){const d=el('div','ups');d.append(el('b','','Upgrades'));h.up.forEach(u=>d.append(el('div','',`${UP[u].n}: ${upGain(u)}`)));box.append(d)}
+  const o=h.pick.length||S.mode!=='explore'?null:choosers()[0];// nothing here, but another of this player's heroes still has to choose
+  if(o){const b=smBtn(`Level up: choose for ${o.name}`,false,'lvl',()=>openPick(o));b.style.marginTop='8px';box.append(b)}
+  if(!h.pick.length||S.phase!=='play')return;const n=1+h.due,t=n>1?n+' upgrades':'an upgrade';if(!mine(h)){box.append(el('div','eff',`Has ${t} to choose.`));return}
+  if(S.mode!=='explore'){box.append(el('div','eff',`Has ${t} to choose once the fight is over.`));return}
+  const b=smBtn(`Level up: choose ${t}`,false,'lvl',()=>openPick(h));b.style.marginTop='8px';box.append(b)}
 
 function renderSide(){const fk=document.activeElement&&document.activeElement.dataset.fk;drawSide();renderBag();renderCard();if(fk)focusOn(fk)||/^end/.test(fk)&&(focusOn('end')||$('#turnbox').focus({preventScroll:true}))}
 function focusOn(fk){const b=[...document.querySelectorAll('.side [data-fk]')].find(x=>x.dataset.fk===fk);if(b)b.focus({preventScroll:true});return!!b}
@@ -949,12 +1051,12 @@ function callRound(tb,up,away){const b=el('button','btn ghost','End the round no
 function drawSide(){clearInterval(tickT);const h=selHero(),sc=$('#selcard'),ac=$('#actions'),tb=$('#turnbox');sc.replaceChildren();ac.replaceChildren();tb.replaceChildren();
   let hint='';
   if(h){const c=el('div','sel');c.append(spriteCanvas(h.cls,5),el('b','',h.name),el('span','note',`Level ${h.lvl} ${CL[h.cls].n} · ${S.solo?'yours':mine(h)?'yours':'ally’s'}`));const hb=el('div');hb.append(bar(h.hp/h.mhp),el('small','note',` ${h.hp}/${h.mhp} HP${h.down?' · fallen':''}`));c.append(hb);sc.append(c);
-    const st=el('div','stats');[`Power ${h.pow}`,`Armor ${h.arm+(h.st.guard?2:0)}`,S.mode==='combat'?`AP ${h.ap}/${apMax(S.heroes.length)}`:null,S.mode==='combat'?`Move ${h.mp}/${h.mv}`:`Move ${h.mv}`,gear(h,'crit')?`Crit ${gear(h,'crit')}%`:null,gear(h,'leech')?`Lifesteal ${gear(h,'leech')}%`:null,...h.items].filter(Boolean).forEach(t=>st.append(el('span','chip',t)));sc.append(st);effects(h).forEach(x=>sc.append(el('div','eff',x)));renderGear(h,sc)}
+    const st=el('div','stats');[`Power ${h.pow}`,`Armor ${h.arm+(h.st.guard?2:0)}`,S.mode==='combat'?`AP ${h.ap}/${apMax(S.heroes.length)}`:null,S.mode==='combat'?`Move ${h.mp}/${h.mv}`:`Move ${h.mv}`,gear(h,'crit')?`Crit ${gear(h,'crit')}%`:null,gear(h,'leech')?`Lifesteal ${gear(h,'leech')}%`:null,...h.items].filter(Boolean).forEach(t=>st.append(el('span','chip',t)));sc.append(st);effects(h).forEach(x=>sc.append(el('div','eff',x)));renderUps(h,sc);renderGear(h,sc)}
   if(h&&mine(h)&&S.phase==='play'){
     if(h.down)hint='This hero has fallen. An ally can revive them, or they rise when the fight ends.';
     else if(S.mode==='combat'&&S.ready[who()])hint='Your turn is over. The dungeon answers once everyone has ended theirs.';
     else if(S.mode==='combat'){
-      for(const id of[...CL[h.cls].sk,'revive']){const k=SK[id],b=el('button','sk');b.type='button';b.append(el('b','',k.n),el('span','',k.ap+' AP'),el('small','',(h.cd[id]?`Ready in ${h.cd[id]} round${h.cd[id]>1?'s':''}. `:'')+k.d));b.disabled=!skillOk(S,h,id)||!canAct(S,who());b.setAttribute('aria-pressed',skillSel===id);
+      for(const id of[...CL[h.cls].sk,'revive']){const k=skOf(h,id),b=el('button','sk');b.type='button';b.append(el('b','',k.n),el('span','',k.ap+' AP'),el('small','',(h.cd[id]?`Ready in ${h.cd[id]} round${h.cd[id]>1?'s':''}. `:'')+skTxt(h,id)));b.disabled=!skillOk(S,h,id)||!canAct(S,who());b.setAttribute('aria-pressed',skillSel===id);
         b.onclick=()=>{if(k.tg==='self'){act({t:'skill',h:h.id,s:id,x:h.x,y:h.y});return}skillSel=skillSel===id?null:id;arm(null);renderSide();redraw()};b.dataset.fk='sk'+id;ac.append(b)}
       hint=skillSel?`Pick a target for ${SK[skillSel].n}. Esc to cancel.`:'Pick a lit hex to move, a foe to look at it (key F), or a skill (keys 1 to 4).'}
     else{hint='Click any lit hex to walk there. Combat starts the moment foes see you.';const stx=S.loot.find(l=>l.k==='stairs');if(stx&&stx.x===h.x&&stx.y===h.y){const b=el('button','btn big','Descend to floor '+(S.floor+1));b.onclick=()=>act({t:'descend',h:h.id});ac.append(b);hint='The stairs lead down. Everyone comes along.'}}}
@@ -964,8 +1066,9 @@ function drawSide(){clearInterval(tickT);const h=selHero(),sc=$('#selcard'),ac=$
     if(up&&!done){if(os.length)tb.append(el('div','note',`${n} still to end their turn:`),waitList(os));askEnd(tb)}
     else{tb.append(el('div','',(up?'':'Your heroes have fallen. ')+(os.length?`Waiting for ${n} to end their turn:`:'Still standing:')),waitList(os.length?os:owners(S)));callRound(tb,up,!os.length)}
     tb.className='turn'}else tb.className='';
+  if(h&&mine(h)&&!h.down&&S.phase==='play'&&(!skillSel||SK[skillSel].tp)&&S.traps.some(k=>view().has(k)))hint+=` Glowing runes hurt whoever steps on them: ${heroTakes(h,runeDmg(S))} for ${h.name}. Walks go around them.`;
   $('#hint').textContent=hint;
-  const pb=$('#party');pb.replaceChildren();for(const x of S.heroes){const r=el('div','prow'+(x.id===sel?' on':'')+(x.down?' dn':''));const d=el('i');d.style.background=ownerColor(S,x.owner);const t=el('div');t.append(el('div','',x.name===CL[x.cls].n?x.name:`${x.name} · ${CL[x.cls].n}`),bar(x.hp/x.mhp));r.append(d,t,el('span','note',S.mode==='combat'&&!x.down?S.away[x.owner]?'away':`${x.ap} AP${S.ready[x.owner]?' ✓':''}`:x.down?'fallen':`${x.hp} HP`));r.onclick=()=>{sel=x.id;skillSel=null;arm(null);render()};pb.append(r)}
+  const pb=$('#party');pb.replaceChildren();for(const x of S.heroes){const r=el('div','prow'+(x.id===sel?' on':'')+(x.down?' dn':''));const d=el('i');d.style.background=ownerColor(S,x.owner);const t=el('div');t.append(el('div','',x.name===CL[x.cls].n?x.name:`${x.name} · ${CL[x.cls].n}`),bar(x.hp/x.mhp));if(x.pick.length&&S.phase==='play')t.append(el('span','badge',1+x.due>1?`${1+x.due} upgrades to choose`:'Upgrade to choose'));r.append(d,t,el('span','note',S.mode==='combat'&&!x.down?S.away[x.owner]?'away':`${x.ap} AP${S.ready[x.owner]?' ✓':''}`:x.down?'fallen':`${x.hp} HP`));r.onclick=()=>{sel=x.id;skillSel=null;arm(null);render()};pb.append(r)}
   const lg=$('#log');lg.replaceChildren();S.log.slice(-18).reverse().forEach(l=>lg.append(el('li',l.k,l.t)))}
 
 // ===== input
@@ -986,6 +1089,7 @@ $('#mapw').addEventListener('scroll',placeCard);window.addEventListener('scroll'
 cv.addEventListener('contextmenu',e=>{if(skillSel){e.preventDefault();skillSel=null;renderSide();redraw()}});
 document.addEventListener('keydown',e=>{if(!S||S.phase!=='play'||e.target.closest('input'))return;const h=selHero();
   if(e.key==='Escape'&&find)closeFind();
+  else if(e.key==='Escape'&&!$('#lvl').hidden)closePick();
   else if(e.key==='Escape'){skillSel=null;pinned=null;hover=-1;arm(null);renderSide();redraw()}
   else if(/^f$/i.test(e.key)&&!e.ctrlKey&&!e.metaKey&&!e.altKey)nextFoe();
   else if(/^[1-4]$/.test(e.key)&&h&&mine(h)){const id=[...CL[h.cls].sk,'revive'][+e.key-1];if(skillOk(S,h,id)&&canAct(S,who())){if(SK[id].tg==='self')act({t:'skill',h:h.id,s:id,x:h.x,y:h.y});else{skillSel=id;arm(null);renderSide();redraw()}}}});

@@ -5,7 +5,7 @@ const test=(n,f)=>{f();console.log('ok  '+n)};
 let seed=5000;
 // A fight on a hand-made map: floor is a list of hexes, heroes are [class,x,y] owned by p0, foes are [kind,x,y,more]
 function fight(floor,heroes,foes){const S=L.newState('t','p0');heroes.forEach(([c],i)=>L.apply(S,'p0',{t:'add',cls:c,name:'H'+i}));assert(L.apply(S,'p0',{t:'start'}));
-  S.seed=S.lseed=++seed;S.loot=[];const m=L.mapOf(S);delete m.lc;delete m.vc;m.t.fill(0);floor.forEach(([x,y])=>m.t[I(x,y)]=1);S.seen='1'.repeat(W*H);
+  S.seed=S.lseed=S.useed=++seed;S.loot=[];S.traps=[];S.vault=S.haven=-1;const m=L.mapOf(S);delete m.lc;delete m.vc;m.t.fill(0);floor.forEach(([x,y])=>m.t[I(x,y)]=1);S.seen='1'.repeat(W*H);
   S.heroes.forEach((h,i)=>Object.assign(h,{id:'h'+i,x:heroes[i][1],y:heroes[i][2],ap:2,mp:h.mv,cd:{},st:{}}));
   S.foes=(foes||[]).map(([kind,x,y,o],i)=>({id:'f'+i,kind,x,y,hp:60,mhp:60,dmg:1,arm:0,awake:true,g:1,st:{},...o}));S.mode='combat';S.round=1;S.ready={};return S}
 const fall=h=>Object.assign(h,{down:true,hp:0,ap:0,mp:0}),at=h=>[h.x,h.y];
@@ -107,7 +107,7 @@ test('old saves without elites and odd values of el load and play on',()=>{for(c
 // What the page foretells
 const KINDS=Object.keys(L.FO),ELS=[undefined,undefined,...Object.keys(L.EL)],CLSS=Object.keys(L.CL);
 // Heroes and foes strewn over a real floor, with random health and effects
-function melee(R,s){const n=1+Math.floor(R()*6),S=L.newState('t','p0'),pick=a=>a[Math.floor(R()*a.length)];for(let i=0;i<n;i++)L.apply(S,'p0',{t:'add',cls:pick(CLSS),name:'H'+i});assert(L.apply(S,'p0',{t:'start'}));S.seed=S.lseed=s;S.floor=1+s%3;S.loot=[];S.log=[];S.seen='1'.repeat(W*H);S.mode='combat';S.round=1+Math.floor(R()*30);S.ready={};
+function melee(R,s){const n=1+Math.floor(R()*6),S=L.newState('t','p0'),pick=a=>a[Math.floor(R()*a.length)];for(let i=0;i<n;i++)L.apply(S,'p0',{t:'add',cls:pick(CLSS),name:'H'+i});assert(L.apply(S,'p0',{t:'start'}));S.seed=S.lseed=S.useed=s;S.floor=1+s%3;S.loot=[];S.traps=[];S.vault=S.haven=-1;S.log=[];S.seen='1'.repeat(W*H);S.mode='combat';S.round=1+Math.floor(R()*30);S.ready={};
   const m=L.mapOf(S),o=pick(m.rooms),near=L.cellsWithin(o.x,o.y,3+Math.floor(R()*5)).filter(([x,y])=>m.t[I(x,y)]),take=()=>near.splice(Math.floor(R()*near.length),1)[0];
   S.heroes.forEach((h,i)=>{[h.x,h.y]=take();Object.assign(h,{id:'h'+i,ap:3,mp:h.mv,hp:1+Math.floor(R()*h.mhp),arm:Math.floor(R()*4),st:R()<.2?{guard:1,taunt:1}:{}});if(i&&R()<.2)fall(h)});
   S.foes=Array.from({length:1+Math.floor(R()*7)},(_,i)=>{const [x,y]=take(),kind=pick(KINDS),el=L.FO[kind].boss?undefined:pick(ELS),st={};for(const k of['stun','root','poison','vuln'])if(R()<.15)st[k]=1+Math.floor(R()*2);if(st.poison)st.pd=2+Math.floor(R()*3);return{id:'f'+i,kind,x,y,hp:1+Math.floor(R()*25),mhp:30,dmg:2+Math.floor(R()*6),arm:Math.floor(R()*4),awake:true,g:1,st,...(el?{el}:{})}});return S}

@@ -13,6 +13,8 @@ Turn-based co-op dungeon crawler on a hex grid for up to six heroes, built as a 
 node tests/sim.js 12          # bot-plays 72 runs; fails on exceptions, two living units on one hex, runs that never end, or an odd win rate
 node tests/loot.js             # loot rules: seeded generation, caps, equip round trips, old saves, hostile actions
 node tests/rules.js            # fallen heroes, resting foes, solo rules, End turn question, who may end a round, elites, intents, damage previews
+node tests/upgrades.js         # level-up choices: offers, effects, queue across floors, old saves
+node tests/floors.js           # themes, poison and fire, vaults, havens, runes, and maps that never change for a seed
 python3 tests/online.py       # two or three browsers on one mocked party database: leases, late writes, errors, offline, players who leave
 python3 tests/ui_smoke.py     # headless Chromium: lobby, moves, combat, stairs, loot, a mocked online party, 375px; fails on page errors
 ```

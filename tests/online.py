@@ -139,7 +139,7 @@ async def toast(pg,text): await until(lambda:pg.evaluate("t=>{const e=document.q
 def node(js): return json.loads(subprocess.run(['node','-e',"const L=require('./logic.js'),{W,H,I}=L;"+js],cwd=HERE,capture_output=True,text=True,check=True).stdout)
 # A fight in the first room of a fixed map. heroes: class, name, owner. One goblin that can take a lot, next to the first hero
 def fight(c,heroes,rev=10):
-    return node("""const S=L.newState(%s,'x');for(const [c,n,o] of %s)L.apply(S,o,{t:'add',cls:c,name:n});L.apply(S,'x0',{t:'x'});L.apply(S,S.heroes[0].owner,{t:'start'});S.seed=S.lseed=77;S.log=[];S.fx=[];S.rev=%d;S.at=Date.now();
+    return node("""const S=L.newState(%s,'x');for(const [c,n,o] of %s)L.apply(S,o,{t:'add',cls:c,name:n});L.apply(S,'x0',{t:'x'});L.apply(S,S.heroes[0].owner,{t:'start'});S.seed=S.lseed=S.useed=77;S.tf='77:1';S.traps=[];S.vault=S.haven=-1;S.log=[];S.fx=[];S.rev=%d;S.at=Date.now();
       const cs=L.mapOf(S).rooms[0].cells,a=cs[0],n=cs.filter(([x,y])=>L.hd(x,y,...a)===1),free=[a,...n.slice(1),...cs.filter(([x,y])=>L.hd(x,y,...a)>1)];S.loot=[];S.seen='1'.repeat(W*H);S.mode='combat';S.round=1;S.ready={};S.heroes.forEach((h,i)=>{h.ap=2;h.mp=h.mv;h.cd={};[h.x,h.y]=free[i]});
       S.foes=[{id:'f',kind:'goblin',x:n[0][0],y:n[0][1],hp:90,mhp:90,dmg:1,arm:0,awake:true,g:1,st:{}}];console.log(JSON.stringify(S))"""%(json.dumps(c),json.dumps(heroes),rev))
 async def join(c,*pgs):
