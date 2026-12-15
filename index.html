@@ -118,7 +118,7 @@ claude-header{display:block;background:var(--bg2);border-bottom:1px solid var(--
     </div>
     <div>
       <h2>Enemy scaling</h2>
-      <p class="note">Each hero adds foes to every room and toughens them, so a full party of six faces about three and a half times the foes of a lone hero, each one tougher.</p>
+      <p id="scalt" class="note"></p>
       <div id="scal"></div>
       <div class="lobbtns"><button id="startb" class="btn big">Enter the dungeon</button><button id="leave" class="btn ghost">Leave party</button></div>
       <p id="lnote" class="note"></p>
@@ -142,7 +142,7 @@ claude-header{display:block;background:var(--bg2);border-bottom:1px solid var(--
 .sk{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 8px;width:100%;text-align:left;background:var(--bg3);border:2px solid transparent;color:var(--ink);border-radius:10px;padding:9px 12px;margin-top:8px;cursor:pointer;font:14px/1.35 Inter,sans-serif;min-height:44px}
 .sk b{font-size:15px}.sk small{grid-column:1/-1;color:var(--mute)}.sk span{color:var(--gold);font-weight:700}
 .sk[aria-pressed=true]{border-color:var(--acc)}.sk:disabled{opacity:.4;cursor:not-allowed}
-.turn{margin-top:14px;padding:12px;border-radius:12px;background:var(--bg);display:grid;gap:8px}
+.turn{overflow-wrap:anywhere;margin-top:14px;padding:12px;border-radius:12px;background:var(--bg);display:grid;gap:8px}
 .prow{display:grid;grid-template-columns:12px minmax(0,1fr) 70px;gap:8px;align-items:center;padding:6px 6px;border-radius:8px;cursor:pointer;font-size:14px}
 .prow:hover,.prow.on{background:var(--bg3)}.prow>i{width:12px;height:12px;border-radius:50%}.prow.dn{opacity:.5}
 .log{list-style:none;margin:0;padding:0;font-size:13px;color:var(--mute);max-height:240px;overflow:auto}
@@ -172,7 +172,7 @@ claude-header{display:block;background:var(--bg2);border-bottom:1px solid var(--
     <aside class="side">
       <div id="selcard"></div>
       <div id="actions"></div>
-      <div id="turnbox"></div>
+      <div id="turnbox" tabindex="-1"></div>
       <h3>Party</h3><div id="party"></div>
       <details id="bagd" class="bagd" open><summary id="bagt"></summary><div id="bag"></div></details>
       <h3>Log</h3><ol id="log" class="log"></ol>
@@ -253,16 +253,16 @@ const SK={
   bolt:{n:'Arcane bolt',ap:1,r:5,tg:'foe',dmg:3,d:'Magic at range 5.'},
   fireball:{n:'Fireball',ap:2,r:5,tg:'hex',aoe:1,dmg:6,cd:3,d:'Burns every foe in a 7-hex area.'},
   nova:{n:'Frost nova',ap:1,tg:'self',aoe:2,dmg:2,root:1,cd:3,d:'Chills and roots every foe within 2.'},
-  smite:{n:'Smite',ap:1,r:2,tg:'foe',dmg:4,d:'Holy strike at range 2.'},
-  mend:{n:'Mend',ap:1,r:4,tg:'ally',heal:9,cd:1,d:'Heals an ally for 9, or lifts a fallen one.'},
+  smite:{n:'Smite',ap:1,r:2,tg:'foe',dmg:5,d:'Holy strike at range 2.'},
+  mend:{n:'Mend',ap:1,r:4,tg:'ally',heal:9,cd:1,d:'Heals an ally for 9, or lifts a fallen one. On a shared hex, a wounded hero comes first.'},
   prayer:{n:'Prayer',ap:2,tg:'self',aoe:3,ally:1,heal:6,cd:4,d:'Heals allies within 3 for 6 and clears ailments.'},
-  stab:{n:'Backstab',ap:1,r:1,tg:'foe',dmg:5,flank:3,d:'+3 damage when another hero stands next to the foe.'},
+  stab:{n:'Backstab',ap:1,r:1,tg:'foe',dmg:5,flank:3,d:'+3 damage when another hero stands next to the foe, or when you delve alone.'},
   step:{n:'Shadowstep',ap:1,r:4,tg:'hex',tp:1,cd:2,d:'Teleport to an empty hex in sight, up to 4 away.'},
   venom:{n:'Venom blade',ap:1,r:1,tg:'foe',dmg:2,poison:3,cd:3,d:'Poison: 3 damage a turn for 3 turns.'},
   drain:{n:'Drain life',ap:1,r:4,tg:'foe',dmg:4,leech:1,d:'Heals you for half the damage dealt.'},
   doom:{n:'Doom mark',ap:1,r:5,tg:'foe',vuln:2,cd:3,d:'The foe takes 50% more damage for 2 turns.'},
   swarm:{n:'Bat swarm',ap:2,r:5,tg:'hex',aoe:1,dmg:2,poison:2,cd:3,d:'Bites and poisons foes in a 7-hex area.'},
-  revive:{n:'Revive',ap:1,r:1,tg:'down',d:'Lift an adjacent fallen ally to 30% health.'}
+  revive:{n:'Revive',ap:1,r:1,tg:'down',d:'Lift a fallen ally within 1 hex to 30% health. If someone stands there, they get up beside them.'}
 };
 const FO={
   goblin:{n:'Goblin',hp:10,dmg:3,mv:4,r:1,c:1},
@@ -324,7 +324,10 @@ const gear=(h,k)=>Math.min(ST[k].all,SLOTS.reduce((a,s)=>a+(h.eq[s]&&h.eq[s].st[
 const skRange=(h,sk)=>(sk.r||1)+(sk.r>1&&(sk.dmg||sk.vuln)?gear(h,'rng'):0);
 const sight=h=>Math.max(SIGHT,...CL[h.cls].sk.map(id=>skRange(h,SK[id])));
 // Party-size scaling: more foes per room, more health and a little more damage per hero
+// Foes in an average occupied room on floor 1, for the lobby: the budget over the mean cost, plus the usual overshoot (fits 400 seeds per size)
+const roomFoes=n=>(scale(n).bud+.35)/.87;
 const scale=n=>({hp:1+.12*(n-1),dmg:1+.06*(n-1),bud:.9+.9*n});
+const apMax=n=>n===1?3:2;// AP a round by party size: a lone hero gets one more
 
 // ===== game state (pure functions over a plain object)
 const uidStr=()=>Math.random().toString(36).slice(2,9);
@@ -349,17 +352,21 @@ const log=(S,t,k)=>{S.log.push({t,k:k||''});if(S.log.length>40)S.log.splice(0,S.
 const fx=(S,x,y,s,c)=>S.fx.push({x,y,s:String(s),c});
 const mapOf=S=>getMap(S.seed,S.floor);
 const live=S=>S.heroes.filter(h=>!h.down);
-const heroAt=(S,x,y)=>S.heroes.find(h=>h.x===x&&h.y===y);
+// Fallen heroes do not block anyone. A hex holds one living unit at most, on top of any number of bodies
+const downAt=(S,x,y)=>S.heroes.find(h=>h.down&&h.x===x&&h.y===y);
+const heroAt=(S,x,y)=>S.heroes.find(h=>!h.down&&h.x===x&&h.y===y)||downAt(S,x,y);
 const foeAt=(S,x,y)=>S.foes.find(f=>f.hp>0&&f.x===x&&f.y===y);
-const occupied=(S,x,y)=>!!(heroAt(S,x,y)||foeAt(S,x,y));
+const occupied=(S,x,y)=>!!foeAt(S,x,y)||S.heroes.some(h=>!h.down&&h.x===x&&h.y===y);
+// Who Mend reaches on a shared hex: a wounded living hero first, otherwise the body below
+const mendAt=(S,x,y)=>{const a=heroAt(S,x,y);return a&&!a.down&&a.hp>=a.mhp&&downAt(S,x,y)||a};
 const own=(S,uid,id)=>S.heroes.find(h=>h.id===id&&h.owner===uid);
 const canAct=(S,uid)=>S.phase==='play'&&!(S.mode==='combat'&&S.ready[uid]);
 
 function vis(S){const m=mapOf(S),v=new Set();for(const h of S.heroes){if(h.down)continue;for(const i of seenFrom(m,h.x,h.y,sight(h)))v.add(i)}return v}
 function reveal(S){const v=vis(S),a=S.seen.split('');v.forEach(i=>a[i]='1');S.seen=a.join('');return v}
 function wake(S,v){const g=new Set();S.foes.forEach(f=>{if(!f.awake&&v.has(I(f.x,f.y)))g.add(f.g)});let w=false;S.foes.forEach(f=>{if(!f.awake&&g.has(f.g)){f.awake=true;w=true}});if(w&&S.mode==='explore')startCombat(S);return w}
-function startCombat(S){S.mode='combat';S.round=1;S.ready={};S.heroes.forEach(h=>{h.ap=h.down?0:2;h.mp=h.down?0:h.mv;h.cd={}});log(S,'Foes spotted. Combat begins.','warn')}
-function endCombat(S){S.mode='explore';S.ready={};S.heroes.forEach(h=>{if(h.down){h.down=false;h.hp=Math.ceil(h.mhp*.25)}else h.hp=Math.min(h.mhp,h.hp+Math.ceil(h.mhp*.3));h.cd={};h.st={}});log(S,'The chamber falls silent. The party catches its breath.','good')}
+function startCombat(S){S.mode='combat';S.round=1;S.ready={};S.heroes.forEach(h=>{h.ap=h.down?0:apMax(S.heroes.length);h.mp=h.down?0:h.mv;h.cd={}});log(S,'Foes spotted. Combat begins.','warn')}
+function endCombat(S){S.mode='explore';S.ready={};S.heroes.forEach(h=>{if(!h.down)h.hp=Math.min(h.mhp,h.hp+Math.ceil(h.mhp*.3));h.cd={};h.st={}});log(S,'The chamber falls silent. The party catches its breath.','good');rise(S,S.heroes.filter(h=>h.down),h=>h.mhp*.25)}
 
 function mkFoe(S,kind,c,g,awake){const b=FO[kind],sc=scale(S.heroes.length),fl=1+.3*(S.floor-1),hp=Math.round(b.hp*sc.hp*fl);S.foes.push({id:'f'+uidStr(),kind,x:c[0],y:c[1],hp,mhp:hp,dmg:Math.round((b.dmg+S.floor-1)*sc.dmg),arm:b.arm||0,awake:!!awake,g,st:{}})}
 function populate(S){
@@ -377,10 +384,16 @@ function populate(S){
       while(b>.25&&guard++<14){const k=pk(R,POOL[f]);if(FO[k].c>b+.5)continue;const c=put(rm);if(!c)break;mkFoe(S,k,c,i);b-=FO[k].c}}
   });
 }
-function startRun(S){S.phase='play';S.floor=1;S.seed=S.lseed=(Math.random()*1e9)|0;S.log=[];S.bag=[];S.rc=0;S.heroes.forEach(resetHero);populate(S);log(S,'The party descends into the Hollow Depths. Floor 1.','big');const v=reveal(S);wake(S,v)}
+function startRun(S){S.phase='play';S.floor=1;S.seed=S.lseed=(Math.random()*1e9)|0;S.log=[];S.bag=[];S.rc=0;S.heroes.forEach(resetHero);populate(S);log(S,'The party descends into the Hollow Depths. Floor 1.','big');if(S.heroes.length===1)log(S,`Alone, ${S.heroes[0].name} gets ${apMax(1)} AP a round instead of ${apMax(2)}.`,'good');const v=reveal(S);wake(S,v)}
 function toLobby(S){S.phase='lobby';S.foes=[];S.loot=[];S.log=[];S.mode='explore';S.ready={};S.bag=[];S.found=null;S.heroes.forEach(resetHero)}
 
-function heal(S,t,n){if(t.down){t.down=false;t.hp=Math.min(t.mhp,n);log(S,`${t.name} is back on their feet.`,'good')}else t.hp=Math.min(t.mhp,t.hp+n);fx(S,t.x,t.y,'+'+n,'#4fd1c5')}
+// Where a hero gets up: the nearest free hex, on the party's side of the foes if there is one. Ties go to the lowest index
+function freeHex(S,h){const foes=new Set(S.foes.filter(f=>f.hp>0).map(f=>I(f.x,f.y))),d=field(S,[I(h.x,h.y)]),side=field(S,live(S).map(o=>I(o.x,o.y)),foes);let best=-1,bs=1e9;
+  for(let k=0;k<W*H;k++)if(d[k]>=0&&!occupied(S,k%W,(k/W)|0)){const s=d[k]+(side[k]<0?1e4:0);if(s<bs){bs=s;best=k}}return best}
+// The one way back up. hp: health each hero wakes with. Everyone stands first, then new hexes are picked up, seen and woken as after a walk
+function rise(S,hs,hp){const moved=[];for(const h of hs){if(occupied(S,h.x,h.y)){const k=freeHex(S,h);if(k<0)continue;h.x=k%W;h.y=(k/W)|0;moved.push(h)}h.down=false;h.hp=clamp(Math.ceil(hp(h)),1,h.mhp)}
+  if(!hs.length)return;moved.forEach(h=>pickup(S,h));wake(S,reveal(S))}
+function heal(S,t,n){if(t.down){rise(S,[t],()=>n);log(S,`${t.name} is back on their feet.`,'good')}else t.hp=Math.min(t.mhp,t.hp+n);fx(S,t.x,t.y,'+'+n,'#4fd1c5')}
 // Every in-run roll (loot, crits) gets its own seeded generator from the state, so each client agrees
 const roll=S=>rng(Math.imul(S.seed|0,31)+S.floor*7919+Math.imul(++S.rc,0x9E3779B1));
 function newItem(S,o){const R=roll(S);return genItem(R,Math.max(S.floor,...S.heroes.map(h=>h.lvl)),{...o,id:'i'+S.rc,cls:pk(R,S.heroes).cls})}
@@ -406,16 +419,16 @@ function poison(f,n){f.st.pd=f.st.poison?Math.max(f.st.pd||0,n):n;f.st.poison=Ma
 function cleanup(S){S.foes=S.foes.filter(f=>f.hp>0);if(S.phase==='play'&&S.mode==='combat'&&!S.foes.some(f=>f.awake))endCombat(S)}
 function pickup(S,h){const l=S.loot.find(o=>o.x===h.x&&o.y===h.y&&!o.used&&o.k!=='stairs');if(!l)return;l.used=true;
   if(l.k==='chest')openChest(S,h);
-  else{S.heroes.forEach(o=>{if(o.down){o.down=false;o.hp=Math.ceil(o.mhp*.3)}else o.hp=Math.min(o.mhp,o.hp+Math.ceil(o.mhp*.5))});log(S,`${h.name} touches the shrine. The party is restored.`,'loot');fx(S,h.x,h.y,'restored','#4fd1c5')}}
+  else{S.heroes.forEach(o=>{if(!o.down)o.hp=Math.min(o.mhp,o.hp+Math.ceil(o.mhp*.5))});log(S,`${h.name} touches the shrine. The party is restored.`,'loot');fx(S,h.x,h.y,'restored','#4fd1c5');rise(S,S.heroes.filter(o=>o.down),o=>o.mhp*.3)}}
 
 function paths(S,h){const m=mapOf(S),lim=S.mode==='combat'?h.mp:999,d=new Int16Array(W*H).fill(-1),p=new Int32Array(W*H).fill(-1),s=I(h.x,h.y),q=[s];d[s]=0;
   for(let i=0;i<q.length;i++){const c=q[i];if(d[c]>=lim)continue;for(const [a,b] of nb(c%W,(c/W)|0)){const k=I(a,b);if(d[k]>=0||!m.t[k]||S.seen[k]!=='1'||foeAt(S,a,b))continue;d[k]=d[c]+1;p[k]=c;q.push(k)}}
   return{d,p}}
-const canEnd=(S,x,y,h)=>{const o=heroAt(S,x,y);return!foeAt(S,x,y)&&(!o||o===h)};
+const canEnd=(S,x,y,h)=>!occupied(S,x,y)||h.x===x&&h.y===y;
 function doMove(S,uid,hid,x,y){const h=own(S,uid,hid);if(!h||h.down||!canAct(S,uid))return false;const P=paths(S,h),k=I(x,y);if(P.d[k]<=0||!canEnd(S,x,y,h))return false;
   const path=[];for(let c=k;c!==I(h.x,h.y);c=P.p[c])path.unshift(c);
   const combat=S.mode==='combat';let last=[h.x,h.y];
-  for(const c of path){const x2=c%W,y2=(c/W)|0;h.x=x2;h.y=y2;if(combat)h.mp--;const other=S.heroes.some(o=>o!==h&&o.x===x2&&o.y===y2);if(!other)last=[x2,y2];const v=reveal(S);
+  for(const c of path){const x2=c%W,y2=(c/W)|0;h.x=x2;h.y=y2;if(combat)h.mp--;const other=S.heroes.some(o=>o!==h&&!o.down&&o.x===x2&&o.y===y2);if(!other)last=[x2,y2];const v=reveal(S);
     if(wake(S,v)&&!combat){if(other){h.x=last[0];h.y=last[1];reveal(S)}h.mp=h.mv;break}}
   pickup(S,h);return true}
 
@@ -423,22 +436,27 @@ function inRange(S,h,sk,x,y){if(sk.tg==='self')return x===h.x&&y===h.y;const m=m
 function validTarget(S,h,id,x,y){const sk=SK[id];if(!inRange(S,h,sk,x,y))return false;
   if(sk.tg==='foe')return!!foeAt(S,x,y);
   if(sk.tg==='ally')return!!heroAt(S,x,y);
-  if(sk.tg==='down'){const a=heroAt(S,x,y);return!!a&&a.down}
+  if(sk.tg==='down')return!!downAt(S,x,y);
   if(sk.tg==='hex')return sk.tp?!occupied(S,x,y):true;
   return true}
 const skillOk=(S,h,id)=>S.mode==='combat'&&!h.down&&h.ap>=SK[id].ap&&!h.cd[id];
+// Would this skill do anything right now? And does a hero still have a use for their AP? Asked before a turn is ended
+function useful(S,h,id){if(!skillOk(S,h,id))return false;const sk=SK[id],hurt=a=>a.down||a.hp<a.mhp,foe=(x,y,r)=>S.foes.some(f=>f.hp>0&&hd(f.x,f.y,x,y)<=r);
+  if(sk.tg==='self')return sk.ally?S.heroes.some(a=>hurt(a)&&hd(a.x,a.y,h.x,h.y)<=sk.aoe):foe(h.x,h.y,sk.aoe||5);
+  return cellsWithin(h.x,h.y,skRange(h,sk)).some(([x,y])=>validTarget(S,h,id,x,y)&&(sk.tg==='ally'?hurt(mendAt(S,x,y)):sk.aoe?foe(x,y,sk.aoe):true))}
+const canStill=(S,h)=>S.mode==='combat'&&!h.down&&h.ap>0&&([...CL[h.cls].sk,'revive'].some(id=>useful(S,h,id))||h.mp>0&&paths(S,h).d.some((d,k)=>d>0&&canEnd(S,k%W,(k/W)|0,h)));
 function useSkill(S,uid,hid,id,x,y){const h=own(S,uid,hid),sk=has(SK,id)&&SK[id];if(!h||!sk||!canAct(S,uid)||!skillOk(S,h,id))return false;if(id!=='revive'&&!CL[h.cls].sk.includes(id))return false;if(!validTarget(S,h,id,x,y))return false;
   h.ap-=sk.ap;if(sk.cd)h.cd[id]=Math.max(1,sk.cd-gear(h,'cdr'));log(S,`${h.name} uses ${sk.n}.`);
   if(sk.tp){h.x=x;h.y=y;fx(S,x,y,'step','#9b6bd6');wake(S,reveal(S));pickup(S,h);return true}
-  if(sk.tg==='down'){const a=heroAt(S,x,y);a.down=false;a.hp=Math.ceil(a.mhp*.3);fx(S,x,y,'revived','#4fd1c5');log(S,`${a.name} is back on their feet.`,'good');return true}
+  if(sk.tg==='down'){const a=downAt(S,x,y);rise(S,[a],h=>h.mhp*.3);fx(S,a.x,a.y,'revived','#4fd1c5');log(S,`${a.name} is back on their feet.`,'good');return true}
   if(sk.guard){h.st.guard=1;h.st.taunt=1;fx(S,h.x,h.y,'guard','#c9d3e0')}
   const cx=sk.tg==='self'?h.x:x,cy=sk.tg==='self'?h.y:y;let tg=[];
   if(sk.aoe)tg=sk.ally?S.heroes.filter(a=>hd(a.x,a.y,cx,cy)<=sk.aoe):S.foes.filter(f=>f.hp>0&&hd(f.x,f.y,cx,cy)<=sk.aoe);
-  else if(sk.tg==='foe')tg=[foeAt(S,x,y)];else if(sk.tg==='ally')tg=[heroAt(S,x,y)];
+  else if(sk.tg==='foe')tg=[foeAt(S,x,y)];else if(sk.tg==='ally')tg=[mendAt(S,x,y)];
   let dealt=0;const venom=gear(h,'poison'),thirst=gear(h,'leech');
   for(const t of tg){
     if(sk.heal){heal(S,t,sk.heal);if(sk.ally)t.st={}}
-    if(sk.dmg){let b=sk.dmg;if(sk.flank&&S.heroes.some(o=>o!==h&&!o.down&&hd(o.x,o.y,t.x,t.y)===1)){b+=sk.flank;fx(S,t.x,t.y,'flank','#f4c542')}const d=hitFoe(S,h,t,b);dealt+=d;if(sk.leech)heal(S,h,Math.ceil(d/2))}
+    if(sk.dmg){let b=sk.dmg;if(sk.flank&&(S.heroes.length===1||S.heroes.some(o=>o!==h&&!o.down&&hd(o.x,o.y,t.x,t.y)===1))){b+=sk.flank;fx(S,t.x,t.y,'flank','#f4c542')}const d=hitFoe(S,h,t,b);dealt+=d;if(sk.leech)heal(S,h,Math.ceil(d/2))}
     if(S.foes.includes(t)&&t.hp>0){if(sk.stun)t.st.stun=sk.stun;if(sk.root)t.st.root=Math.max(t.st.root||0,sk.root);if(sk.poison)poison(t,sk.poison);if(sk.dmg&&venom)poison(t,venom);if(sk.vuln){t.st.vuln=sk.vuln;fx(S,t.x,t.y,'doomed','#d94fa0')}}
   }
   // Fractions of a point are rolled, so a small percentage stays small
@@ -446,7 +464,7 @@ function useSkill(S,uid,hid,id,x,y){const h=own(S,uid,hid),sk=has(SK,id)&&SK[id]
   cleanup(S);return true}
 
 const owners=S=>[...new Set(live(S).map(h=>h.owner))];
-function endTurn(S,uid){if(S.phase!=='play'||S.mode!=='combat'||S.ready[uid])return false;S.ready[uid]=true;if(owners(S).every(o=>S.ready[o]))enemyPhase(S);return true}
+function endTurn(S,uid){if(S.phase!=='play'||S.mode!=='combat'||S.ready[uid]||!owners(S).includes(uid))return false;S.ready[uid]=true;if(owners(S).every(o=>S.ready[o]))enemyPhase(S);return true}
 function forceRound(S,uid){if(S.phase!=='play'||S.mode!=='combat'||!S.ready[uid])return false;log(S,'The round is called early.');enemyPhase(S);return true}
 function descend(S,uid,hid){const h=own(S,uid,hid);if(!h||S.phase!=='play'||S.mode!=='explore')return false;const st=S.loot.find(l=>l.k==='stairs');if(!st||h.x!==st.x||h.y!==st.y)return false;
   S.floor++;S.heroes.forEach(x=>{x.lvl++;x.mhp+=5;x.pow+=1;if(x.down){x.down=false;x.hp=Math.ceil(x.mhp*.5)}else x.hp=Math.min(x.mhp,x.hp+Math.ceil(x.mhp*.5));x.cd={};x.st={}});
@@ -455,24 +473,27 @@ function descend(S,uid,hid){const h=own(S,uid,hid);if(!h||S.phase!=='play'||S.mo
 // enemy AI
 const fcanHit=(S,f,x,y,t)=>{const r=FO[f.kind].r,d=hd(x,y,t.x,t.y);return d<=r&&(d<=1||sees(mapOf(S),x,y,t.x,t.y))};
 function chooseTarget(S,f){const hs=live(S);if(!hs.length)return null;const tn=hs.filter(h=>h.st.taunt&&hd(h.x,h.y,f.x,f.y)<=5),pool=tn.length?tn:hs;let best=null,bs=1e9;for(const h of pool){const s=hd(h.x,h.y,f.x,f.y)+2*h.hp/h.mhp;if(s<bs){bs=s;best=h}}return best}
-function field(S,src){const m=mapOf(S),d=new Int16Array(W*H).fill(-1),q=[];for(const k of src)if(d[k]<0){d[k]=0;q.push(k)}for(let i=0;i<q.length;i++){const c=q[i];for(const [a,b] of nb(c%W,(c/W)|0)){const k=I(a,b);if(m.t[k]&&d[k]<0){d[k]=d[c]+1;q.push(k)}}}return d}
+// Steps to the nearest source over open floor. block: hexes nobody can cross
+function field(S,src,block){const m=mapOf(S),d=new Int16Array(W*H).fill(-1),q=[];for(const k of src)if(d[k]<0){d[k]=0;q.push(k)}for(let i=0;i<q.length;i++){const c=q[i];for(const [a,b] of nb(c%W,(c/W)|0)){const k=I(a,b);if(m.t[k]&&d[k]<0&&!(block&&block.has(k))){d[k]=d[c]+1;q.push(k)}}}return d}
 function stepToward(S,f,t){const m=mapOf(S),b=FO[f.kind],s=I(f.x,f.y);
   const df=field(S,cellsWithin(t.x,t.y,b.r).filter(([x,y])=>m.t[I(x,y)]&&fcanHit(S,f,x,y,t)).map(([x,y])=>I(x,y)));
-  const block=k=>S.heroes.some(h=>!h.down&&I(h.x,h.y)===k)||S.foes.some(o=>o!==f&&o.hp>0&&I(o.x,o.y)===k),body=k=>S.heroes.some(h=>I(h.x,h.y)===k);
+  const block=k=>S.heroes.some(h=>!h.down&&I(h.x,h.y)===k)||S.foes.some(o=>o!==f&&o.hp>0&&I(o.x,o.y)===k);
   const d=new Int16Array(W*H).fill(-1),q=[s];d[s]=0;let best=s,bs=df[s]<0?1e9:df[s]*10;
-  for(let i=0;i<q.length;i++){const c=q[i];if(df[c]>=0&&df[c]*10+d[c]<bs&&(c===s||!body(c))){bs=df[c]*10+d[c];best=c}if(d[c]>=b.mv)continue;for(const [x,y] of nb(c%W,(c/W)|0)){const k=I(x,y);if(d[k]>=0||!m.t[k]||block(k))continue;d[k]=d[c]+1;q.push(k)}}
+  for(let i=0;i<q.length;i++){const c=q[i];if(df[c]>=0&&df[c]*10+d[c]<bs){bs=df[c]*10+d[c];best=c}if(d[c]>=b.mv)continue;for(const [x,y] of nb(c%W,(c/W)|0)){const k=I(x,y);if(d[k]>=0||!m.t[k]||block(k))continue;d[k]=d[c]+1;q.push(k)}}
   f.x=best%W;f.y=(best/W)|0}
 function attack(S,f,t){const b=FO[f.kind],ts=b.boss?live(S).filter(h=>hd(h.x,h.y,f.x,f.y)===1):[t];
   for(const h of ts){const d=Math.max(1,f.dmg-h.arm-(h.st.guard?2:0));h.hp-=d;fx(S,h.x,h.y,'-'+d,'#ff4f6d');if(h.hp<=0){h.hp=0;h.down=true;h.ap=0;h.mp=0;log(S,`${h.name} falls!`,'bad')}}
   log(S,`${b.n} ${b.r>1?'shoots':b.boss?'cleaves':'hits'} ${ts.map(h=>h.name).join(', ')}.`)}
 const tick=f=>{if(f.st.root)f.st.root--;if(f.st.vuln)f.st.vuln--};
-function enemyPhase(S){const m=mapOf(S),V0=vis(S),hf=field(S,live(S).map(h=>I(h.x,h.y)));log(S,`Enemy turn, round ${S.round}.`,'warn');
+// A group nods off together, once every one of them is out of sight and over 12 steps away. The boss never does, so its guards stay up too
+function enemyPhase(S){const m=mapOf(S),V0=vis(S),hf=field(S,live(S).map(h=>I(h.x,h.y))),near=new Set(S.foes.filter(f=>{const k=I(f.x,f.y);return f.awake&&(FO[f.kind].boss||V0.has(k)||hf[k]>=0&&hf[k]<=12)}).map(f=>f.g));log(S,`Enemy turn, round ${S.round}.`,'warn');
   for(const f of S.foes.slice()){if(f.hp<=0||!f.awake)continue;const b=FO[f.kind];
-    if(!b.boss&&!V0.has(I(f.x,f.y))&&(hf[I(f.x,f.y)]<0||hf[I(f.x,f.y)]>12)){f.awake=false;f.st={};continue}
+    if(!near.has(f.g)){f.awake=false;f.st={};continue}
     if(f.st.poison){f.hp-=f.st.pd;f.st.poison--;fx(S,f.x,f.y,'-'+f.st.pd,'#9be15d');if(f.hp<=0){slain(S,f,'succumbs to poison');if(b.boss)return;continue}}
     if(f.st.stun){f.st.stun--;fx(S,f.x,f.y,'stunned','#f4c542');tick(f);continue}
     if(b.boss&&S.round%3===0){const free=nb(f.x,f.y).filter(([a,c])=>m.t[I(a,c)]&&!occupied(S,a,c)).slice(0,2);free.forEach(c=>mkFoe(S,'goblin',c,f.g,true));if(free.length)log(S,'The Bone Warden calls up its servants.','warn')}
-    if(b.healer){const w=S.foes.find(o=>o!==f&&o.hp>0&&o.awake&&o.hp<o.mhp&&hd(o.x,o.y,f.x,f.y)<=b.r&&sees(m,f.x,f.y,o.x,o.y));if(w){const n=Math.min(w.mhp-w.hp,b.healer+S.floor);w.hp+=n;fx(S,w.x,w.y,'+'+n,'#57b85a');log(S,`${b.n} mends the ${FO[w.kind].n.toLowerCase()}.`);tick(f);continue}}
+    const mend=b.healer?b.healer+S.floor-(S.round>>3):0;// mending wears thin as a fight drags on, or it could go on forever
+    if(mend>0){const w=S.foes.find(o=>o!==f&&o.hp>0&&o.awake&&o.hp<o.mhp&&hd(o.x,o.y,f.x,f.y)<=b.r&&sees(m,f.x,f.y,o.x,o.y));if(w){const n=Math.min(w.mhp-w.hp,mend);w.hp+=n;fx(S,w.x,w.y,'+'+n,'#57b85a');log(S,`${b.n} mends the ${FO[w.kind].n.toLowerCase()}.`);tick(f);continue}}
     const t=chooseTarget(S,f);if(!t){tick(f);continue}
     if(!fcanHit(S,f,f.x,f.y,t)&&!f.st.root)stepToward(S,f,t);
     if(fcanHit(S,f,f.x,f.y,t))attack(S,f,t);
@@ -482,7 +503,7 @@ function enemyPhase(S){const m=mapOf(S),V0=vis(S),hf=field(S,live(S).map(h=>I(h.
   S.foes=S.foes.filter(f=>f.hp>0);
   if(!S.foes.some(f=>f.awake)){endCombat(S);return}
   S.round++;S.ready={};
-  S.heroes.forEach(h=>{if(h.down){h.ap=0;h.mp=0;return}h.ap=2;h.mp=h.mv;for(const k in h.cd)if(--h.cd[k]<=0)delete h.cd[k];if(h.st.guard)h.st.guard--;if(h.st.taunt)h.st.taunt--});
+  S.heroes.forEach(h=>{if(h.down){h.ap=0;h.mp=0;return}h.ap=apMax(S.heroes.length);h.mp=h.mv;for(const k in h.cd)if(--h.cd[k]<=0)delete h.cd[k];if(h.st.guard)h.st.guard--;if(h.st.taunt)h.st.taunt--});
   wake(S,reveal(S));log(S,`Round ${S.round}. Your move.`)}
 
 // one entry point for every change, so solo and online play run the same rules
@@ -550,15 +571,22 @@ function draw(cv,G,S,o){
   for(const l of S.loot){if(!shown(l.x,l.y))continue;const [cx,cy]=G.c(l.x,l.y);
     if(l.k==='stairs'){for(let k=0;k<4;k++){hexPath(g,cx,cy+k*s*.08,s*(.82-k*.18));g.fillStyle=k%2?'#1b1530':'#0a0714';g.fill()}g.strokeStyle='#f4c542';g.lineWidth=2;hexPath(g,cx,cy,s*.86);g.stroke()}
     else{g.globalAlpha=l.used?.35:1;put(l.k,l.x,l.y);g.globalAlpha=1}}
-  const units=[...S.foes.filter(f=>all||V.has(I(f.x,f.y))).map(f=>({u:f,foe:1})),...S.heroes.map(h=>({u:h,foe:0}))].sort((a,b)=>a.u.y-b.u.y);
+  const units=[...S.foes.filter(f=>all||V.has(I(f.x,f.y))).map(f=>({u:f,foe:1})),...live(S).map(h=>({u:h,foe:0}))].sort((a,b)=>a.u.y-b.u.y),bodies=new Map();
+  // The fallen lie flat, below whoever stands there. Where a hex is shared, each body also gets a cross in its owner's colour on top
+  S.heroes.forEach(h=>{if(h.down){const k=I(h.x,h.y);bodies.set(k,[...(bodies.get(k)||[]),h])}});
+  for(const [k,hs] of bodies){const [cx,cy]=G.c(k%W,(k/W)|0);hs.forEach((h,n)=>{const im=sprite(h.cls,px),y=cy+s*(.3-.4*n);g.strokeStyle=ownerColor(S,h.owner);g.lineWidth=Math.max(2,s*.08);g.globalAlpha=.6;g.beginPath();g.ellipse(cx,y+s*.1,s*.62,s*.3,0,0,7);g.stroke();
+      g.save();g.translate(cx,y);g.rotate(-Math.PI/2);g.drawImage(im,-im.width/2,-im.height/2);g.restore();g.globalAlpha=1});
+    if(hs.some(h=>h.id===o.sel)){g.strokeStyle='#fff';g.lineWidth=2;g.setLineDash([s*.2,s*.15]);hexPath(g,cx,cy,s*.95);g.stroke();g.setLineDash([])}}
   for(const {u,foe} of units){const [cx,cy]=G.c(u.x,u.y);
     g.fillStyle='rgba(0,0,0,.4)';g.beginPath();g.ellipse(cx,cy+s*.5,s*.5,s*.18,0,0,7);g.fill();
     if(!foe){g.strokeStyle=ownerColor(S,u.owner);g.lineWidth=Math.max(2,s*.1);g.beginPath();g.ellipse(cx,cy+s*.5,s*.55,s*.22,0,0,7);g.stroke()}
     if(o.sel===u.id){g.strokeStyle='#fff';g.lineWidth=2;hexPath(g,cx,cy,s*.95);g.stroke()}
-    if(u.down){g.globalAlpha=.4}put(foe?u.kind:u.cls,u.x,u.y,foe&&FO[u.kind].boss?1.5:1);g.globalAlpha=1;
+    put(foe?u.kind:u.cls,u.x,u.y,foe&&FO[u.kind].boss?1.5:1);
     if(foe&&!u.awake){g.fillStyle='#b9afd2';g.font=`700 ${Math.round(s*.5)}px Inter,sans-serif`;g.fillText('z',cx+s*.35,cy-s*.45)}
     const bw=s*1.2,bx=cx-bw/2,by=cy+s*.66,fr=u.hp/u.mhp;g.fillStyle='#0d0a18';g.fillRect(bx-1,by-1,bw+2,Math.max(4,s*.16)+2);g.fillStyle=foe?'#ff4f6d':'#4fd1c5';g.fillRect(bx,by,bw*fr,Math.max(4,s*.16));
     const st=u.st||{},tags=[st.stun&&'#f4c542',st.root&&'#5ad1e6',st.poison&&'#9be15d',st.vuln&&'#d94fa0',st.guard&&'#c9d3e0'].filter(Boolean);tags.forEach((c,k)=>{g.fillStyle=c;g.fillRect(bx+k*(s*.24),by-s*.22,s*.18,s*.14)})}
+  for(const [k,hs] of bodies){const x=k%W,y=(k/W)|0,[cx,cy]=G.c(x,y);if(hs.length>1||occupied(S,x,y))hs.forEach((h,n)=>{const q=Math.max(3,s*.14),X=cx-s*.62,Y=cy-s*.3+n*q*2.9;
+      for(const [c,w] of [['#0d0a18',q*1.5],[ownerColor(S,h.owner),q*.7]]){g.strokeStyle=c;g.lineWidth=w;g.beginPath();g.moveTo(X-q,Y-q);g.lineTo(X+q,Y+q);g.moveTo(X+q,Y-q);g.lineTo(X-q,Y+q);g.stroke()}})}
   if(o.fx){const now=performance.now();g.textAlign='center';g.font=`700 ${Math.round(Math.max(12,s*.55))}px Inter,sans-serif`;for(const f of o.fx){const t=(now-f.t0)/1300;if(t>1)continue;const [cx,cy]=G.c(f.x,f.y);g.globalAlpha=1-t*t;g.lineWidth=3;g.strokeStyle='#0d0a18';const ty=cy-s*.9-t*s-(f.up||0)*s*.6;g.strokeText(f.s,cx,ty);g.fillStyle=f.c;g.fillText(f.s,cx,ty)}g.globalAlpha=1;g.textAlign='start'}
 }
 function cellAt(cv,G,e){const r=cv.getBoundingClientRect(),X=(e.clientX-r.left)*(G.w/r.width)-G.pad-G.s*SQ/2,Y=(e.clientY-r.top)*(G.h/r.height)-G.pad-G.s;const q=(SQ/3*X-Y/3)/G.s,rr=(2/3*Y)/G.s,c=cround(q,rr,-q-rr),[x,y]=off(c[0],c[1]);return inb(x,y)?I(x,y):-1}
@@ -575,13 +603,15 @@ function show(v){for(const id of['home','wait','lobby','game'])$('#'+id).hidden=
 const who=()=>S&&S.solo?'solo':me;
 const mine=h=>h&&h.owner===who();
 
-function setState(T){const fresh=!S||S.code!==T.code;if(!fresh&&(T.rev||0)<(S.rev||0))return;const newRev=T.rev!==S?.rev;S=T;armDrop(null);seeFound(fresh);
+function setState(T){const fresh=!S||S.code!==T.code;if(!fresh&&(T.rev||0)<(S.rev||0))return;const newRev=T.rev!==S?.rev;
+  // The End turn question outlives other players' actions within the same round
+  const keep=isArmed('end')&&!fresh&&S.mode==='combat'&&T.mode==='combat'&&S.round===T.round&&S.floor===T.floor&&!T.ready[who()];S=T;if(!keep)arm(null);seeFound(fresh);
   if(newRev&&S.fx&&S.fx.length&&!fresh){const t0=performance.now(),n={};S.fx.forEach((f,k)=>{const c=f.x+','+f.y;n[c]=(n[c]??-1)+1;floats.push({...f,up:n[c],t0:t0+k*120})});anim()}
   if(S.solo)try{localStorage.setItem('hexdelve-solo',JSON.stringify(S))}catch(e){}
   render()}
 async function act(a){if(!S)return;
-  if(!online||S.solo){const T=clone(S);if(apply(T,who(),a)){T.rev=(T.rev||0)+1;setState(T)}else render();return}
-  if(busy)return;busy=true;document.body.style.cursor='progress';$('#gwait').textContent='…';
+  if(!online||S.solo){arm(null);const T=clone(S);if(apply(T,who(),a)){T.rev=(T.rev||0)+1;setState(T)}else render();return}
+  if(busy)return;busy=true;disarm();document.body.style.cursor='progress';$('#gwait').textContent='…';
   try{for(let k=0;k<15;k++){const r=await lockRef.acquire({holder:me+'-'+TAB,ttlMs:3000});
       if(!r.acquired){await sleep(clamp(r.expiresAt?Date.parse(r.expiresAt)-Date.now():400,120,3000)+Math.random()*150);continue}
       const sn=await stateRef.get();if(!sn.exists){toast('This party no longer exists.');return}
@@ -596,7 +626,7 @@ function route(){const h=location.hash.slice(1);
   if(h.startsWith('party-')&&online){openParty(h.slice(6).toLowerCase());return}
   if(S&&S.solo&&h==='solo'){show(S.phase==='lobby'?'lobby':'game');render();return}
   closeParty();if(S&&!S.solo)S=null;show('home');homeInit()}
-function closeParty(){if(unsub){unsub();unsub=null}code=null}
+function closeParty(){arm(null);if(unsub){unsub();unsub=null}code=null}
 function openParty(c){if(code===c&&unsub)return;closeParty();code=c;S=null;stateRef=db.doc('g/'+c);lockRef=db.doc('lk/'+c);
   $('#waitt').textContent='Opening party '+c.toUpperCase()+'…';$('#waitp').textContent='';show('wait');
   const tm=setTimeout(()=>{if(!S)$('#waitp').textContent='The party can’t be reached yet. Check the code, or wait a moment.'},10000);
@@ -637,11 +667,13 @@ function renderLobby(){const L=S;$('#lcode').textContent=L.solo?'SOLO':String(L.
   cb.querySelectorAll('.cls').forEach(b=>b.setAttribute('aria-pressed',b.dataset.k===pickCls));
   const full=L.heroes.length>=6;$('#addb').disabled=full||canWrite===false;$('#addb').textContent=full?'Party is full':'Add '+CL[pickCls].n;
   const n=L.heroes.length,sb=$('#scal');sb.replaceChildren();
-  for(let k=1;k<=6;k++){const sc=scale(k),r=el('div','srow'+(k===Math.max(1,n)?' on':''));const bar=el('div','sbar'),i=el('i');i.style.width=(sc.bud/scale(6).bud*100)+'%';bar.append(i);r.append(el('span','',k+(k>1?' heroes':' hero')),bar,el('span','',`~${Math.round(sc.bud)} foes · HP ×${sc.hp.toFixed(2)}`));sb.append(r)}
+  for(let k=1;k<=6;k++){const sc=scale(k),r=el('div','srow'+(k===Math.max(1,n)?' on':''));const bar=el('div','sbar'),i=el('i');i.style.width=(roomFoes(k)/roomFoes(6)*100)+'%';bar.append(i);r.append(el('span','',heroesN(k)),bar,el('span','',`~${Math.round(roomFoes(k))} foes · HP ×${sc.hp.toFixed(2)}`));sb.append(r)}
+  const s1=scale(1),s6=scale(6);$('#scalt').textContent=`Foes in a typical room and their health, by party size. A full party of six meets about ${Math.round(roomFoes(6)/roomFoes(1))} times the foes of a lone hero, each with ${Math.round((s6.hp/s1.hp-1)*100)}% more health. A lone hero gets ${apMax(1)} AP a round instead of ${apMax(2)}.`;
   $('#startb').disabled=!n||canWrite===false;
-  $('#lnote').textContent=n?`Damage scales ×${scale(n).dmg.toFixed(2)} for a party of ${n}. Anyone in the party can start the run.`:'Add at least one hero to start.'}
+  $('#lnote').textContent=n?`Foes hit for ×${scale(n).dmg.toFixed(2)} damage against a party of ${n}. Anyone in the party can start the run.`:'Add at least one hero to start.'}
 
 // ===== game screen
+const heroesN=n=>n+(n===1?' hero':' heroes');
 const selHero=()=>S.heroes.find(h=>h.id===sel);
 function ensureSel(){const h=selHero();if(h)return;const m=S.heroes.find(x=>mine(x)&&!x.down)||S.heroes.find(mine)||S.heroes[0];sel=m?m.id:null;skillSel=null}
 function fitMap(){const w=$('#mapw').clientWidth||800,s=clamp(w/(SQ*(W+.5)+1.8),15,34);G=sizeCanvas($('#cv'),s)}
@@ -659,16 +691,18 @@ function render(){if(!S)return;
   show('game');$('#where').textContent=S.solo?'Solo run':'Party '+String(S.code).toUpperCase();
   ensureSel();V=S.phase==='play'?vis(S):new Set([...S.seen].map((c,i)=>c==='1'?i:-1).filter(i=>i>=0));if(!G)fitMap();
   $('#gfloor').textContent=`Floor ${S.floor} of ${FLOORS}`;const gm=$('#gmode');gm.textContent=S.mode==='combat'?`Combat · round ${S.round}`:'Exploring';gm.className='pill'+(S.mode==='combat'?' c':'');
-  $('#gcode').textContent=S.solo?`${S.heroes.length} heroes`:`Code ${String(S.code).toUpperCase()} · ${S.heroes.length} heroes`;
+  $('#gcode').textContent=S.solo?heroesN(S.heroes.length):`Code ${String(S.code).toUpperCase()} · ${heroesN(S.heroes.length)}`;
   renderSide();renderFind();redraw();
   const ov=$('#over');ov.hidden=!(S.phase==='won'||S.phase==='lost');if(!ov.hidden){$('#ovt').textContent=S.phase==='won'?'Victory':'Defeated';$('#ovp').textContent=S.phase==='won'?'The Bone Warden is dust. Gather the party for another descent through a new dungeon.':`The party fell on floor ${S.floor}. Regroup and try a fresh dungeon.`}}
 function bar(fr,col){const b=el('div','hpb'),i=el('i');i.style.width=clamp(fr*100,0,100)+'%';if(col)i.style.background=col;b.append(i);return b}
 // ===== loot UI
-let dropArm=null,dropT=0,find=null;// find: the chest this player just opened, copied from S.found until dismissed
+let armed=null,armT=0,find=null;// find: the chest this player just opened, copied from S.found until dismissed
 const foundKey=()=>S.found?S.seed+':'+S.found.n:'';let lastFound='';
 function seeFound(fresh){const k=foundKey();if(k!==lastFound){lastFound=k;const h=S.found&&S.heroes.find(x=>x.id===S.found.h);if(!k)find=null;else if(!fresh&&mine(h)){find={...S.found,isNew:true}}}if(fresh||S.phase!=='play'||find&&find.tried&&!find.items.some(i=>S.bag.some(b=>b.id===i.id)))find=null}
-// Drop needs a second, separate tap within four seconds; anything else that happens disarms it
-function armDrop(id){clearTimeout(dropT);dropArm=id?{id,t:performance.now()}:null;if(id)dropT=setTimeout(()=>{dropArm=null;if(S&&S.phase!=='lobby')renderSide()},4000)}
+// Two buttons need a second, separate tap: 'drop:<item id>', within four seconds, and 'end'. Anything else that happens disarms them
+function arm(k){clearTimeout(armT);armed=k?{k,t:performance.now()}:null;if(k&&k!=='end')armT=setTimeout(disarm,4000)}
+function disarm(){if(armed){arm(null);if(S&&S.phase!=='lobby')renderSide()}}
+const isArmed=k=>!!armed&&armed.k===k,ripe=()=>!!armed&&!busy&&performance.now()-armed.t>400;// a double tap is one tap
 function closeFind(){find=null;renderFind()}
 const classList=it=>WF[it.w].cls.map(c=>CL[c].n.toLowerCase()+'s').join(' and ');
 const cant=(h,it)=>h&&!canUse(h,it)?`${CL[h.cls].n}s can’t use this. It suits ${has(WF,it.w)?classList(it):'no one here'}.`:'';
@@ -688,7 +722,7 @@ function renderBag(){const h=selHero(),box=$('#bag'),lock=h?gearLock(h):'';box.r
   for(const it of S.bag.slice().reverse()){const c=el('div','item'),no=cant(h,it),bt=el('div','ibtns');c.append(itemInfo(it));
     if(no)c.append(el('div','note',no));else if(h)c.append(compare(it,h.eq[it.slot]));
     const e=smBtn('Equip',false,'eq'+it.id,()=>act({t:'equip',h:h.id,id:it.id}));e.setAttribute('aria-label','Equip '+it.n+(h?' on '+h.name:''));e.disabled=!h||!!lock||!!no;
-    const armed=!!dropArm&&dropArm.id===it.id,d=smBtn(armed?'Tap again to drop':'Drop',true,'dr'+it.id,()=>{if(!armed){armDrop(it.id);renderSide()}else if(!busy&&performance.now()-dropArm.t>400){armDrop(null);act({t:'drop',id:it.id})}});d.disabled=S.phase!=='play'||S.mode==='combat'||!S.heroes.some(mine);if(!armed)d.setAttribute('aria-label','Drop '+it.n);
+    const ar=isArmed('drop:'+it.id),d=smBtn(ar?'Tap again to drop':'Drop',true,'dr'+it.id,()=>{if(!ar){arm('drop:'+it.id);renderSide()}else if(ripe())act({t:'drop',id:it.id})});d.disabled=S.phase!=='play'||S.mode==='combat'||!S.heroes.some(mine);if(!ar)d.setAttribute('aria-label','Drop '+it.n);
     bt.append(e,d);c.append(bt);box.append(c)}}
 function renderFind(){const box=$('#find'),h=find&&S.phase==='play'&&S.heroes.find(x=>x.id===find.h);box.hidden=!h;if(!h){box.replaceChildren();return}
   const had=box.contains(document.activeElement),lock=gearLock(h);let left=0;box.replaceChildren();const t=el('h3','',`${h.name} opened a chest`);t.id='findt';box.append(t);
@@ -702,41 +736,49 @@ function renderFind(){const box=$('#find'),h=find&&S.phase==='play'&&S.heroes.fi
   const bt=el('div','ibtns');bt.append(smBtn(left?'Keep in the bag':'Close',true,'close',closeFind));box.append(bt);
   if(find.isNew||had){find.isNew=false;box.focus({preventScroll:true})}}
 
-function renderSide(){const fk=document.activeElement&&document.activeElement.dataset.fk;drawSide();renderBag();if(fk){const b=[...document.querySelectorAll('.side [data-fk]')].find(x=>x.dataset.fk===fk);if(b)b.focus({preventScroll:true})}}
+function renderSide(){const fk=document.activeElement&&document.activeElement.dataset.fk;drawSide();renderBag();if(fk)focusOn(fk)||/^end/.test(fk)&&(focusOn('end')||$('#turnbox').focus({preventScroll:true}))}
+function focusOn(fk){const b=[...document.querySelectorAll('.side [data-fk]')].find(x=>x.dataset.fk===fk);if(b)b.focus({preventScroll:true});return!!b}
+// End turn, or the question in its place while one of this player's heroes could still use their AP
+function askEnd(tb){const still=()=>S.heroes.filter(h=>mine(h)&&canStill(S,h)),btn=(t,ghost,fk,fn)=>{const b=el('button','btn'+(ghost?' ghost':''),t);b.type='button';b.dataset.fk=fk;b.onclick=fn;return b},end=()=>{skillSel=null;act({t:'end'})},hs=isArmed('end')?still():[];
+  if(!hs.length){if(isArmed('end'))arm(null);tb.append(btn('End turn',false,'end',()=>{if(busy)return;if(!still().length){end();return}skillSel=null;arm('end');renderSide();redraw();focusOn('endno');tb.scrollIntoView({block:'nearest'})}));return}
+  const q=el('div','',hs.length>1?`${hs.slice(0,-1).map(h=>`${h.name} (${h.ap} AP)`).join(', ')} and ${hs[hs.length-1].name} (${hs[hs.length-1].ap} AP) can still act. End turn anyway?`:`${hs[0].name} still has ${hs[0].ap} AP. End turn anyway?`),g=el('div','ibtns');
+  q.id='endq';g.setAttribute('role','group');g.setAttribute('aria-labelledby','endq');g.append(btn('End turn',false,'endyes',()=>{if(ripe())end()}),btn('Keep playing',true,'endno',disarm));tb.append(q,g)}
 function drawSide(){const h=selHero(),sc=$('#selcard'),ac=$('#actions'),tb=$('#turnbox');sc.replaceChildren();ac.replaceChildren();tb.replaceChildren();
   let hint='';
   if(h){const c=el('div','sel');c.append(spriteCanvas(h.cls,5),el('b','',h.name),el('span','note',`Level ${h.lvl} ${CL[h.cls].n} · ${S.solo?'yours':mine(h)?'yours':'ally’s'}`));const hb=el('div');hb.append(bar(h.hp/h.mhp),el('small','note',` ${h.hp}/${h.mhp} HP${h.down?' · fallen':''}`));c.append(hb);sc.append(c);
-    const st=el('div','stats');[`Power ${h.pow}`,`Armor ${h.arm+(h.st.guard?2:0)}`,S.mode==='combat'?`AP ${h.ap}/2`:null,S.mode==='combat'?`Move ${h.mp}/${h.mv}`:`Move ${h.mv}`,h.st.taunt?'Taunting':null,gear(h,'crit')?`Crit ${gear(h,'crit')}%`:null,gear(h,'leech')?`Lifesteal ${gear(h,'leech')}%`:null,...h.items].filter(Boolean).forEach(t=>st.append(el('span','chip',t)));sc.append(st);renderGear(h,sc)}
+    const st=el('div','stats');[`Power ${h.pow}`,`Armor ${h.arm+(h.st.guard?2:0)}`,S.mode==='combat'?`AP ${h.ap}/${apMax(S.heroes.length)}`:null,S.mode==='combat'?`Move ${h.mp}/${h.mv}`:`Move ${h.mv}`,h.st.taunt?'Taunting':null,gear(h,'crit')?`Crit ${gear(h,'crit')}%`:null,gear(h,'leech')?`Lifesteal ${gear(h,'leech')}%`:null,...h.items].filter(Boolean).forEach(t=>st.append(el('span','chip',t)));sc.append(st);renderGear(h,sc)}
   if(h&&mine(h)&&S.phase==='play'){
     if(h.down)hint='This hero has fallen. An ally can revive them, or they rise when the fight ends.';
     else if(S.mode==='combat'){
       for(const id of[...CL[h.cls].sk,'revive']){const k=SK[id],b=el('button','sk');b.type='button';b.append(el('b','',k.n),el('span','',k.ap+' AP'),el('small','',(h.cd[id]?`Ready in ${h.cd[id]} round${h.cd[id]>1?'s':''}. `:'')+k.d));b.disabled=!skillOk(S,h,id)||!canAct(S,who());b.setAttribute('aria-pressed',skillSel===id);
-        b.onclick=()=>{if(k.tg==='self'){act({t:'skill',h:h.id,s:id,x:h.x,y:h.y});return}skillSel=skillSel===id?null:id;renderSide();redraw()};ac.append(b)}
+        b.onclick=()=>{if(k.tg==='self'){act({t:'skill',h:h.id,s:id,x:h.x,y:h.y});return}skillSel=skillSel===id?null:id;arm(null);renderSide();redraw()};b.dataset.fk='sk'+id;ac.append(b)}
       hint=skillSel?`Pick a target for ${SK[skillSel].n}. Esc to cancel.`:'Click a lit hex to move, or pick a skill. Keys 1 to 4 pick skills.'}
     else{hint='Click any lit hex to walk there. Combat starts the moment foes see you.';const stx=S.loot.find(l=>l.k==='stairs');if(stx&&stx.x===h.x&&stx.y===h.y){const b=el('button','btn big','Descend to floor '+(S.floor+1));b.onclick=()=>act({t:'descend',h:h.id});ac.append(b);hint='The stairs lead down. Everyone comes along.'}}}
   else if(h&&S.phase==='play')hint='That hero belongs to another player.';
   if(!S.heroes.some(mine)&&!S.solo)hint='You’re watching this run. You can add a hero when the party returns to the party room.';
   if(S.phase==='play'&&S.mode==='combat'&&S.heroes.some(x=>mine(x)&&!x.down)){const os=owners(S),rd=os.filter(o=>S.ready[o]).length;
     if(S.ready[who()]){tb.append(el('div','',`Waiting for ${os.length-rd} more player${os.length-rd>1?'s':''} to end their turn.`));const f=el('button','btn ghost','End the round now');f.onclick=()=>act({t:'force'});tb.append(f)}
-    else{if(os.length>1)tb.append(el('div','note',`${rd} of ${os.length} players have ended their turn.`));const e=el('button','btn','End turn');e.onclick=()=>{skillSel=null;act({t:'end'})};tb.append(e)}
+    else{if(os.length>1)tb.append(el('div','note',`${rd} of ${os.length} players have ended their turn.`));askEnd(tb)}
     tb.className='turn'}else tb.className='';
   $('#hint').textContent=hint;
-  const pb=$('#party');pb.replaceChildren();for(const x of S.heroes){const r=el('div','prow'+(x.id===sel?' on':'')+(x.down?' dn':''));const d=el('i');d.style.background=ownerColor(S,x.owner);const t=el('div');t.append(el('div','',x.name===CL[x.cls].n?x.name:`${x.name} · ${CL[x.cls].n}`),bar(x.hp/x.mhp));r.append(d,t,el('span','note',S.mode==='combat'&&!x.down?`${x.ap} AP${S.ready[x.owner]?' ✓':''}`:x.down?'fallen':`${x.hp} HP`));r.onclick=()=>{sel=x.id;skillSel=null;armDrop(null);render()};pb.append(r)}
+  const pb=$('#party');pb.replaceChildren();for(const x of S.heroes){const r=el('div','prow'+(x.id===sel?' on':'')+(x.down?' dn':''));const d=el('i');d.style.background=ownerColor(S,x.owner);const t=el('div');t.append(el('div','',x.name===CL[x.cls].n?x.name:`${x.name} · ${CL[x.cls].n}`),bar(x.hp/x.mhp));r.append(d,t,el('span','note',S.mode==='combat'&&!x.down?`${x.ap} AP${S.ready[x.owner]?' ✓':''}`:x.down?'fallen':`${x.hp} HP`));r.onclick=()=>{sel=x.id;skillSel=null;arm(null);render()};pb.append(r)}
   const lg=$('#log');lg.replaceChildren();S.log.slice(-18).reverse().forEach(l=>lg.append(el('li',l.k,l.t)))}
 
 // ===== input
 const cv=$('#cv');
 cv.addEventListener('mousemove',e=>{if(!G)return;const c=cellAt(cv,G,e);if(c!==hover){hover=c;redraw()}});
 cv.addEventListener('mouseleave',()=>{hover=-1;redraw()});
-cv.addEventListener('click',e=>{if(!S||S.phase!=='play'||!G)return;const c=cellAt(cv,G,e);if(c<0)return;const x=c%W,y=(c/W)|0,h=selHero();
+cv.addEventListener('click',e=>{if(!S||S.phase!=='play'||!G)return;const c=cellAt(cv,G,e);disarm();if(c<0)return;const x=c%W,y=(c/W)|0,h=selHero();
   if(skillSel&&h){if(validTarget(S,h,skillSel,x,y)){const s=skillSel;skillSel=null;act({t:'skill',h:h.id,s,x,y})}else{skillSel=null;renderSide();redraw()}return}
-  const o=heroAt(S,x,y);if(o&&o!==h){sel=o.id;armDrop(null);render();return}
-  if(h&&mine(h)&&!h.down){const P=paths(S,h);if(P.d[c]>0&&canEnd(S,x,y,h))act({t:'move',h:h.id,x,y})}});
+  // A living hero is picked first. A fallen hero's hex is a place to walk to, and picks the body (then the next one) when it can't be reached
+  const pick=o=>{sel=o.id;arm(null);render()},o=heroAt(S,x,y);if(o&&!o.down&&o!==h){pick(o);return}
+  if(h&&mine(h)&&!h.down){const P=paths(S,h);if(P.d[c]>0&&canEnd(S,x,y,h)){act({t:'move',h:h.id,x,y});return}}
+  const ds=foeAt(S,x,y)?[]:S.heroes.filter(b=>b.down&&b.x===x&&b.y===y);if(ds.length)pick(ds[(ds.indexOf(h)+1)%ds.length])});
 cv.addEventListener('contextmenu',e=>{if(skillSel){e.preventDefault();skillSel=null;renderSide();redraw()}});
 document.addEventListener('keydown',e=>{if(!S||S.phase!=='play'||e.target.closest('input'))return;const h=selHero();
   if(e.key==='Escape'&&find)closeFind();
-  else if(e.key==='Escape'){skillSel=null;armDrop(null);renderSide();redraw()}
-  else if(/^[1-4]$/.test(e.key)&&h&&mine(h)){const id=[...CL[h.cls].sk,'revive'][+e.key-1];if(skillOk(S,h,id)&&canAct(S,who())){if(SK[id].tg==='self')act({t:'skill',h:h.id,s:id,x:h.x,y:h.y});else{skillSel=id;renderSide();redraw()}}}});
+  else if(e.key==='Escape'){skillSel=null;arm(null);renderSide();redraw()}
+  else if(/^[1-4]$/.test(e.key)&&h&&mine(h)){const id=[...CL[h.cls].sk,'revive'][+e.key-1];if(skillOk(S,h,id)&&canAct(S,who())){if(SK[id].tg==='self')act({t:'skill',h:h.id,s:id,x:h.x,y:h.y});else{skillSel=id;arm(null);renderSide();redraw()}}}});
 new ResizeObserver(()=>{if(S&&S.phase!=='lobby'&&!$('#game').hidden){fitMap();redraw()}}).observe($('#mapw'));
 new ResizeObserver(()=>{if(!$('#home').hidden)drawPreview()}).observe($('.pvw'));
 $('#newp').onclick=createParty;

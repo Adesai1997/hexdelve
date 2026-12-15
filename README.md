@@ -10,9 +10,10 @@ Turn-based co-op dungeon crawler on a hex grid for up to six heroes, built as a 
 ## Gates
 
 ```
-node tests/sim.js 12          # rules smoke test: bot-plays 72 runs; fails on exceptions or too many stalled fights
+node tests/sim.js 12          # bot-plays 72 runs; fails on exceptions, two living units on one hex, runs that never end, or an odd win rate
 node tests/loot.js             # loot rules: seeded generation, caps, equip round trips, old saves, hostile actions
-python3 tests/ui_smoke.py     # headless Chromium solo run; fails on page errors (needs playwright)
+node tests/rules.js            # fallen heroes, resting foes, solo rules, the End turn question, who may end a round
+python3 tests/ui_smoke.py     # headless Chromium: lobby, moves, combat, stairs, loot, a mocked online party, 375px; fails on page errors
 ```
 
 ## Layout of index.html

@@ -38,7 +38,7 @@ test('foes sometimes drop loot into the bag',()=>{let n=0;for(let s=0;s<600;s++)
 // combat effects
 const duel=(cls,eq,o)=>{const S=game([cls],5),h=S.heroes[0],c=L.mapOf(S).rooms[0].cells[1];for(const s in eq)L.wear(h,s,eq[s]);foe(S,c[0],c[1],o);return{S,h,f:S.foes[0],hit:s=>L.apply(S,'p0',{t:'skill',h:'h0',s,x:c[0],y:c[1]})}};
 test('crit doubles and is capped, lifesteal heals, poison never weakens, cooldowns stay at 1 or more',()=>{
-  let cr=0;for(let i=0;i<400;i++){const d=duel('rogue',{weapon:item('a','weapon',{crit:30},{w:'dagger'}),trinket:item('b','trinket',{crit:30}),armor:item('c','armor',{crit:30})});assert.strictEqual(L.gear(d.h,'crit'),L.ST.crit.all);d.S.rc=i;assert(d.hit('stab'));const n=60-d.f.hp;assert(n===7||n===14);if(n===14){cr++;assert(d.S.fx.some(f=>f.s==='crit'))}}assert(cr>150&&cr<250,'crits '+cr);
+  let cr=0;for(let i=0;i<400;i++){const d=duel('rogue',{weapon:item('a','weapon',{crit:30},{w:'dagger'}),trinket:item('b','trinket',{crit:30}),armor:item('c','armor',{crit:30})});assert.strictEqual(L.gear(d.h,'crit'),L.ST.crit.all);d.S.rc=i;assert(d.hit('stab'));const n=60-d.f.hp;assert(n===10||n===20);if(n===20){cr++;assert(d.S.fx.some(f=>f.s==='crit'))}}assert(cr>150&&cr<250,'crits '+cr);
   let d=duel('knight',{trinket:item('a','trinket',{leech:20})});d.h.hp=10;d.hit('strike');assert([11,12].includes(d.h.hp),'1.4 points of lifesteal');
   d=duel('rogue',{weapon:item('a','weapon',{poison:1},{w:'dagger'})},{st:{poison:2,pd:3}});d.hit('stab');same(d.f.st,{poison:3,pd:3});
   d=duel('rogue',{weapon:item('a','weapon',{poison:3},{w:'dagger'})});d.hit('stab');same(d.f.st,{poison:3,pd:3});
