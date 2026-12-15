@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Hexdelve</title>
-<meta name="claude:search" content="Hexdelve is a turn-based co-op dungeon crawler on a hex grid for up to six heroes. Players start or join a party with a short code, each picks heroes such as a knight, mage or cleric, then the party explores procedurally generated floors and fights tactical battles where enemy numbers and strength scale with party size. Elite foes are faster, armored, vampiric or explosive, and every foe can be inspected to see its stats, effects and likely next move. Chests and fallen foes drop procedurally generated weapons, armor and trinkets, from common to legendary, with random bonuses to equip, compare and swap. On every new floor each hero picks one of three upgrades, some of which change a class skill. The three floors are a crypt, fungal caves and a forge, with poison and fire, treasure vaults, shrines and rune traps. Pixel-art sprites on a dark dungeon map, in the spirit of Stolen Realm or a tactics roguelike.">
+<meta name="claude:search" content="Hexdelve is a turn-based co-op dungeon crawler on a hex grid for up to six heroes. Players start or join a party with a short code, each picks heroes such as a knight, mage or cleric, then the party explores procedurally generated floors and fights tactical battles where enemy numbers and strength scale with party size. Elite foes are faster, armored, vampiric or explosive, and every foe can be inspected to see its stats, effects and likely next move. Chests and fallen foes drop procedurally generated weapons, armor and trinkets, from common to legendary, with random bonuses to equip, compare and swap. On every new floor each hero picks one of three upgrades, some of which change a class skill. The three floors are a crypt, fungal caves and a forge, with poison and fire, treasure vaults, shrines and rune traps. Pixel-art sprites on a dark dungeon map, in the spirit of Stolen Realm or a tactics roguelike. Plays by mouse, touch or keyboard, and tells screen readers what is on each hex.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@500;700&family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
 <style>
@@ -12,7 +12,7 @@
 *{box-sizing:border-box;min-width:0}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
 h1,h2,h3{font-family:var(--px);font-weight:700;line-height:1.05;margin:0}
-h2{font-size:26px;margin:28px 0 12px}h3{font-size:18px;margin:18px 0 8px}
+h2,#waitt{font-size:26px;margin:28px 0 12px}h3{font-size:18px;margin:18px 0 8px}
 .wrap{max-width:1240px;margin:0 auto;padding:0 20px 40px}
 .btn{font:600 16px Inter,sans-serif;min-height:44px;padding:10px 18px;border-radius:10px;border:2px solid var(--acc);background:var(--acc);color:#1a0b14;cursor:pointer}
 .btn:hover{filter:brightness(1.08)}.btn:disabled{opacity:.45;cursor:not-allowed}
@@ -21,6 +21,7 @@ h2{font-size:26px;margin:28px 0 12px}h3{font-size:18px;margin:18px 0 8px}
 input{font:16px Inter,sans-serif;min-height:44px;padding:8px 12px;border-radius:10px;border:2px solid var(--line);background:var(--bg);color:var(--ink)}
 .note{color:var(--mute);font-size:14px}
 [hidden]{display:none!important}
+.vh{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style>
 </head>
@@ -52,7 +53,7 @@ claude-header{display:block;background:var(--bg2);border-bottom:1px solid var(--
 </style>
 <section id="home">
   <div class="hero">
-    <div class="pvw"><canvas id="pv" aria-label="A procedurally generated dungeon floor with a party of six heroes"></canvas></div>
+    <div class="pvw"><canvas id="pv" role="img" aria-label="A procedurally generated dungeon floor with a party of six heroes"></canvas></div>
     <div class="pitch">
       <h1>Delve <b>together.</b></h1>
       <p>Turn-based co-op on a hex grid. Up to six heroes, a new dungeon every run, and foes that grow with the size of your party.</p>
@@ -77,7 +78,7 @@ claude-header{display:block;background:var(--bg2);border-bottom:1px solid var(--
   </div>
 </section>
 
-<section id="wait" hidden><div class="wrap"><h2 id="waitt">Opening party…</h2><p id="waitp" class="note"></p><button class="btn ghost" id="waitb">Back to start</button></div></section>
+<section id="wait" hidden><div class="wrap"><h1 id="waitt">Opening party…</h1><p id="waitp" class="note"></p><button class="btn ghost" id="waitb">Back to start</button></div></section>
 
 <style>
 .lobtop{display:flex;align-items:center;gap:20px;justify-content:space-between;background:var(--bg3);border-radius:16px;padding:20px 24px;margin-top:24px;flex-wrap:wrap}
@@ -101,6 +102,7 @@ claude-header{display:block;background:var(--bg2);border-bottom:1px solid var(--
 @media(max-width:860px){.cols{grid-template-columns:minmax(0,1fr)}.code{font-size:40px}}
 </style>
 <section id="lobby" hidden><div class="wrap">
+  <h1 class="vh">Party room</h1>
   <div class="lobtop">
     <div><p class="kick">Party code</p><div id="lcode" class="code"></div><p id="lsub" class="note">Friends open this page and enter the code to join.</p></div>
     <button id="copyc" class="btn ghost">Copy code</button>
@@ -129,11 +131,13 @@ claude-header{display:block;background:var(--bg2);border-bottom:1px solid var(--
 
 <style>
 .hud{display:flex;gap:10px 22px;align-items:center;padding:10px 20px;background:var(--bg3);flex-wrap:wrap;font-size:15px}
-.hud b{font-family:var(--px);font-size:20px;color:var(--gold)}
+.hud h1{font-size:20px;line-height:1.55;color:var(--gold)}
 .gtheme{font-weight:600}
 .pill{padding:3px 10px;border-radius:99px;background:var(--bg);font-weight:600}.pill.c{background:var(--acc);color:#1a0b14}
 .play{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:0;align-items:start}
 .mapw{overflow:auto;background:#0d0a18;position:relative;max-height:calc(100vh - 110px)}
+/* The cursor and this frame show that the map has the keyboard. A click focuses the map too, but shows neither */
+#cv{outline:0}.mapw.kb{outline:3px solid var(--gold);outline-offset:-3px}
 #cv{display:block;touch-action:manipulation;cursor:pointer;-webkit-tap-highlight-color:transparent}
 .hint{position:sticky;left:0;bottom:0;z-index:4;padding:8px 14px;background:rgba(13,10,24,.85);color:var(--mute);font-size:14px}
 /* What the online layer is doing. Sits over the map, so it never moves anything; on small screens it stays in view while the page scrolls */
@@ -142,16 +146,17 @@ claude-header{display:block;background:var(--bg2);border-bottom:1px solid var(--
 .lobnet,.ovc .net{min-height:24px;margin:10px 0 0}
 @media(max-width:900px){.hint .net:not(:empty),.lobnet:not(:empty),.ovc .net:not(:empty){position:fixed;inset:8px 8px auto;max-width:none;margin:0;padding:8px 14px;z-index:6;border-radius:10px;background:#0d0a18;border:1px solid var(--line);text-align:left}}
 .wl{list-style:none;margin:0;padding:0;display:grid;gap:4px;font-weight:600}.wl li{display:grid;grid-template-columns:12px minmax(0,1fr);gap:8px;align-items:baseline}.wl i{width:12px;height:12px;border-radius:50%}
+.side h2{font-size:18px;margin:18px 0 8px}
 .side{padding:14px 16px 30px;border-left:1px solid var(--line);background:var(--bg2);min-height:100%}
 .sel{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 12px;align-items:center}
-.sel canvas{grid-row:span 3;image-rendering:pixelated}.sel b{font-family:var(--px);font-size:22px}
+.sel canvas{grid-row:span 3;image-rendering:pixelated}.sel h2{font-size:22px;line-height:1.55;margin:0}
 .hpb{height:8px;margin-top:3px;background:var(--bg);border-radius:5px;overflow:hidden}.hpb i{display:block;height:100%;background:var(--ally)}
 .stats{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0 4px}.chip{font-size:13px;padding:2px 8px;border-radius:6px;background:var(--bg3)}
 .sk{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 8px;width:100%;text-align:left;background:var(--bg3);border:2px solid transparent;color:var(--ink);border-radius:10px;padding:9px 12px;margin-top:8px;cursor:pointer;font:14px/1.35 Inter,sans-serif;min-height:44px}
 .sk b{font-size:15px}.sk small{grid-column:1/-1;color:var(--mute)}.sk span{color:var(--gold);font-weight:700}
 .sk[aria-pressed=true]{border-color:var(--acc)}.sk:disabled{opacity:.4;cursor:not-allowed}
 .turn{overflow-wrap:anywhere;margin-top:14px;padding:12px;border-radius:12px;background:var(--bg);display:grid;gap:8px}
-.prow{display:grid;grid-template-columns:12px minmax(0,1fr) 70px;gap:8px;align-items:center;padding:6px 6px;border-radius:8px;cursor:pointer;font-size:14px}
+.prow{display:grid;grid-template-columns:12px minmax(0,1fr) 70px;gap:8px;align-items:center;width:100%;min-height:44px;padding:6px;border:0;border-radius:8px;background:none;color:inherit;text-align:left;cursor:pointer;font:14px/1.55 Inter,sans-serif}
 .prow:hover,.prow.on{background:var(--bg3)}.prow>i{width:12px;height:12px;border-radius:50%}.prow.dn{opacity:.5}
 .log{list-style:none;margin:0;padding:0;font-size:13px;color:var(--mute);max-height:240px;overflow:auto}
 .log li{padding:3px 0;border-bottom:1px solid var(--bg3)}.log .warn{color:var(--acc)}.log .loot{color:var(--gold)}.log .good{color:var(--ally)}.log .big{color:var(--ink);font-weight:600}.log .bad{color:var(--acc);font-weight:700}
@@ -175,8 +180,9 @@ claude-header{display:block;background:var(--bg2);border-bottom:1px solid var(--
 .btn.sm{font-size:14px;padding:6px 14px}
 .bagd{margin-top:18px}.bagd summary{font-family:var(--px);font-weight:700;font-size:18px;min-height:44px;display:flex;align-items:center;cursor:pointer}
 .bagd summary::before{content:'▸';width:20px}.bagd[open] summary::before{content:'▾'}
+.keys{display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px 14px;margin:8px 0 10px;font-size:14px}.keys dt{font-weight:600}.keys dd{margin:0;color:var(--mute)}
 .find{position:fixed;left:20px;bottom:20px;width:min(420px,calc(100vw - 40px));max-height:70vh;overflow:auto;z-index:4;background:var(--bg2);border:2px solid var(--gold);border-radius:14px;padding:16px;box-shadow:0 10px 40px rgba(0,0,0,.5)}
-.find h3{margin:0;color:var(--gold);font-size:20px}
+.find h2{margin:0;color:var(--gold);font-size:20px}
 /* level-up */
 .lvh{display:grid;grid-template-columns:auto minmax(0,1fr);gap:2px 12px;align-items:center}.lvh canvas{grid-row:span 2;image-rendering:pixelated}
 .up{grid-template-columns:minmax(0,1fr)}.up small{font-size:14px}.up:hover{border-color:var(--gold)}.badge{display:inline-block;font-size:12px;font-weight:700;line-height:1.4;padding:1px 7px;border-radius:99px;background:var(--gold);color:#1a0b14;white-space:nowrap}
@@ -184,24 +190,37 @@ claude-header{display:block;background:var(--bg2);border-bottom:1px solid var(--
 @media(max-width:900px){.hint{min-height:60px}.find{left:8px;right:8px;bottom:8px;width:auto}.play{grid-template-columns:minmax(0,1fr)}.side{border-left:0}.mapw{max-height:70vh}}
 </style>
 <section id="game" hidden>
-  <div class="hud"><b id="gfloor"></b><span id="gtheme" class="gtheme"></span><span id="gmode" class="pill"></span><span id="gcode" class="note"></span></div>
+  <div class="hud"><h1 id="gfloor"></h1><span id="gtheme" class="gtheme"></span><span id="gmode" class="pill"></span><span id="gcode" class="note"></span></div>
   <div class="play">
-    <div class="mapbox" id="mapbox"><div class="mapw" id="mapw"><canvas id="cv" aria-label="Dungeon map"></canvas><div class="hint"><span id="hint"></span><div class="net" role="status"></div></div></div>
-      <div id="foe" class="foe" role="group" aria-labelledby="foet" hidden><button id="foex" type="button" aria-label="Close">×</button><b id="foet"></b><div id="foeb" aria-live="polite"></div></div></div>
-    <aside class="side">
+    <div class="mapbox" id="mapbox"><div class="mapw" id="mapw"><canvas id="cv" tabindex="0" role="application" aria-label="Dungeon map" aria-describedby="maphelp"></canvas><div class="hint"><span id="hint"></span><div class="net" role="status"></div></div></div>
+      <div id="foe" class="foe" role="group" aria-labelledby="foet" hidden><button id="foex" type="button" aria-label="Close">×</button><b id="foet"></b><div id="foeb"></div></div>
+      <p id="maphelp" class="vh">Arrow keys move the cursor. Enter acts on the hex. N goes to the next target or hero. Question mark lists all keys.</p></div>
+    <aside class="side" aria-label="Heroes and actions">
       <div id="selcard"></div>
       <div id="actions"></div>
       <div id="turnbox" tabindex="-1"></div>
-      <h3>Party</h3><div id="party"></div>
+      <h2>Party</h2><div id="party"></div>
       <details id="bagd" class="bagd" open><summary id="bagt"></summary><div id="bag"></div></details>
-      <h3>Log</h3><ol id="log" class="log"></ol>
+      <h2 id="logt">Log</h2><ol id="log" class="log" tabindex="0" aria-labelledby="logt"></ol>
+      <details id="keys" class="bagd"><summary>Keys</summary><dl class="keys">
+        <dt>Tab</dt><dd>Reach the map, then the panel</dd>
+        <dt>Arrows</dt><dd>Move the cursor on the map</dd>
+        <dt>Home</dt><dd>Back to the chosen hero</dd>
+        <dt>Enter, Space</dt><dd>Walk there, use the skill, pick a hero or look at a foe</dd>
+        <dt>N</dt><dd>Next target of the picked skill, or next hero</dd>
+        <dt>F</dt><dd>Next foe in sight, nearest first</dd>
+        <dt>1 to 4</dt><dd>Pick a skill</dd>
+        <dt>E</dt><dd>Go to the End turn button</dd>
+        <dt>Esc</dt><dd>Cancel or close</dd>
+        <dt>?</dt><dd>Open or close this list</dd></dl></details>
     </aside>
   </div>
   <div id="find" class="find" role="dialog" aria-labelledby="findt" tabindex="-1" hidden></div>
   <div id="lvl" class="find" role="dialog" aria-labelledby="lvlt" tabindex="-1" hidden></div>
-  <div id="over" class="over" hidden><div class="ovc"><h2 id="ovt"></h2><p id="ovp"></p><button id="ovb" class="btn big">Back to the party room</button><div class="net" role="status"></div></div></div>
+  <div id="over" class="over" role="dialog" aria-modal="true" aria-labelledby="ovt" aria-describedby="ovp" hidden><div class="ovc"><h2 id="ovt"></h2><p id="ovp"></p><button id="ovb" class="btn big">Back to the party room</button><div class="net" role="status"></div></div></div>
 </section>
 <div id="toast" class="toast" hidden role="status"></div>
+<div id="say" class="vh" aria-live="polite"><p id="saylog"></p><p id="sayhex"></p></div>
 
 <script>
 {
@@ -763,7 +782,12 @@ const ICONS=['stun','root','poison','burn','vuln','guard','taunt'];
 function drawIcons(g,u,cx,cy,s){const c=Math.max(1,s/13),st=u.st||{},e=elite(u),list=ICONS.filter(k=>st[k]).slice(0,4).map(k=>[k,st[k]>=2?'n'+Math.min(5,Math.floor(st[k])):'']),put=(n,x,y)=>{const im=sprite(n,4);g.drawImage(im,x,y,im.width*c/4,im.height*c/4)};
   g.imageSmoothingEnabled=true;if(e)put('crown',cx-3.5*c,cy-s*1.04);if(e&&list.length<4)list[3]=[u.el,''];
   list.forEach(([k,n],i)=>{const w=(n?11:7)*c,x=i<2?cx+s*.87-w:cx-s*.87,y=i===0||i===3?cy-s*.6:cy+s*.6-7*c;put(k,x,y);if(n)put(n,x+6*c,y)});g.imageSmoothingEnabled=false}
-function drawFx(g,G,fx){const s=G.s,now=performance.now();g.textAlign='center';g.font=`700 ${Math.round(Math.max(12,s*.55))}px Inter,sans-serif`;for(const f of fx){const t=(now-f.t0)/1300;if(t>1)continue;const [cx,cy]=G.c(f.x,f.y);g.globalAlpha=1-t*t;g.lineWidth=3;g.strokeStyle='#0d0a18';const ty=cy-s*.9-t*s-(f.up||0)*s*.6;g.strokeText(f.s,cx,ty);g.fillStyle=f.c;g.fillText(f.s,cx,ty)}g.globalAlpha=1;g.textAlign='start'}
+// The keyboard cursor: a bracket on each corner of the hex and an arrow above it, so its shape tells it from every other ring
+function drawCursor(g,G,i){const s=G.s,[cx,cy]=G.c(i%W,(i/W)|0),at=(k,f)=>{const a=Math.PI/180*(60*k-30);return[cx+s*f*Math.cos(a),cy+s*f*Math.sin(a)]},b=Math.max(4,s*.3);g.lineJoin=g.lineCap='round';
+  for(const [c,w] of[['#0d0a18',Math.max(5,s*.26)],['#f4c542',Math.max(2.5,s*.12)]]){g.strokeStyle=g.fillStyle=c;g.lineWidth=w;g.beginPath();for(let k=0;k<6;k++){const p=at(k,1),q=at(k+5,1),r=at(k+1,1),m=(a,z)=>a+(z-a)*.28;g.moveTo(m(p[0],q[0]),m(p[1],q[1]));g.lineTo(...p);g.lineTo(m(p[0],r[0]),m(p[1],r[1]))}g.stroke();
+    g.beginPath();g.moveTo(cx-b,cy-s*1.2-b);g.lineTo(cx+b,cy-s*1.2-b);g.lineTo(cx,cy-s*1.2);g.closePath();g.stroke();g.fill()}g.lineJoin='miter';g.lineCap='butt'}
+const still=matchMedia('(prefers-reduced-motion:reduce)');// then the numbers stand still and just go away
+function drawFx(g,G,fx){const s=G.s,now=performance.now();g.textAlign='center';g.font=`700 ${Math.round(Math.max(12,s*.55))}px Inter,sans-serif`;for(const f of fx){const t=(now-f.t0)/1300;if(t>1)continue;const [cx,cy]=G.c(f.x,f.y);g.globalAlpha=still.matches?1:1-t*t;g.lineWidth=3;g.strokeStyle='#0d0a18';const ty=cy-s*.9-(still.matches?0:t*s)-(f.up||0)*s*.6;g.strokeText(f.s,cx,ty);g.fillStyle=f.c;g.fillText(f.s,cx,ty)}g.globalAlpha=1;g.textAlign='start'}
 function cellAt(cv,G,e){const r=cv.getBoundingClientRect(),X=(e.clientX-r.left)*(G.w/r.width)-G.pad-G.s*SQ/2,Y=(e.clientY-r.top)*(G.h/r.height)-G.pad-G.s;const q=(SQ/3*X-Y/3)/G.s,rr=(2/3*Y)/G.s,c=cround(q,rr,-q-rr),[x,y]=off(c[0],c[1]);return inb(x,y)?I(x,y):-1}
 
 // ===== app state
@@ -776,7 +800,19 @@ function toast(m){const t=$('#toast');t.textContent=m;t.hidden=false;clearTimeou
 const READONLY='You can watch, but this page is shared with you read-only. Ask its owner to add you as a Contributor to play.';
 const errMsg=e=>{const c=e&&e.code;if(c==='invalid_argument')canWrite=false;return c==='invalid_argument'?READONLY:c==='quota_exceeded'?'The party storage is full. Delete old parties or start fresh.':c==='busy'?'Other players kept the party busy, so nothing was saved. Try again.':c==='unsure'?'The connection dropped while saving. Check the map before you try again.':soft(e)?'Could not reach the party, so nothing was saved. Try again.':'This page lost its connection to the party. Reload it to go on.'};
 const ODD='This party was saved by a different version of the game. Reload the page and try again.';
-function show(v){for(const id of['home','wait','lobby','game'])$('#'+id).hidden=id!==v}
+function show(v){refocus(()=>{for(const id of['home','wait','lobby','game'])$('#'+id).hidden=id!==v;if(v!=='game')$('#over').hidden=true},{home:'#solo',wait:'#waitb',lobby:'#hname',game:'#cv'}[v])}
+// keyed: the last thing used was the keyboard, not a pointer. True until a pointer shows up
+let keyed=true,typed=-1e4;// typed: when the focus last left a text field by itself. What is still being typed then is no shortcut
+// Runs f. If it took away, hid or disabled what had the focus, a keyboard player goes on at q instead of at the top of the page
+function refocus(f,q){const a=document.activeElement,b=document.body;f();const n=document.activeElement;if(keyed&&a&&a!==b&&(n===b||n===a)&&(!a.isConnected||a.disabled||a.closest('[hidden]'))){if(q==='#cv'&&S){follow(true);if(a.matches('input'))typed=performance.now()}$(q).focus({preventScroll:q==='#cv'})}}// the cursor starts at the hero, so a key meant for the old place can't send anyone off
+// ===== speech: one polite live region with a line for what happened and a line for the hex under the cursor. A short wait lets quick changes run together, so only the last hex is read
+const said={log:[],hex:''};let sayT=0;
+function speak(hex,lines){if(hex)said.hex=hex;if(lines)said.log.push(...lines);if(!said.hex&&!said.log.length)return;clearTimeout(sayT);sayT=setTimeout(()=>{
+  // The same words twice need a difference to be read twice, hence the space at the end
+  const put=(q,x)=>{const e=$(q);e.textContent=x+(e.textContent.endsWith('\u00a0')?'':'\u00a0')},L=said.log,cut=x=>x.length>320?x.slice(0,320).replace(/\s\S*$/,'')+'…':x;let n=L.length,x='';
+  while(n&&(!x||x.length+L[n-1].length<320))x=L[--n]+(x?' '+x:'');if(x)put('#saylog',(n?`${n} earlier ${n>1?'lines are':'line is'} in the log. `:'')+cut(x));if(said.hex)put('#sayhex',cut(said.hex));said.log=[];said.hex=''},150)}
+// Lines of log b that came after log a. Both are cut to the last 40
+const newLines=(a,b)=>{for(let k=0;;k++)if(a.slice(k).every((l,i)=>b[i]&&b[i].t===l.t))return b.slice(a.length-k).map(l=>String(l.t))};
 const who=()=>S&&S.solo?'solo':me;
 const mine=h=>h&&h.owner===who();
 
@@ -785,7 +821,8 @@ function setState(T,force){const fresh=!S||S.code!==T.code||S.created!==T.create
   // did holds the last 20 actions, so a move is only missing from it if too few came after it to push it out
   const at=fresh?-1:S.did.indexOf(lastDid);if(at>=0&&!T.did.includes(lastDid)&&S.did.length-at+T.rev-S.rev<20){lastDid='';toast('Your last move was lost to a slow connection. Please make it again.')}
   // The End turn question outlives other players' actions within the same round
-  const keep=isArmed('end')&&!fresh&&S.mode==='combat'&&T.mode==='combat'&&S.round===T.round&&S.floor===T.floor&&!T.ready[who()];S=T;if(!keep)arm(null);seeFound(fresh);
+  const keep=isArmed('end')&&!fresh&&S.mode==='combat'&&T.mode==='combat'&&S.round===T.round&&S.floor===T.floor&&!T.ready[who()];
+  if(c>0&&!fresh)speak('',T.phase==='lobby'?T.heroes.length!==S.heroes.length?[`${T.heroes.length} of 6 heroes in the party.`]:[]:newLines(S.log,T.log));S=T;if(!keep)arm(null);seeFound(fresh);
   if(news&&S.fx.length&&!fresh&&!document.hidden){const t0=performance.now(),n={};S.fx.forEach((f,k)=>{const c=f.x+','+f.y;n[c]=(n[c]??-1)+1;floats.push({...f,up:n[c],t0:t0+k*120})});redraw()}
   if(S.solo)try{localStorage.setItem('hexdelve-solo',JSON.stringify(S))}catch(e){}
   render()}
@@ -903,10 +940,11 @@ function renderLobby(){const L=S;$('#lcode').textContent=L.solo?'SOLO':String(L.
   $('#lsub').textContent=L.solo?'A party on this device. Add up to six heroes and play them all yourself.':'Friends open this page and enter the code to join. Each player adds their own heroes.';
   $('#where').textContent=L.solo?'Solo party':'Party '+String(L.code).toUpperCase();
   $('#lcount').textContent=`${L.heroes.length} of 6`;
-  const box=$('#lheroes');box.replaceChildren();
+  const box=$('#lheroes'),fk=document.activeElement.dataset.fk;box.replaceChildren();
   if(!L.heroes.length)box.append(el('div','empty','No heroes yet. Add one below.'));
   for(const h of L.heroes){const c=el('div','hc');c.style.setProperty('--oc',ownerColor(L,h.owner));c.append(spriteCanvas(h.cls,4));const t=el('div');t.append(el('b','',h.name),el('small','',CL[h.cls].n+(L.solo?'':mine(h)?' · you':' · ally')));c.append(t);
-    if(mine(h)){const x=el('button','x','×');x.setAttribute('aria-label','Remove '+h.name);x.onclick=()=>act({t:'rm',id:h.id});c.append(x)}box.append(c)}
+    if(mine(h)){const x=el('button','x','×');x.dataset.fk='rm'+h.id;x.setAttribute('aria-label','Remove '+h.name);x.onclick=()=>act({t:'rm',id:h.id});c.append(x)}box.append(c)}
+  const rb=fk&&[...box.querySelectorAll('[data-fk]')].find(x=>x.dataset.fk===fk);if(rb)rb.focus({preventScroll:true});
   const cb=$('#classes');if(!cb.childElementCount)for(const k in CL){const c=CL[k],b=el('button','cls');b.type='button';b.dataset.k=k;b.append(spriteCanvas(k,4),el('b','',c.n),el('span','',`${c.role} · ${c.hp} HP · move ${c.mv}`),el('em','',c.sk.map(s=>SK[s].n).join(' · ')));b.onclick=()=>{pickCls=k;renderLobby()};cb.append(b)}
   cb.querySelectorAll('.cls').forEach(b=>b.setAttribute('aria-pressed',b.dataset.k===pickCls));
   const full=L.heroes.length>=6;$('#addb').disabled=full||canWrite===false;$('#addb').textContent=full?'Party is full':'Add '+CL[pickCls].n;
@@ -940,19 +978,21 @@ function marks(){if(hover<0||S.phase!=='play')return{};const h=selHero(),x=hover
 const inView=f=>!!f&&f.hp>0&&view().has(I(f.x,f.y));
 function cardFoe(){if(!S||S.phase!=='play')return null;const f=hover>=0&&!touch&&foeAt(S,hover%W,(hover/W)|0);return inView(f)?f:S.foes.find(x=>x.id===pinned&&inView(x))||null}
 const area=memo(()=>[S,skillSel?null:cardFoe()],()=>{const f=cardFoe();if(!f||skillSel)return null;return{hit:threat(S,f).hit.filter(i=>S.seen[i]==='1')}});
-function paint(){if(!S||S.phase==='lobby'||!G||$('#game').hidden)return;const g=penOf($('#cv'),G);g.drawImage(ground(),0,0,G.w,G.h);drawMarks(g,G,{hl:lit(),area:area(),...marks()});g.drawImage(units(),0,0,G.w,G.h);drawFx(g,G,floats)}
+function paint(){if(!S||S.phase==='lobby'||!G||$('#game').hidden)return;const g=penOf($('#cv'),G);g.drawImage(ground(),0,0,G.w,G.h);drawMarks(g,G,{hl:lit(),area:area(),...marks()});g.drawImage(units(),0,0,G.w,G.h);if(onMap()&&cur>=0&&S.phase==='play')drawCursor(g,G,cur);drawFx(g,G,floats)}
 // At most one paint a frame, and none while the tab is hidden
 let raf=0;function redraw(){if(!raf&&!document.hidden)raf=requestAnimationFrame(now=>{raf=0;floats=floats.filter(f=>now-f.t0<1300);paint();if(floats.length)redraw()})}
 document.addEventListener('visibilitychange',redraw);
 
-function render(){if(!S)return;
+function render(){if(S)refocus(draw,S.phase==='lobby'?'#hname':'#cv')}
+function draw(){
   if(S.phase==='lobby'){show('lobby');renderLobby();return}
   show('game');$('#where').textContent=S.solo?'Solo run':'Party '+String(S.code).toUpperCase();
-  ensureSel();if(!G)fitMap();
+  ensureSel();if(!G)fitMap();follow();
   $('#gfloor').textContent=`Floor ${S.floor} of ${FLOORS}`;$('#gtheme').textContent=THEME[themeOf(S.floor)];const gm=$('#gmode');gm.textContent=S.mode==='combat'?`Combat · round ${S.round}`:'Exploring';gm.className='pill'+(S.mode==='combat'?' c':'');
   $('#gcode').textContent=S.solo?heroesN(S.heroes.length):`Code ${String(S.code).toUpperCase()} · ${heroesN(S.heroes.length)}`;
   renderSide();renderFind();renderPick();redraw();
-  const ov=$('#over');ov.hidden=!(S.phase==='won'||S.phase==='lost');if(!ov.hidden){$('#ovt').textContent=S.phase==='won'?'Victory':'Defeated';$('#ovp').textContent=S.phase==='won'?'The Bone Warden is dust. Gather the party for another descent through a new dungeon.':`The party fell on floor ${S.floor}. Regroup and try a fresh dungeon.`}}
+  const ov=$('#over'),was=ov.hidden;$('.play').inert=S.phase!=='play';ov.hidden=!(S.phase==='won'||S.phase==='lost');if(!ov.hidden){$('#ovt').textContent=S.phase==='won'?'Victory':'Defeated';$('#ovp').textContent=S.phase==='won'?'The Bone Warden is dust. Gather the party for another descent through a new dungeon.':`The party fell on floor ${S.floor}. Regroup and try a fresh dungeon.`;if(was)$('#ovb').focus()}
+  if(onMap())tellHex()}
 function bar(fr,col){const b=el('div','hpb'),i=el('i');i.style.width=clamp(fr*100,0,100)+'%';if(col)i.style.background=col;b.append(i);return b}
 // ===== foe card
 const cardFill=memo(()=>[S,cardFoe(),skillSel,sel,who()],()=>{const f=cardFoe(),h=selHero(),b=$('#foeb'),e=elite(f);$('#foet').textContent=foeName(f);b.replaceChildren();if(e)b.append(el('div','elt',`Elite: ${e.d}`));if(FO[f.kind].d)b.append(el('div','elt',FO[f.kind].d));
@@ -967,9 +1007,10 @@ function placeCard(){const c=$('#foe'),f=cardFoe();if(c.hidden||!f||!G)return;co
   else{const me=selHero(),over=up>=h&&down>=h?!(me&&me.y<f.y):up>down;H=Math.max(over?up:down,90);X=clamp(x-w/2,L,Math.max(L,R-w));Y=over?T:B-Math.min(h,H)}
   c.style.maxHeight=H+'px';c.style.left=X-o.left+'px';c.style.top=Y-o.top+'px'}
 function pin(f){pinned=f?f.id:null;renderCard();redraw()}
-// F goes through the foes in sight, nearest first
-function nextFoe(){const h=selHero(),d=f=>h?hd(h.x,h.y,f.x,f.y):0,fs=S.foes.filter(inView).sort((a,b)=>d(a)-d(b));if(!fs.length)return;hover=-1;const f=fs[(fs.findIndex(x=>x.id===pinned)+1)%fs.length],m=$('#mapw'),[x,y]=G.c(f.x,f.y);
-  if(x<m.scrollLeft+G.s||x>m.scrollLeft+m.clientWidth-G.s)m.scrollLeft=x-m.clientWidth/2;if(y<m.scrollTop+G.s*2||y>m.scrollTop+m.clientHeight-G.s*4)m.scrollTop=y-m.clientHeight/2;pin(f)}
+// F goes through the foes in sight, nearest first. The keyboard cursor goes along when it is on the map
+function nextFoe(){const h=selHero(),on=onMap(),d=f=>h?hd(h.x,h.y,f.x,f.y):0,fs=S.foes.filter(inView).sort((a,b)=>d(a)-d(b));if(!fs.length){if(keyed)speak('No foe in sight.');return}const f=fs[(fs.findIndex(x=>on?I(x.x,x.y)===cur:x.id===pinned)+1)%fs.length];
+  if(on){pinned=null;go(I(f.x,f.y));return}hover=-1;toView(I(f.x,f.y));pin(f);speak(cardTxt())}
+const cardTxt=()=>[$('#foet').textContent+'.',...[...$('#foeb').children].map(e=>e.textContent)].join(' ');
 // ===== loot UI
 let armed=null,armT=0,find=null;// find: the chest this player just opened, copied from S.found until dismissed
 const foundKey=()=>S.found?S.seed+':'+S.found.n:'';let lastFound='';
@@ -978,7 +1019,7 @@ function seeFound(fresh){seePick(fresh);const k=foundKey();if(k!==lastFound){las
 function arm(k){clearTimeout(armT);armed=k?{k,t:performance.now()}:null;if(k&&k!=='end')armT=setTimeout(disarm,4000)}
 function disarm(){if(armed){arm(null);if(S&&S.phase!=='lobby')renderSide()}}
 const isArmed=k=>!!armed&&armed.k===k,ripe=()=>!!armed&&!busy&&performance.now()-armed.t>400;// a double tap is one tap
-function closeFind(){find=null;renderFind();renderPick()}
+function closeFind(){find=null;refocus(()=>{renderFind();renderPick()},'#cv')}
 const classList=it=>WF[it.w].cls.map(c=>CL[c].n.toLowerCase()+'s').join(' and ');
 const cant=(h,it)=>h&&!canUse(h,it)?`${CL[h.cls].n}s can’t use this. It suits ${has(WF,it.w)?classList(it):'no one here'}.`:'';
 // Why gear can't be changed right now, or ''
@@ -1000,7 +1041,7 @@ function renderBag(){const h=selHero(),box=$('#bag'),lock=h?gearLock(h):'';box.r
     const ar=isArmed('drop:'+it.id),d=smBtn(ar?'Tap again to drop':'Drop',true,'dr'+it.id,()=>{if(!ar){arm('drop:'+it.id);renderSide()}else if(free()&&ripe())act({t:'drop',id:it.id})});d.disabled=S.phase!=='play'||S.mode==='combat'||!S.heroes.some(mine);if(!ar)d.setAttribute('aria-label','Drop '+it.n);
     bt.append(e,d);c.append(bt);box.append(c)}}
 function renderFind(){const box=$('#find'),h=find&&S.phase==='play'&&S.heroes.find(x=>x.id===find.h);box.hidden=!h;if(!h){box.replaceChildren();return}
-  const had=box.contains(document.activeElement),lock=gearLock(h);let left=0;box.replaceChildren();const t=el('h3','',`${h.name} opened a chest`);t.id='findt';box.append(t);
+  const had=box.contains(document.activeElement),lock=gearLock(h);let left=0;box.replaceChildren();const t=el('h2','',`${h.name} opened a chest`);t.id='findt';box.append(t);
   const open=find.items.filter(it=>S.bag.some(b=>b.id===it.id));
   for(const it of find.items){const c=el('div','item'),by=S.heroes.find(x=>x.eq[it.slot]&&x.eq[it.slot].id===it.id),no=cant(h,it);c.append(itemInfo(it));
     if(by)c.append(el('div','plus',find.eq.includes(it.id)&&by===h?`Equipped right away, because the ${it.slot} slot was empty.`:`${by.name} is wearing it.`));
@@ -1018,7 +1059,7 @@ function seePick(fresh){const P=choosers(),k=h=>S.seed+h.id+h.pick+h.due,news=P.
 function openPick(h){pickFor=h.id;pickNew=true;renderPick()}
 function closePick(){pickFor=null;renderPick();focusOn('lvl')}
 function renderPick(){const box=$('#lvl'),P=choosers(),h=S.mode==='explore'&&!find&&P.find(x=>x.id===pickFor),held=box.contains(document.activeElement);box.hidden=!h;if(!h){box.replaceChildren();if(held&&!find){const b=document.querySelector('.side button:not([disabled]),.side summary');if(b)b.focus({preventScroll:true})}return}
-  const fk=box.contains(document.activeElement)?document.activeElement.dataset.fk||'':null,top=el('div','lvh'),n=P.length-1+P.reduce((a,x)=>a+x.due,0),t=el('h3','',`${h.name} has reached level ${h.lvl-h.due}`),ch=el('div');t.id='lvlt';
+  const fk=box.contains(document.activeElement)?document.activeElement.dataset.fk||'':null,top=el('div','lvh'),n=P.length-1+P.reduce((a,x)=>a+x.due,0),t=el('h2','',`${h.name} has reached level ${h.lvl-h.due}`),ch=el('div');t.id='lvlt';
   top.append(spriteCanvas(h.cls,4),t,el('span','note','Choose one upgrade.'+(n?` ${n} more choice${n>1?'s':''} after this.`:'')));box.replaceChildren(top);ch.setAttribute('role','group');ch.setAttribute('aria-labelledby','lvlt');
   // The next choice, of this hero or another, opens in the same place, so a double tap must not take it. Keys send no detail and need no wait
   for(const u of h.pick){const b=el('button','sk up');b.type='button';b.dataset.fk='up'+u;b.append(el('b','',UP[u].n),el('small','',upTxt(h,u)));b.onclick=e=>{if((!e.detail||performance.now()-pickAt>400)&&free())act({t:'pick',h:h.id,id:u})};ch.append(b)}
@@ -1032,7 +1073,7 @@ function renderUps(h,box){if(h.up.length){const d=el('div','ups');d.append(el('b
   if(S.mode!=='explore'){box.append(el('div','eff',`Has ${t} to choose once the fight is over.`));return}
   const b=smBtn(`Level up: choose ${t}`,false,'lvl',()=>openPick(h));b.style.marginTop='8px';box.append(b)}
 
-function renderSide(){const fk=document.activeElement&&document.activeElement.dataset.fk;drawSide();renderBag();renderCard();if(fk)focusOn(fk)||/^end/.test(fk)&&(focusOn('end')||$('#turnbox').focus({preventScroll:true}))}
+function renderSide(){const fk=document.activeElement&&document.activeElement.dataset.fk;refocus(()=>{drawSide();renderBag();renderCard();if(fk)focusOn(fk)||/^end/.test(fk)&&(focusOn('end')||$('#turnbox').focus({preventScroll:true}))},'#cv')}
 function focusOn(fk){const b=[...document.querySelectorAll('.side [data-fk]')].find(x=>x.dataset.fk===fk);if(b)b.focus({preventScroll:true});return!!b}
 // End turn, or the question in its place while one of this player's heroes could still use their AP
 function askEnd(tb){const still=()=>S.heroes.filter(h=>mine(h)&&canStill(S,h)),btn=(t,ghost,fk,fn)=>{const b=el('button','btn'+(ghost?' ghost':''),t);b.type='button';b.dataset.fk=fk;b.onclick=fn;return b},end=()=>{skillSel=null;act({t:'end',r:S.round})},hs=isArmed('end')?still():[];
@@ -1050,14 +1091,14 @@ function callRound(tb,up,away){const b=el('button','btn ghost','End the round no
   tb.append(n,b);upd();tickT=setInterval(upd,1000)}
 function drawSide(){clearInterval(tickT);const h=selHero(),sc=$('#selcard'),ac=$('#actions'),tb=$('#turnbox');sc.replaceChildren();ac.replaceChildren();tb.replaceChildren();
   let hint='';
-  if(h){const c=el('div','sel');c.append(spriteCanvas(h.cls,5),el('b','',h.name),el('span','note',`Level ${h.lvl} ${CL[h.cls].n} · ${S.solo?'yours':mine(h)?'yours':'ally’s'}`));const hb=el('div');hb.append(bar(h.hp/h.mhp),el('small','note',` ${h.hp}/${h.mhp} HP${h.down?' · fallen':''}`));c.append(hb);sc.append(c);
+  if(h){const c=el('div','sel');c.append(spriteCanvas(h.cls,5),el('h2','',h.name),el('span','note',`Level ${h.lvl} ${CL[h.cls].n} · ${S.solo?'yours':mine(h)?'yours':'ally’s'}`));const hb=el('div');hb.append(bar(h.hp/h.mhp),el('small','note',` ${h.hp}/${h.mhp} HP${h.down?' · fallen':''}`));c.append(hb);sc.append(c);
     const st=el('div','stats');[`Power ${h.pow}`,`Armor ${h.arm+(h.st.guard?2:0)}`,S.mode==='combat'?`AP ${h.ap}/${apMax(S.heroes.length)}`:null,S.mode==='combat'?`Move ${h.mp}/${h.mv}`:`Move ${h.mv}`,gear(h,'crit')?`Crit ${gear(h,'crit')}%`:null,gear(h,'leech')?`Lifesteal ${gear(h,'leech')}%`:null,...h.items].filter(Boolean).forEach(t=>st.append(el('span','chip',t)));sc.append(st);effects(h).forEach(x=>sc.append(el('div','eff',x)));renderUps(h,sc);renderGear(h,sc)}
   if(h&&mine(h)&&S.phase==='play'){
     if(h.down)hint='This hero has fallen. An ally can revive them, or they rise when the fight ends.';
     else if(S.mode==='combat'&&S.ready[who()])hint='Your turn is over. The dungeon answers once everyone has ended theirs.';
     else if(S.mode==='combat'){
       for(const id of[...CL[h.cls].sk,'revive']){const k=skOf(h,id),b=el('button','sk');b.type='button';b.append(el('b','',k.n),el('span','',k.ap+' AP'),el('small','',(h.cd[id]?`Ready in ${h.cd[id]} round${h.cd[id]>1?'s':''}. `:'')+skTxt(h,id)));b.disabled=!skillOk(S,h,id)||!canAct(S,who());b.setAttribute('aria-pressed',skillSel===id);
-        b.onclick=()=>{if(k.tg==='self'){act({t:'skill',h:h.id,s:id,x:h.x,y:h.y});return}skillSel=skillSel===id?null:id;arm(null);renderSide();redraw()};b.dataset.fk='sk'+id;ac.append(b)}
+        b.onclick=e=>{if(k.tg==='self'){act({t:'skill',h:h.id,s:id,x:h.x,y:h.y});return}skillSel=skillSel===id?null:id;arm(null);renderSide();redraw();if(skillSel&&(keyed||!e.detail))land()};b.dataset.fk='sk'+id;ac.append(b)}
       hint=skillSel?`Pick a target for ${SK[skillSel].n}. Esc to cancel.`:'Pick a lit hex to move, a foe to look at it (key F), or a skill (keys 1 to 4).'}
     else{hint='Click any lit hex to walk there. Combat starts the moment foes see you.';const stx=S.loot.find(l=>l.k==='stairs');if(stx&&stx.x===h.x&&stx.y===h.y){const b=el('button','btn big','Descend to floor '+(S.floor+1));b.onclick=()=>act({t:'descend',h:h.id});ac.append(b);hint='The stairs lead down. Everyone comes along.'}}}
   else if(h&&S.phase==='play')hint='That hero belongs to another player.';
@@ -1068,31 +1109,94 @@ function drawSide(){clearInterval(tickT);const h=selHero(),sc=$('#selcard'),ac=$
     tb.className='turn'}else tb.className='';
   if(h&&mine(h)&&!h.down&&S.phase==='play'&&(!skillSel||SK[skillSel].tp)&&S.traps.some(k=>view().has(k)))hint+=` Glowing runes hurt whoever steps on them: ${heroTakes(h,runeDmg(S))} for ${h.name}. Walks go around them.`;
   $('#hint').textContent=hint;
-  const pb=$('#party');pb.replaceChildren();for(const x of S.heroes){const r=el('div','prow'+(x.id===sel?' on':'')+(x.down?' dn':''));const d=el('i');d.style.background=ownerColor(S,x.owner);const t=el('div');t.append(el('div','',x.name===CL[x.cls].n?x.name:`${x.name} · ${CL[x.cls].n}`),bar(x.hp/x.mhp));if(x.pick.length&&S.phase==='play')t.append(el('span','badge',1+x.due>1?`${1+x.due} upgrades to choose`:'Upgrade to choose'));r.append(d,t,el('span','note',S.mode==='combat'&&!x.down?S.away[x.owner]?'away':`${x.ap} AP${S.ready[x.owner]?' ✓':''}`:x.down?'fallen':`${x.hp} HP`));r.onclick=()=>{sel=x.id;skillSel=null;arm(null);render()};pb.append(r)}
+  const pb=$('#party');pb.replaceChildren();for(const x of S.heroes){const r=el('button','prow'+(x.id===sel?' on':'')+(x.down?' dn':''));r.type='button';r.dataset.fk='p'+x.id;r.setAttribute('aria-pressed',x.id===sel);const d=el('i');d.style.background=ownerColor(S,x.owner);const t=el('div');t.append(el('div','',x.name===CL[x.cls].n?x.name:`${x.name} · ${CL[x.cls].n}`),bar(x.hp/x.mhp));if(x.pick.length&&S.phase==='play')t.append(el('span','badge',1+x.due>1?`${1+x.due} upgrades to choose`:'Upgrade to choose'));r.append(d,t,el('span','note',S.mode==='combat'&&!x.down?S.away[x.owner]?'away':`${x.ap} AP${S.ready[x.owner]?' ✓':''}`:x.down?'fallen':`${x.hp} HP`));r.setAttribute('aria-label',[heroTxt(x),S.mode==='combat'&&!x.down&&r.lastChild.textContent.replace(' ✓',', turn over'),...[...t.querySelectorAll('.badge')].map(b=>b.textContent)].filter(Boolean).join(', '));
+    r.onclick=()=>{sel=x.id;skillSel=null;arm(null);render()};pb.append(r)}
   const lg=$('#log');lg.replaceChildren();S.log.slice(-18).reverse().forEach(l=>lg.append(el('li',l.k,l.t)))}
 
 // ===== input
 const cv=$('#cv');
-cv.addEventListener('mousemove',e=>{if(!G)return;const c=cellAt(cv,G,e);if(c!==hover){hover=c;renderCard();redraw()}});
-cv.addEventListener('mouseleave',()=>{if(hover>=0){hover=-1;renderCard();redraw()}});
+let mx=-1,my=-1;
+cv.addEventListener('mousemove',e=>{if(!G)return;const same=e.clientX===mx&&e.clientY===my;mx=e.clientX;my=e.clientY;if(same&&onMap())return;// the map moved under a resting mouse
+  byKeys(false);const c=cellAt(cv,G,e);if(c!==hover){hover=c;renderCard();redraw()}});
+cv.addEventListener('mouseleave',()=>{if(hover>=0&&!onMap()){hover=-1;renderCard();redraw()}});
 // A tap sends mouse events too. Those must not count as hovering, or the card could not be closed
 for(const k of['pointerdown','pointermove'])cv.addEventListener(k,e=>{touch=e.pointerType==='touch'});
-cv.addEventListener('click',e=>{if(!S||S.phase!=='play'||!G)return;const c=cellAt(cv,G,e);disarm();if(c<0)return;const x=c%W,y=(c/W)|0,h=selHero();
+cv.addEventListener('click',e=>{if(!S||S.phase!=='play'||!G)return;const c=cellAt(cv,G,e);if(c>=0)cur=c;hit(c)});
+// What a click, a tap or Enter on hex c does
+function hit(c){disarm();if(c<0)return;const x=c%W,y=(c/W)|0,h=selHero();
   if(skillSel&&h){if(validTarget(S,h,skillSel,x,y)){if(!free())return;const s=skillSel;skillSel=null;renderSide();redraw();act({t:'skill',h:h.id,s,x,y})}else{skillSel=null;renderSide();redraw()}return}
   const f=foeAt(S,x,y);if(inView(f)){pin(f.id===pinned?null:f);return}
   // A living hero is picked first. A fallen hero's hex is a place to walk to, and picks the body (then the next one) when it can't be reached
   const pick=o=>{sel=o.id;arm(null);render()},o=heroAt(S,x,y);if(o&&!o.down&&o!==h){pick(o);return}
   if(h&&mine(h)&&!h.down){const P=reach();if(P.d[c]>0&&canEnd(S,x,y,h)){if(pinned)pin(null);act({t:'move',h:h.id,x,y});return}}
-  const ds=S.heroes.filter(b=>b.down&&b.x===x&&b.y===y);if(ds.length)pick(ds[(ds.indexOf(h)+1)%ds.length]);else pin(null)});
+  const ds=S.heroes.filter(b=>b.down&&b.x===x&&b.y===y);if(ds.length)pick(ds[(ds.indexOf(h)+1)%ds.length]);else pin(null)}
+// ===== keyboard cursor. cur: its hex. It drives hover, so it shows the same paths, areas and cards as a mouse
+let cur=-1,curAt='',heard='';
+function onMap(){return keyed&&document.activeElement===cv}
+function byKeys(k){if(k===keyed)return;keyed=k;if(document.activeElement===cv)mapFocus()}
+// The map gained or lost the keyboard
+function mapFocus(){const on=onMap(),was=$('#mapw').classList.contains('kb');$('#mapw').classList.toggle('kb',on);if(!S||S.phase!=='play'||!G)return;if(on){if(cur<0)follow(true);go(cur)}else if(was){hover=-1;renderCard();redraw()}}
+cv.addEventListener('focus',mapFocus);cv.addEventListener('blur',mapFocus);
+function go(i,first){cur=i;if(i<0)return;hover=i;touch=false;toView(i);renderCard();redraw();tellHex(first||' ')}
+// Back to the chosen hero whenever another one is chosen or the hero has moved
+function follow(force){const h=selHero(),k=h?[S.seed,S.floor,sel,h.x,h.y].join():'';if(k===curAt&&!force)return;curAt=k;cur=h?I(h.x,h.y):-1;if(onMap()&&cur>=0){hover=cur;toView(cur)}}
+// Scrolls the map, and for the cursor the page as well, until hex i shows clear of the hint line
+function toView(i){const m=$('#mapw'),[x,y]=G.c(i%W,(i/W)|0),s=G.s,foot=$('.hint').offsetHeight+s*1.5;
+  if(x<m.scrollLeft+s||x>m.scrollLeft+m.clientWidth-s)m.scrollLeft=x-m.clientWidth/2;if(y<m.scrollTop+s*2||y>m.scrollTop+m.clientHeight-foot)m.scrollTop=y-(m.clientHeight-foot)/2;
+  if(onMap()){const Y=cv.getBoundingClientRect().top+y;if(Y<s*2||Y>innerHeight-s*2)window.scrollBy(0,Y-innerHeight/2)}}
+// Hexes worth aiming the picked skill at, nearest first. A blast aims at foes, else beside them. A heal starts with the wounded
+function targets(){const h=selHero();if(!h||!skillSel)return[];const sk=skOf(h,skillSel),xy=i=>[i%W,(i/W)|0],foe=i=>inView(foeAt(S,...xy(i))),well=i=>{const a=sk.tg==='ally'&&mendAt(S,...xy(i));return a&&!a.down&&a.hp>=a.mhp?1:0};let T=[...lit().keys()];
+  if(sk.tg==='hex'&&!sk.tp){const on=T.filter(foe);T=on.length?on:T.filter(i=>cellsWithin(...xy(i),sk.aoe).some(c=>foe(I(...c))))}
+  return T.sort((a,b)=>well(a)-well(b)||hd(h.x,h.y,...xy(a))-hd(h.x,h.y,...xy(b)))}
+// A keyboard player who picks a skill goes on at its nearest target
+function land(){const h=selHero(),T=targets(),n=SK[skillSel].n;byKeys(true);cv.focus({preventScroll:true});go(T.length?T[0]:I(h.x,h.y),T.length?n+' picked.':`${n} has no target in range.`)}
+function nextUp(){byKeys(true);if(skillSel){const T=targets();if(!T.length){land();return}const i=T[(T.indexOf(cur)+1)%T.length];cv.focus({preventScroll:true});go(i);return}
+  const L=S.heroes.filter(h=>mine(h)&&!h.down),l=L.length?L:S.heroes;sel=l[(l.findIndex(h=>h.id===sel)+1)%l.length].id;arm(null);render();cv.focus({preventScroll:true});follow(true);go(cur)}
+// Why a skill can't be picked
+const notNow=(h,id)=>h.down?`${h.name} has fallen.`:S.mode!=='combat'?'Skills are for fights.':!canAct(S,who())?'Your turn is over.':h.cd[id]?`${SK[id].n} is ready in ${h.cd[id]} round${h.cd[id]>1?'s':''}.`:`${SK[id].n} needs ${skOf(h,id).ap} AP, and ${h.name} has ${h.ap}.`;
+const heroTxt=h=>(h.name===CL[h.cls].n?h.name:`${h.name}, ${CL[h.cls].n.toLowerCase()}`)+', '+(h.down?'fallen':`${h.hp} of ${h.mhp} HP`);
+// A hex in words: no more than the map shows. Foes count only while a hero sees them
+function hexTxt(i){const x=i%W,y=(i/W)|0,h=selHero(),m=mapOf(S),V=view().has(i);if(!V&&S.seen[i]!=='1')return'Unseen.';if(!m.t[i])return'Wall.';
+  const o=[],f=foeAt(S,x,y),foe=inView(f)?f:null,us=S.heroes.filter(a=>a.x===x&&a.y===y).sort((a,b)=>a.down-b.down),l=S.loot.find(a=>a.x===x&&a.y===y),d=h?hd(h.x,h.y,x,y):0,n=(k,w,s)=>k+' '+w+(k===1?'':s),inR=k=>m.rooms[k]&&m.rooms[k].cells.some(c=>c[0]===x&&c[1]===y);
+  if(foe)o.push(`${foeName(foe)}${elite(foe)?', elite':''}, ${foe.hp} of ${foe.mhp} HP.`,...effects(foe));
+  for(const a of us)o.push(heroTxt(a)+(a.id===sel?', chosen.':'.'),...(a.down?[]:effects(a)));
+  if(l)o.push(l.k==='stairs'?'Stairs down.':l.k==='chest'?l.used?'Open chest.':'Chest.':l.used?'Used shrine.':'Shrine.');
+  if(S.traps.includes(i))o.push(h?`Glowing rune, ${heroTakes(h,runeDmg(S))} damage to ${h.name}.`:'Glowing rune.');
+  if(!o.length)o.push(inR(S.vault)?'Vault floor.':inR(S.haven)?'Shrine room floor.':'Floor.');if(!V)o.push('Out of sight now.');if(!h)return o.join(' ');
+  if(skillSel){const sk=skOf(h,skillSel);if(!validTarget(S,h,skillSel,x,y))o.push(`${d>skRange(h,sk)?'Out of range':'Not a target'} for ${sk.n}.`);
+    else{o.push(`In range for ${sk.n}.`);if(foe&&sk.dmg)o.push(previewTxt(S,h,skillSel,foe));if(sk.aoe){const L=S.foes.filter(a=>inView(a)&&hd(a.x,a.y,x,y)<=sk.aoe);o.push(L.length?`Would hit ${listN(L.map(foeName))}.`:'Would hit no foe.')}}}
+  else if(foe)o.push(n(d,'hex','es')+' away.',intentTxt(S,foe));
+  else if(d===0){if(l&&l.k==='stairs'&&walks()&&S.mode==='explore')o.push('The button to descend is in the panel.')}
+  else if(walks()){const k=reach().d[i];if(k>0&&canEnd(S,x,y,h))o.push(`Can be reached in ${n(k,'step','s')}.`);else if(!us.some(a=>!a.down))o.push(S.mode==='combat'?'Can’t be reached this turn.':'Can’t be reached.')}
+  else o.push(n(d,'hex','es')+' away.');
+  return o.join(' ')}
+// Reads the hex under the cursor: always with a first word, else only when it has changed
+function tellHex(first){if(cur<0||!S||S.phase!=='play')return;const x=hexTxt(cur);if(first||x!==heard)speak(((first||'')+' '+x).trim());heard=x}
 $('#foe').onclick=()=>{hover=-1;pin(null)};// the whole card closes it, so what it covers is one tap away
 $('#mapw').addEventListener('scroll',placeCard);window.addEventListener('scroll',placeCard);window.addEventListener('resize',placeCard);
 cv.addEventListener('contextmenu',e=>{if(skillSel){e.preventDefault();skillSel=null;renderSide();redraw()}});
-document.addEventListener('keydown',e=>{if(!S||S.phase!=='play'||e.target.closest('input'))return;const h=selHero();
-  if(e.key==='Escape'&&find)closeFind();
-  else if(e.key==='Escape'&&!$('#lvl').hidden)closePick();
-  else if(e.key==='Escape'){skillSel=null;pinned=null;hover=-1;arm(null);renderSide();redraw()}
-  else if(/^f$/i.test(e.key)&&!e.ctrlKey&&!e.metaKey&&!e.altKey)nextFoe();
-  else if(/^[1-4]$/.test(e.key)&&h&&mine(h)){const id=[...CL[h.cls].sk,'revive'][+e.key-1];if(skillOk(S,h,id)&&canAct(S,who())){if(SK[id].tg==='self')act({t:'skill',h:h.id,s:id,x:h.x,y:h.y});else{skillSel=id;arm(null);renderSide();redraw()}}}});
+// These keys mean somebody plays by keyboard. A shortcut beside the mouse, such as F or 1, does not
+document.addEventListener('keydown',e=>{if(e.ctrlKey||e.metaKey||e.altKey)return;if(e.repeat&&/^(Enter| )$/.test(e.key)&&e.target.closest('button'))e.preventDefault();// held down, it must not press what comes next
+  if(document.activeElement!==cv&&(e.key==='Tab'||!e.target.closest('input'))&&/^(Tab|Enter| |Arrow.*)$/.test(e.key))byKeys(true)},true);
+document.addEventListener('pointerdown',()=>byKeys(false),true);
+// Arrows go along the row, or straight up and down in a zigzag, as odd rows sit half a hex to the right
+const ARROW={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]};
+cv.addEventListener('keydown',e=>{if(e.ctrlKey||e.metaKey||e.altKey||!S||S.phase!=='play'||!G)return;const a=ARROW[e.key],act=e.key==='Enter'||e.key===' ';if(!a&&!act&&e.key!=='Home')return;e.preventDefault();
+  if(act){if(e.repeat)return;if(!keyed){byKeys(true);return}// after a click the cursor is hidden, so the first press only shows it
+    const p=pinned,s=skillSel,off=s&&!validTarget(S,selHero(),s,cur%W,(cur/W)|0);hit(cur);if(pinned&&pinned!==p)speak(cardTxt());else if(onMap())tellHex(off?SK[s].n+' put away.':'');return}
+  byKeys(true);if(!a){follow(true);go(cur);return}
+  const x=cur%W+a[0],y=((cur/W)|0)+a[1];if(inb(x,y))go(I(x,y));else tellHex('Edge of the map.')});
+document.addEventListener('keydown',e=>{if(!S||S.phase!=='play'||e.ctrlKey||e.metaKey||e.altKey||e.target.closest('input'))return;const h=selHero(),k=e.key.toLowerCase();
+  if(k.length===1&&performance.now()-typed<1500){typed=performance.now();return}
+  if(k==='escape'&&find)closeFind();
+  else if(k==='escape'&&!$('#lvl').hidden)closePick();
+  else if(k==='escape'){const s=skillSel,on=onMap();skillSel=null;pinned=null;hover=s&&on?cur:-1;arm(null);renderSide();redraw();if(on)tellHex(s?SK[s].n+' put away.':'')}
+  else if(k==='f')nextFoe();
+  else if(k==='?'){const d=$('#keys'),s=d.firstElementChild;byKeys(true);d.open=!d.open;if(d.open){s.focus();d.scrollIntoView({block:'nearest'})}else if(document.activeElement===s)cv.focus({preventScroll:true})}
+  else if(e.target.closest('.find'))return;
+  else if(k==='n')nextUp();
+  else if(k==='e'){if(focusOn('end')||focusOn('endno')||focusOn('endnow'))document.activeElement.scrollIntoView({block:'nearest'})}
+  else if(/^[1-4]$/.test(k)&&h&&mine(h)){const id=[...CL[h.cls].sk,'revive'][+k-1];if(skillOk(S,h,id)&&canAct(S,who())){if(SK[id].tg==='self')act({t:'skill',h:h.id,s:id,x:h.x,y:h.y});else{skillSel=id;arm(null);renderSide();redraw();if(keyed)land()}}else if(keyed)speak(notNow(h,id))}});
 new ResizeObserver(()=>{if(S&&S.phase!=='lobby'&&!$('#game').hidden){fitMap();paint();placeCard()}}).observe($('#mapw'));
 new ResizeObserver(()=>{if(!$('#home').hidden)drawPreview()}).observe($('.pvw'));
 $('#newp').onclick=createParty;

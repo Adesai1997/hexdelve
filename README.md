@@ -16,7 +16,7 @@ node tests/rules.js            # fallen heroes, resting foes, solo rules, End tu
 node tests/upgrades.js         # level-up choices: offers, effects, queue across floors, old saves
 node tests/floors.js           # themes, poison and fire, vaults, havens, runes, and maps that never change for a seed
 python3 tests/online.py       # two or three browsers on one mocked party database: leases, late writes, errors, offline, players who leave
-python3 tests/ui_smoke.py     # headless Chromium: lobby, moves, combat, stairs, loot, a mocked online party, 375px; fails on page errors
+python3 tests/ui_smoke.py     # headless Chromium: lobby, moves, combat, stairs, loot, foe card, level-ups, keyboard only play, a mocked online party, 375px; fails on page errors
 ```
 
 ## Layout of index.html

@@ -212,6 +212,81 @@ async def online(pg):
     S['rev']+=1; await put(); await pg.wait_for_timeout(50); assert await pg.text_content('#lvlt')=='Brann has reached level 2' and '1 more choice' in await box.text_content(); await pg.keyboard.press('Tab'); fk=lambda:pg.evaluate("()=>document.activeElement.dataset.fk"); assert await fk()=='uptough'
     S['rev']+=1; S['heroes'][1].update(pick=[],up=['mend']); await put(); await pg.wait_for_timeout(50); assert await box.is_visible() and await fk()=='uptough' and await pg.locator('#party .badge').count()==2
     await pg.keyboard.press('Enter'); await pg.wait_for_timeout(150); d=await get(); assert d['heroes'][0]['up']==['tough'] and d['heroes'][1]['up']==['mend'] and await pg.text_content('#lvlt')=='Sly has reached level 2'
+# Nothing but the keyboard, from the home page into a run and through a fight, with what a screen reader hears on the way
+async def keys(pg,phone):
+    K=pg.keyboard; at=lambda:pg.evaluate("()=>document.activeElement.dataset.fk||document.activeElement.id"); shown=lambda:pg.evaluate("()=>document.querySelector('#mapw').classList.contains('kb')"); cur=None
+    async def said(q='hex'): await pg.wait_for_timeout(230); return (await pg.text_content('#say'+q)).strip()
+    async def tab(want,back=False):
+        for _ in range(60):
+            if await pg.evaluate("q=>document.activeElement.matches(q)",want): return
+            await K.press('Shift+Tab' if back else 'Tab')
+        raise AssertionError('Tab never reaches '+want)
+    async def to(x,y):
+        nonlocal cur
+        for n,(a,b) in((y-cur[1],('ArrowUp','ArrowDown')),(x-cur[0],('ArrowLeft','ArrowRight'))):
+            for _ in range(abs(n)): await K.press(b if n>0 else a)
+        cur=[x,y]
+    async def titles():
+        L=await pg.evaluate("()=>[...document.querySelectorAll('h1,h2,h3,h4')].filter(h=>h.offsetParent&&!h.closest('.over')).map(h=>+h.tagName[1])"); assert L[0]==1 and L.count(1)==1 and all(b<=a+1 for a,b in zip(L,L[1:])),f'headings out of order: {L}'
+    async def fresh(S): await pg.evaluate("s=>localStorage.setItem('hexdelve-solo',s)",json.dumps(S)); await pg.goto('about:blank'); await pg.goto(PAGE); await pg.wait_for_timeout(150); await tab('#solo'); await K.press('Enter')
+    assert await pg.evaluate("()=>{const c=document.querySelector('#pv');return c.getAttribute('role')==='img'&&!!c.getAttribute('aria-label')}"); await titles()
+    await tab('#solo'); await K.press('Enter'); assert await at()=='hname','the focus follows into the party room'; await titles()
+    for name,c in(('Nef12','knight'),('Ilsa','mage')): await tab('#hname',True); await K.type(name); await tab(f'.cls[data-k={c}]'); await K.press('Space'); await tab('#addb'); await K.press('Enter')
+    t=await said('log'); assert t.endswith('2 of 6 heroes in the party.'),t; await tab('.hc:nth-child(2) .x',True); await K.press('Enter'); assert await at()=='hname','the focus is not lost with the button'; await K.type('Ilsa'); await K.press('Enter')
+    await tab('#startb'); await K.press('Enter'); S=await state(pg); h=S['heroes'][0]; cur=[h['x'],h['y']]; assert S['phase']=='play' and await at()=='cv' and await shown(); await titles()
+    assert (await said())=='Nef12, knight, 38 of 38 HP, chosen.' and 'The party descends' in await said('log'),await said()
+    # walk. Up and down go straight, and nothing scrolls the page on a wide screen
+    f=node("const S=%s,h=S.heroes[0],P=L.paths(S,h);let b=0;P.d.forEach((d,i)=>{if(d>P.d[b]&&d<4&&L.canEnd(S,i%%W,i/W|0,h)){const T=JSON.parse(JSON.stringify(S));L.apply(T,'solo',{t:'move',h:h.id,x:i%%W,y:i/W|0});if(T.mode==='explore')b=i}});const v=L.vis(S),u=S.foes.find(f=>S.seen[I(f.x,f.y)]!=='1');console.log(JSON.stringify({c:[b%%W,b/W|0],d:P.d[b],u:[u.x,u.y]}))"%json.dumps(S))
+    y0=await pg.evaluate('scrollY'); await to(*f['u']); assert await said()=='Unseen.' and await pg.locator('#foe').is_hidden(),'an unseen hex must give nothing away'
+    if phone: # the cursor stays in sight on a small screen
+        s=await pg.evaluate("([x,y])=>{const c=document.querySelector('#cv').getBoundingClientRect(),m=document.querySelector('#mapw').getBoundingClientRect(),h=document.querySelector('.hint').getBoundingClientRect(),q=Math.sqrt(3),s=c.width/(1.8+q*26.5);const X=c.left+.9*s+s*q*(x+.5*(y&1))+s*q/2,Y=c.top+.9*s+s+1.5*s*y;return X>=m.left&&X<=m.right&&Y>=m.top&&Y<=h.top&&Y>=0&&Y<=innerHeight}",f['u']); assert s,'the cursor is out of sight'
+        assert await wide(pg)<=0
+    else: assert await pg.evaluate('scrollY')==y0,'arrows must not scroll the page'
+    await pg.screenshot(path=f'/tmp/hexdelve-k1_{"mobile" if phone else "desktop"}.png'); await K.press('Home'); cur=[h['x'],h['y']]
+    await to(*f['c']); n=f['d']; assert await said()==f'Floor. Can be reached in {n} step{"s" if n>1 else ""}.',await said(); await K.press('Enter'); h=(await state(pg))['heroes'][0]; assert [h['x'],h['y']]==f['c'],'Enter walks there'; assert 'chosen' in await said()
+    # a fight: more things to look at, one of them a foe on a hex that was seen once but is out of sight
+    S=node("""const S=%s,m=L.mapOf(S),v=L.vis(S);const free=[...v].filter(i=>m.t[i]&&!S.heroes.some(h=>h.x===i%%W&&h.y===(i/W|0))&&!L.occupied(S,i%%W,i/W|0)),far=m.t.findIndex((t,i)=>t&&!v.has(i)),g=free.pop(),c=free.pop(),r=free.pop(),wall=[...v].find(i=>!m.t[i]);
+      S.foes.push({id:'far',kind:'brute',x:far%%W,y:far/W|0,hp:30,mhp:30,dmg:1,arm:0,awake:false,g:2,st:{}},{id:'g',kind:'bat',el:'fast',x:g%%W,y:g/W|0,hp:9,mhp:12,dmg:1,arm:0,awake:true,g:1,st:{root:2}});S.loot=[{k:'chest',x:c%%W,y:c/W|0}];S.traps=[r];S.tf=S.seed+':'+S.floor;S.vault=S.haven=-1;
+      console.log(JSON.stringify({S,far,g,c,r,wall,pre:L.previewTxt(S,S.heroes[0],'strike',S.foes[0]),hurt:L.heroTakes(S.heroes[0],L.runeDmg(S))}))"""%json.dumps(fight())); D=S; S=D['S']; await fresh(S); h=S['heroes'][0]; cur=[h['x'],h['y']]; xy=lambda i:(i%26,i//26)
+    assert await at()=='cv' and await said()=='Brann, knight, 38 of 38 HP, chosen.'
+    await to(*xy(D['far'])); t=await said(); assert t.startswith('Floor. Out of sight now.') and 'rute' not in t and await pg.locator('#foe').is_hidden(),t
+    await to(*xy(D['g'])); t=await said(); assert t.startswith('Fast cave bat, elite, 9 of 12 HP. Rooted: can’t move for 2 turns.') and 'hex' in t,t; assert await pg.locator('#foe').is_visible(),'the card follows the cursor'
+    await to(*xy(D['c'])); t=await said(); assert t.startswith('Chest.') and 'each' in t,t
+    await to(*xy(D['r'])); t=await said(); assert f'Glowing rune, {D["hurt"]} damage to Brann.' in t,t
+    await to(*xy(D['wall'])); assert await said()=='Wall.'
+    await K.press('Control+1'); assert await pg.locator('[data-fk=skstrike]').get_attribute('aria-pressed')=='false','Ctrl+1 belongs to the browser'
+    # pick by key, hit, and what is left
+    await K.press('1'); t=await said(); assert await at()=='cv' and t=='Strike picked. Goblin, 90 of 90 HP. In range for Strike. '+D['pre'],t; await pg.screenshot(path=f'/tmp/hexdelve-k2_{"mobile" if phone else "desktop"}.png')
+    await K.press('Enter'); assert (await state(pg))['foes'][0]['hp']==83; assert 'Brann uses Strike.' in await said('log') and '83 of 90 HP' in await said(); log=await said('log')
+    await K.press('2'); await K.press('Escape'); t=await said(); assert t.startswith('Shield bash put away. Goblin') and await said('log')==log,t
+    # by button, then the next hero, whose heal goes to the fallen first
+    await tab('[data-fk=skbash]'); await K.press('Enter'); assert await at()=='cv' and 'Shield bash picked. Goblin' in await said(); await K.press('Escape'); await K.press('n'); t=await said(); assert t=='Tove, cleric, 30 of 30 HP, chosen.',t
+    await K.press('2'); t=await said(); assert t.startswith('Mend picked. Sly, rogue, fallen.'),t; await K.press('n'); assert 'Sly' not in await said(),'N goes on to the next target'; await K.press('Escape')
+    # party rows and the key list
+    await tab('.prow'); assert await pg.evaluate("()=>document.activeElement.getAttribute('aria-label')")=='Brann, knight, 38 of 38 HP, 1 AP'; i=await at(); await K.press('Enter'); assert await at()==i and await pg.locator('.prow').first.get_attribute('aria-pressed')=='true','the focus stays on the row'
+    await K.press('?'); assert await pg.locator('#keys dl').is_visible() and await pg.evaluate("()=>document.activeElement.parentNode.id")=='keys' and await wide(pg)<=0; await pg.screenshot(path=f'/tmp/hexdelve-k3_{"mobile" if phone else "desktop"}.png'); await K.press('?'); assert await pg.locator('#keys dl').is_hidden() and await at()=='cv'
+    # end the turn
+    await K.press('e'); assert await at()=='end'; await K.press('Enter'); assert await at()=='endno'; await pg.wait_for_timeout(450); await K.press('Shift+Tab'); await K.press('Enter'); assert (await state(pg))['round']==2; t=await said('log'); assert 'Round 2. Your move.' in t and 'uses Strike' not in t and len(t)<380,t
+    # a click or a tap shows no cursor, the next key does, from there
+    f=S['foes'][0]; b=await pg.evaluate("([x,y])=>{const c=document.querySelector('#cv');c.scrollIntoView({block:'center'});document.querySelector('#mapw').scrollTo(0,0);const r=c.getBoundingClientRect(),q=Math.sqrt(3),s=r.width/(1.8+q*26.5);return[r.left+.9*s+s*q*(x+.5*(y&1))+s*q/2,r.top+.9*s+s+1.5*s*y]}",[h['x'],h['y']])
+    await (pg.touchscreen.tap(*b) if phone else pg.mouse.click(*b)); assert await at()=='cv' and not await shown(),'a click must not show the cursor'; old=await said(); await K.press('ArrowRight'); assert await shown() and await said()!=old
+    # numbers stand still when motion is unwelcome. The outermost pixels are left out: they are only half covered, so each repaint darkens them a little
+    look=lambda:pg.evaluate("()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>{const c=document.querySelector('#cv'),d=document.createElement('canvas');d.width=c.width-4;d.height=c.height-4;d.getContext('2d').drawImage(c,0,0);r(d.toDataURL())})))"); await pg.emulate_media(reduced_motion='reduce'); await pg.wait_for_timeout(1400); await K.press('1'); await K.press('Enter'); await pg.wait_for_timeout(150); a=await look(); await pg.wait_for_timeout(150); assert a==await look(),'numbers must not move'; await pg.wait_for_timeout(1300); assert a!=await look(),'and then go away'
+    # the last blow: the focus goes to the button, and the key held down does not press it
+    W=fight(); W['foes'][0].update(kind='warden',hp=1); await fresh(W); await K.press('1'); await K.down('Enter'); await K.down('Enter'); assert (await state(pg))['phase']=='won' and await at()=='ovb'; await K.up('Enter'); await pg.screenshot(path=f'/tmp/hexdelve-k4_{"mobile" if phone else "desktop"}.png'); await K.press('Enter'); assert (await state(pg))['phase']=='lobby' and await at()=='hname'
+# What the keyboard layer must not do: lose a mouse player's card, turn another player's move into a step, or take typing for shortcuts
+async def manners(desk,pg):
+    F=foes(); S=F['S']; f=S['foes'][0]; await load(desk,json.dumps(S)); await desk.evaluate("scrollTo(0,0)"); await desk.click('[data-fk=skstrike]')
+    x,y=await desk.evaluate("([x,y])=>{const r=document.querySelector('#cv').getBoundingClientRect(),q=Math.sqrt(3),s=r.width/(1.8+q*26.5);return[r.left+.9*s+s*q*(x+.5*(y&1))+s*q/2,r.top+.9*s+s+1.5*s*y]}",[f['x'],f['y']]); await desk.mouse.click(x,y); await desk.wait_for_timeout(100)
+    hp=(await state(desk))['foes'][0]['hp']; assert hp<f['hp'] and await desk.locator('#foe').is_visible() and f'HP {hp}/' in await desk.text_content('#foe'),'a mouse player keeps the card after a blow'
+    S['phase']='won'; await load(desk,json.dumps(S)); await desk.evaluate("location.hash=''"); await desk.wait_for_timeout(100); await desk.click('#solo'); assert await desk.evaluate("()=>document.activeElement.id")=='ovb','the end screen takes the focus again'
+    on=lambda:pg.evaluate("()=>document.activeElement.dataset.fk||document.activeElement.id"); put=lambda T:pg.evaluate("s=>window.__set('g/abcde',s)",T); rev=0
+    async def push(T,**o): nonlocal rev; rev+=1; T={**json.loads(json.dumps(T)),**o,'rev':rev}; await put(T); await pg.wait_for_timeout(80)
+    W=fight(True); W['bag']=[{'id':'b1','slot':'armor','base':'Scale Mail','rar':0,'ilvl':1,'n':'Scale Mail','af':[],'st':{'arm':1}}]; at=[W['heroes'][0]['x'],W['heroes'][0]['y']]; where=lambda:pg.evaluate("()=>{const h=window.__get('g/abcde').heroes[0];return[h.x,h.y]}")
+    for key in('ArrowLeft','ArrowRight','ArrowUp','ArrowDown'):
+        await push(W,mode='explore',round=0,foes=[]); await pg.evaluate("location.hash='party-abcde'"); await pg.wait_for_timeout(150); await pg.keyboard.press('Tab'); await pg.focus('#cv'); await pg.keyboard.press('Home'); await pg.keyboard.press(key); await pg.focus('[data-fk=eqb1]')
+        await push(W); assert await on()=='cv'; await pg.keyboard.press('Enter'); await pg.wait_for_timeout(150); assert await where()==at,'an Enter meant for a button that just went must not move the hero'
+    await push(W,phase='lobby',foes=[],mode='explore'); await pg.focus('#hname'); await pg.keyboard.type('Ma'); await push(W); await pg.keyboard.type('e1f'); assert await on()=='cv' and await pg.locator('#actions [aria-pressed=true]').count()==0,'the rest of a name is no shortcut'
 async def main():
     t0=time.time(); errs=[]
     async with async_playwright() as p:
@@ -222,13 +297,14 @@ async def main():
             await pg.route('**/fonts.googleapis.com/**',lambda r:r.abort()); await pg.add_init_script(DICE); await pg.goto('about:blank')
             if mock: await pg.add_init_script(mock)
             await pg.goto(PAGE); await pg.wait_for_timeout(200); return pg
+        side=asyncio.gather(keys(await page(viewport={'width':1280,'height':860}),False),keys(await page(viewport={'width':375,'height':780},has_touch=True,is_mobile=True),True))# runs beside the rest to save time
         desk=await page(viewport={'width':1280,'height':860}); phone=await page(viewport={'width':375,'height':780},has_touch=True,is_mobile=True)
         await opening(desk); print('opening ok'); await combat(desk,False); await combat(phone,True); print('combat ok'); await stairs(desk); print('floor 2 ok'); await level(desk,False); await level(phone,True); print('level-up ok'); await themes(desk,False); await themes(phone,True); print('floors ok'); await caches(desk,await page(viewport={'width':1280,'height':860})); print('map caches ok'); await inspector(desk,False); await inspector(phone,True); print('foe card ok')
         for id in('home','lobby'):
             await phone.evaluate("()=>localStorage.clear()"); await phone.goto(PAGE); await phone.wait_for_timeout(150)
             if id=='lobby': await phone.tap('#solo'); await phone.tap('#addb')
             assert await phone.locator('#'+id).is_visible() and await wide(phone)<=0,id+' scrolls sideways at 375px'; await phone.screenshot(path=f'/tmp/hexdelve-s7_{id}_mobile.png',full_page=True)
-        await online(await page(MOCK,viewport={'width':1280,'height':860})); print('online ok'); await loot(desk); await b.close()
+        await online(await page(MOCK,viewport={'width':1280,'height':860})); print('online ok'); await manners(desk,await page(MOCK,viewport={'width':1280,'height':860})); print('manners ok'); await loot(desk); await side; print('keyboard ok'); await b.close()
     assert not errs,'page errors: '+'; '.join(dict.fromkeys(errs))
     print(f'PASS: no page errors, {time.time()-t0:.0f} s')
 asyncio.run(main())
