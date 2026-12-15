@@ -23,6 +23,11 @@ Cloud sessions do not share a home folder, so the notes and the profile live her
 - Saved game state must keep loading: never rename or drop fields of the state object or hero/foe records without a converter; bump `v` and migrate old states in code on load.
 - Never change who the artifact is shared with.
 
+## Publishing from a session with the built-in Artifact tool
+- Some sessions have Artifact instead of get_artifact / publish_files. Publish with `url` and `file_path`, leave `capabilities` out (they carry over), and it keeps sharing as it is.
+- The first publish of a night is refused until the live page has been read in full. If the live page equals main at the start of the night (check with cmp against the saved copy), publishing again after the refusal goes through.
+- A read with `path: index.html` saves the live page wrapped in the platform's own html/head/body, so cmp with main always differs. Check that main's whole file is contained in it, plus the batch's markers.
+
 ## Never touch
 - Other repos. The user's other scheduled tasks.
 
@@ -33,8 +38,16 @@ Cloud sessions do not share a home folder, so the notes and the profile live her
 - Mobile width 375px must stay usable.
 
 ## Traps
-- A fallen hero in a one-hex corridor can deadlock a fight (foes may pass bodies but nobody may stop on them). Baseline stall rate about 10% of bot runs at 5 to 6 heroes.
-- The online path (two browsers, lease, snapshot sync) has never been tested with real players. Headless tests run solo only.
+- nb(), cellsWithin() and seenFrom() return shared cached lists, and sight is cached on the map object: never change a list in place, never change tiles after getMap.
+- getMap must stay byte-for-byte the same for a seed. tests/floors.js holds a fingerprint of 600 maps; running saves depend on it.
+- Skills: read a hero's skill through skOf(h,id), never SK[id], or previews and rules drift apart. Damage goes through foeTakes and heroTakes. A foe's intent is its real turn played on a copy (foeTurn).
+- Anything that gets a hero up goes through rise(), or two units end up on one hex.
+- Tests that set S.seed by hand must set S.lseed and S.useed too, or loading the state clears gear and upgrades as if an old tab had started the run.
+- Old tabs stay open across a publish. New fields need a default in migrate(), and a way to notice that an old page went on without them (see lseed, useed, tf).
+- The sim bot skips 25% of hero turns on purpose (LAPSE). Compare win rates only between runs of the same bot, at 150 runs per size or more: 12 runs per size say nothing about balance.
+- The store has no conditional writes and no lease release. Late writes are found and undone (f, did, putBack), not prevented.
+- Party codes are exactly five characters; a shorter one in a test just never opens.
+- The online path (two browsers, lease, snapshot sync) has never been tested with real players. tests/online.py plays two or three browsers on a mock written from the contract file, so real delays, lease shortening and rate limits are unproven.
 
 ## Git rules (Alan's standing rules, from his git-sync skill)
 - Never commit on main. Each night works on `goodnight/<night-date>-hexdelve`, cut from origin/main; main only moves by fast-forward to a proven SHA (`git push origin <sha>:refs/heads/main`).

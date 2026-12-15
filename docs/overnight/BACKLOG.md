@@ -3,25 +3,35 @@
 Ranked by value / risk of needing Alan. Take from the top. Mark done items with the date and commit.
 
 ## Asked for
-1. Procedurally generated items and weapons (asked 2026-12-14). Replace the fixed ITEMS list with generated loot:
+1. DONE 2026-12-15 (599b637). Procedurally generated items and weapons (asked 2026-12-14). Replace the fixed ITEMS list with generated loot:
    - weapon families that fit classes (blade, bow, staff, mace, dagger, focus) with a base damage bonus and range tweak where it fits;
    - rarity tiers (common, magic, rare, legendary) rolled from a seeded RNG, with tier-coloured names;
    - random affixes from a pool (e.g. +power, +max HP, +armor, +move, lifesteal %, crit chance, poison on hit, cooldown reduction), counts by rarity;
    - generated names from affix + base ("Searing Yew Longbow of the Fox"); item level scales with floor;
    - an equipment slot model (weapon, armor, trinket) with swap/compare UI on chest open; chests and elite foes drop loot;
    - all rolls seeded from state so every client agrees; old saved heroes with `items: [name strings]` must still load.
-2. Verify online co-op in two browsers if any test path allows it; otherwise harden the lease loop (timeouts, clearer "another player is acting" UI) and list a morning click-through for Alan.
+2. DONE 2026-12-15 (f7d432f, tested on a mocked database only; the two-account click-through is in the 2026-12-14 morning report). Verify online co-op in two browsers if any test path allows it; otherwise harden the lease loop (timeouts, clearer "another player is acting" UI) and list a morning click-through for Alan.
 
 ## Roadmap
-3. Fallen-hero chokepoint deadlock: let units end a move on a fallen hero's hex (body drawn underneath), or push the body aside; then tighten the stall limit in tests/sim.js.
-4. Solo balance: a single hero rarely wins. Tune scale() for n=1 (fewer foes, or a free companion), re-run the sim, record win rates.
-5. Floor themes: per-floor palette and enemy roster (crypt, fungal caves, forge), procedural room types (shrine room, treasure vault, trap corridor).
-6. Elite foes with a random modifier (fast, armored, vampiric, explosive), dropping better loot.
-7. Character progression between floors: pick one of three upgrades per level instead of fixed +5 HP +1 power.
-8. Status-effect icons and tooltips on the map; hover a foe to see its stats and intent.
+3. DONE 2026-12-15 (c9bedef). Fallen-hero chokepoint deadlock: let units end a move on a fallen hero's hex (body drawn underneath), or push the body aside; then tighten the stall limit in tests/sim.js.
+4. DONE 2026-12-15 (c9bedef). Solo balance: a single hero rarely wins. Tune scale() for n=1 (fewer foes, or a free companion), re-run the sim, record win rates.
+5. DONE 2026-12-15 (1d90542). Floor themes: per-floor palette and enemy roster (crypt, fungal caves, forge), procedural room types (shrine room, treasure vault, trap corridor).
+6. DONE 2026-12-15 (b9a673e). Elite foes with a random modifier (fast, armored, vampiric, explosive), dropping better loot.
+7. DONE 2026-12-15 (1d90542). Character progression between floors: pick one of three upgrades per level instead of fixed +5 HP +1 power.
+8. DONE 2026-12-15 (b9a673e). Status-effect icons and tooltips on the map; hover a foe to see its stats and intent.
 
 ## Quality (no product decision needed)
-9. Undo-safe input: confirm before End turn when a hero still has unused AP.
-10. Accessibility: keyboard hex cursor (arrow keys + Enter), focus order, aria-live log.
-11. Performance: cache vis() per state rev; avoid recomputing paths on every mouse move.
-12. tests/ui_smoke.py: assert on DOM state (floor reached, no page errors) rather than screenshots.
+9. DONE 2026-12-15 (c9bedef). Undo-safe input: confirm before End turn when a hero still has unused AP.
+10. DONE 2026-12-15 (7dc51af, not tried with a real screen reader). Accessibility: keyboard hex cursor (arrow keys + Enter), focus order, aria-live log.
+11. DONE 2026-12-15 (f7d432f). Performance: cache vis() per state rev; avoid recomputing paths on every mouse move.
+12. DONE 2026-12-15 (c9bedef). tests/ui_smoke.py: assert on DOM state (floor reached, no page errors) rather than screenshots.
+
+## Found on the night of 2026-12-14 (proposals, not asked for by Alan)
+Items 15 and 16 are taste or scope calls: wait for Alan's word. The rest are quality work a nightly run may take.
+13. Bump the save version when fields are added (it stayed at 2 through batches 3 and 5) and keep a set of real saves from each shipped version as a test.
+14. Fleeing while a fallen hero lies next to the foes can restart the fight at once, with a 30% heal each time.
+15. Solo finds many items (about 9 a run) and wins about half its bot runs. Retune chests or elites for one hero if it feels too generous.
+16. Touch screen readers have no way to explore the map. The keyboard cursor covers desktop only.
+17. The outermost pixels of the map darken a little with each repaint.
+18. One fight in about 13,000 tuning runs never ended (2 heroes, a variant that did not ship). Not traced.
+19. Tests take about 4 minutes in all. tests/ui_smoke.py alone is 76 s.
