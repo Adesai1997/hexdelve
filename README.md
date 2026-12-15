@@ -11,6 +11,7 @@ Turn-based co-op dungeon crawler on a hex grid for up to six heroes, built as a 
 
 ```
 node tests/sim.js 12          # rules smoke test: bot-plays 72 runs; fails on exceptions or too many stalled fights
+node tests/loot.js             # loot rules: seeded generation, caps, equip round trips, old saves, hostile actions
 python3 tests/ui_smoke.py     # headless Chromium solo run; fails on page errors (needs playwright)
 ```
 

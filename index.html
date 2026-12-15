@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Hexdelve</title>
-<meta name="claude:search" content="Hexdelve is a turn-based co-op dungeon crawler on a hex grid for up to six heroes. Players start or join a party with a short code, each picks heroes such as a knight, mage or cleric, then the party explores procedurally generated floors and fights tactical battles where enemy numbers and strength scale with party size. Pixel-art sprites on a dark violet dungeon map, in the spirit of Stolen Realm or a tactics roguelike.">
+<meta name="claude:search" content="Hexdelve is a turn-based co-op dungeon crawler on a hex grid for up to six heroes. Players start or join a party with a short code, each picks heroes such as a knight, mage or cleric, then the party explores procedurally generated floors and fights tactical battles where enemy numbers and strength scale with party size. Chests and fallen foes drop procedurally generated weapons, armor and trinkets, from common to legendary, with random bonuses to equip, compare and swap. Pixel-art sprites on a dark violet dungeon map, in the spirit of Stolen Realm or a tactics roguelike.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@500;700&family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
 <style>
@@ -70,8 +70,8 @@ claude-header{display:block;background:var(--bg2);border-bottom:1px solid var(--
     <div class="steps">
       <div class="step"><h3>Gather</h3><p>Start a party and send friends the code. Everyone opens this same page.</p></div>
       <div class="step"><h3>Pick heroes</h3><p>Each player adds one or more heroes. Six heroes at most, from six classes.</p></div>
-      <div class="step"><h3>Explore</h3><p>Walk freely through the dark. Chests, shrines and stairs wait in side rooms.</p></div>
-      <div class="step"><h3>Fight</h3><p>When foes see you, combat starts. Every hero acts in any order, then the dungeon answers.</p></div>
+      <div class="step"><h3>Explore</h3><p>Walk freely through the dark. Chests hold weapons, armor and trinkets rolled new each run. Shrines heal.</p></div>
+      <div class="step"><h3>Fight</h3><p>When foes see you, combat starts. Every hero acts in any order, then the dungeon answers. Some foes drop loot.</p></div>
     </div>
     <p class="note">Three floors, a boss at the bottom. Bigger parties meet more foes with more health, scaled per hero the way Stolen Realm does it.</p>
   </div>
@@ -151,7 +151,19 @@ claude-header{display:block;background:var(--bg2);border-bottom:1px solid var(--
 .ovc{background:var(--bg2);border:2px solid var(--gold);border-radius:18px;padding:28px;max-width:440px;text-align:center}
 .ovc h2{font-size:44px;margin:0 0 10px;color:var(--gold)}
 .toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:10px;font-weight:600;z-index:9;max-width:90vw}
-@media(max-width:900px){.play{grid-template-columns:minmax(0,1fr)}.side{border-left:0}.mapw{max-height:70vh}}
+/* loot */
+.r0{color:var(--ink)}.r1{color:#7cc0ff}.r2{color:#d9a8ff}.r3{color:#ffb04d}
+.gear,.item{padding:10px 12px;margin-top:8px;border-radius:10px;background:var(--bg3);font-size:14px;line-height:1.4;overflow-wrap:anywhere}
+.gear{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 10px;align-items:center}.gear.none{color:var(--mute)}
+.item b,.gear b{font-size:15px}.item small,.gear small{display:block;color:var(--mute);font-size:13px}
+.plus{color:#8ee07a}.minus{color:#ff9aa8}.cmp .plus,.cmp .minus{white-space:nowrap}
+.ibtns{display:flex;gap:8px;margin-top:8px;flex-wrap:wrap}
+.btn.sm{font-size:14px;padding:6px 14px}
+.bagd{margin-top:18px}.bagd summary{font-family:var(--px);font-weight:700;font-size:18px;min-height:44px;display:flex;align-items:center;cursor:pointer}
+.bagd summary::before{content:'▸';width:20px}.bagd[open] summary::before{content:'▾'}
+.find{position:fixed;left:20px;bottom:20px;width:min(420px,calc(100vw - 40px));max-height:70vh;overflow:auto;z-index:4;background:var(--bg2);border:2px solid var(--gold);border-radius:14px;padding:16px;box-shadow:0 10px 40px rgba(0,0,0,.5)}
+.find h3{margin:0;color:var(--gold);font-size:20px}
+@media(max-width:900px){.find{left:8px;right:8px;bottom:8px;width:auto}.play{grid-template-columns:minmax(0,1fr)}.side{border-left:0}.mapw{max-height:70vh}}
 </style>
 <section id="game" hidden>
   <div class="hud"><b id="gfloor"></b><span id="gmode" class="pill"></span><span id="gcode" class="note"></span><span id="gwait" class="note"></span></div>
@@ -162,9 +174,11 @@ claude-header{display:block;background:var(--bg2);border-bottom:1px solid var(--
       <div id="actions"></div>
       <div id="turnbox"></div>
       <h3>Party</h3><div id="party"></div>
+      <details id="bagd" class="bagd" open><summary id="bagt"></summary><div id="bag"></div></details>
       <h3>Log</h3><ol id="log" class="log"></ol>
     </aside>
   </div>
+  <div id="find" class="find" role="dialog" aria-labelledby="findt" tabindex="-1" hidden></div>
   <div id="over" class="over" hidden><div class="ovc"><h2 id="ovt"></h2><p id="ovp"></p><button id="ovb" class="btn big">Back to the party room</button></div></div>
 </section>
 <div id="toast" class="toast" hidden role="status"></div>
@@ -185,19 +199,23 @@ const pk=(R,a)=>a[Math.floor(R()*a.length)];
 const W=26,H=18,SQ=Math.sqrt(3),FLOORS=3,SIGHT=6;
 const I=(x,y)=>y*W+x,inb=(x,y)=>x>=0&&y>=0&&x<W&&y<H;
 const cube=(x,y)=>{const q=x-((y-(y&1))>>1);return[q,y,-q-y]};
-const hd=(x1,y1,x2,y2)=>{const a=cube(x1,y1),b=cube(x2,y2);return Math.max(Math.abs(a[0]-b[0]),Math.abs(a[1]-b[1]),Math.abs(a[2]-b[2]))};
+const hd=(x1,y1,x2,y2)=>{const q=x1-((y1-(y1&1))>>1)-x2+((y2-(y2&1))>>1),r=y1-y2;return Math.max(Math.abs(q),Math.abs(r),Math.abs(q+r))};
 const DE=[[1,0],[0,-1],[-1,-1],[-1,0],[-1,1],[0,1]],DO=[[1,0],[1,-1],[0,-1],[-1,0],[0,1],[1,1]];
-const nb=(x,y)=>(y&1?DO:DE).map(d=>[x+d[0],y+d[1]]).filter(p=>inb(p[0],p[1]));
+const NB=[],CW={};// neighbour and area lists are shared, so never change one in place
+const nb=(x,y)=>NB[I(x,y)]||(NB[I(x,y)]=(y&1?DO:DE).map(d=>[x+d[0],y+d[1]]).filter(p=>inb(p[0],p[1])));
 function cround(q,r,s){let a=Math.round(q),b=Math.round(r),c=Math.round(s);const dq=Math.abs(a-q),dr=Math.abs(b-r),ds=Math.abs(c-s);if(dq>dr&&dq>ds)a=-b-c;else if(dr>ds)b=-a-c;return[a,b]}
 const off=(q,r)=>[q+((r-(r&1))>>1),r];
 function hline(x1,y1,x2,y2){const a=cube(x1,y1),b=cube(x2,y2),n=hd(x1,y1,x2,y2),o=[];for(let i=0;i<=n;i++){const t=n?i/n:0;const c=cround(a[0]+(b[0]-a[0])*t+1e-6,a[1]+(b[1]-a[1])*t+2e-6,a[2]+(b[2]-a[2])*t-3e-6);o.push(off(c[0],c[1]))}return o}
 function los(m,x1,y1,x2,y2){const L=hline(x1,y1,x2,y2);for(let i=1;i<L.length-1;i++)if(!m.t[I(L[i][0],L[i][1])])return false;return true}
+// Sight never changes on a finished map, so both lookups below are kept on the map object
+function sees(m,x1,y1,x2,y2){const a=I(x1,y1),b=I(x2,y2),c=m.lc||(m.lc=[]),r=c[a]||(c[a]=new Uint8Array(W*H));if(!r[b])r[b]=los(m,x1,y1,x2,y2)?1:2;return r[b]===1}
+function seenFrom(m,x,y,r){const c=m.vc||(m.vc={}),k=r+':'+I(x,y);return c[k]||(c[k]=cellsWithin(x,y,r).filter(([a,b])=>sees(m,x,y,a,b)).map(([a,b])=>I(a,b)))}
 
 // ===== procedural floors
 const MAPS={};
 function getMap(seed,floor){const k=seed+':'+floor;if(MAPS[k])return MAPS[k];let m=null;for(let i=0;!m&&i<30;i++)m=gen(seed+i*977,floor);return MAPS[k]=m}
 function bfsAll(t,sx,sy){const d=new Int16Array(W*H).fill(-1),q=[I(sx,sy)];d[q[0]]=0;for(let i=0;i<q.length;i++){const c=q[i];for(const [a,b] of nb(c%W,(c/W)|0)){const k=I(a,b);if(t[k]&&d[k]<0){d[k]=d[c]+1;q.push(k)}}}return d}
-function cellsWithin(x,y,r,eq){const o=[];for(let yy=Math.max(0,y-r);yy<=Math.min(H-1,y+r);yy++)for(let xx=Math.max(0,x-r-1);xx<=Math.min(W-1,x+r+1);xx++){const d=hd(xx,yy,x,y);if(eq?d===r:d<=r)o.push([xx,yy])}return o}
+function cellsWithin(x,y,r,eq){const key=I(x,y)*64+r*2+(eq?1:0);if(CW[key])return CW[key];const o=[];for(let yy=Math.max(0,y-r);yy<=Math.min(H-1,y+r);yy++)for(let xx=Math.max(0,x-r-1);xx<=Math.min(W-1,x+r+1);xx++){const d=hd(xx,yy,x,y);if(eq?d===r:d<=r)o.push([xx,yy])}return CW[key]=o}
 function gen(seed,floor){
   const R=rng(seed*31+floor*7919),t=new Uint8Array(W*H),rooms=[];
   for(let k=0;k<300&&rooms.length<9;k++){const r=ri(R,2,3),x=ri(R,r+1,W-r-2),y=ri(R,r+1,H-r-2);if(rooms.some(o=>hd(o.x,o.y,x,y)<o.r+r+3))continue;rooms.push({x,y,r})}
@@ -255,16 +273,78 @@ const FO={
   warden:{n:'The Bone Warden',hp:70,dmg:6,mv:3,r:1,arm:2,boss:1}
 };
 const POOL={1:['goblin','goblin','bat','archer'],2:['goblin','archer','shaman','brute','bat'],3:['archer','shaman','brute','brute','goblin']};
-const ITEMS=[{n:'Iron ring',mhp:5},{n:'Whetstone',pow:1},{n:'Boots of haste',mv:1},{n:'Tower shield',arm:1},{n:'Heartstone',mhp:9},{n:'Ember charm',pow:1,mhp:3},{n:'Warded cloak',arm:1,mhp:3}];
-const itemTxt=it=>[it.mhp&&`+${it.mhp} max HP`,it.pow&&`+${it.pow} power`,it.arm&&`+${it.arm} armor`,it.mv&&`+${it.mv} move`].filter(Boolean).join(', ');
+// ===== loot: plain JSON items rolled from a seeded generator
+const has=(o,k)=>Object.prototype.hasOwnProperty.call(o,k);
+const SLOTS=['weapon','armor','trinket'],RAR=['Common','Magic','Rare','Legendary'],BAG=12;
+// cap: most on one item. all: most that counts across a hero's gear. w: worth of one point
+const ST={pow:{n:'power',cap:3,w:5},mhp:{n:'max HP',cap:20,w:.6},arm:{n:'armor',cap:2,w:5},mv:{n:'move',cap:2,w:2.5},leech:{n:'lifesteal',u:'%',cap:20,all:25,w:.3},crit:{n:'crit chance',u:'%',cap:30,all:50,w:.25},poison:{n:'poison on hit',cap:3,all:3,w:3},cdr:{n:'cooldown reduction',cap:1,all:1,w:4},rng:{n:'range',cap:1,all:1,w:4}};
+const FLAT=['pow','mhp','arm','mv'];// baked into the hero while worn; the rest is read from gear when a skill resolves
+const WF={
+  blade:{cls:['knight'],st:{pow:1,crit:5},b:['Shortsword','Broadsword','Falchion','Longsword']},
+  bow:{cls:['ranger'],st:{pow:1},rng:.35,b:['Yew Longbow','Ash Shortbow','Horn Bow','Hunting Bow']},
+  staff:{cls:['mage','warlock'],st:{pow:1},rng:.35,b:['Oak Staff','Bone Staff','Crystal Staff','Gnarled Staff']},
+  mace:{cls:['cleric','knight'],st:{pow:1,mhp:3},b:['Iron Mace','Flanged Mace','War Hammer','Morning Star']},
+  dagger:{cls:['rogue'],st:{pow:1,crit:10},b:['Dirk','Stiletto','Curved Knife','Kris']},
+  focus:{cls:['warlock','cleric','mage'],st:{pow:1,leech:4},b:['Skull Focus','Glass Orb','Rune Stone','Prayer Book']}
+};
+const GB={
+  armor:[['Quilted Robe',{mhp:4}],['Chain Hauberk',{arm:1}],['Scale Mail',{arm:1,mhp:2}],['Scout Leathers',{mhp:2,mv:1}]],
+  trinket:[['Copper Ring',{mhp:4}],['Bone Charm',{crit:5}],['Jade Amulet',{leech:5}],['Light Boots',{mv:1}]]
+};
+// on: slots that can roll it. v: size at an item level
+const AF={
+  pow:{on:'weapon',p:['Searing','Brutal'],s:['of Might','of the Lion'],v:(l,R)=>1+(R()<.15*(l-1)?1:0)},
+  mhp:{on:'weapon armor trinket',p:['Stout','Hale'],s:['of the Bear','of Vigor'],v:(l,R)=>1+l+ri(R,0,2)},
+  arm:{on:'armor',p:['Warded','Ironbound'],s:['of the Tortoise','of Warding'],v:()=>1},
+  mv:{on:'armor trinket',p:['Swift','Fleet'],s:['of the Hare','of Haste'],v:()=>1},
+  leech:{on:'weapon trinket',p:['Thirsting','Crimson'],s:['of the Bat','of Hunger'],v:(l,R)=>4+l+ri(R,0,3)},
+  crit:{on:'weapon armor trinket',p:['Keen','Deadly'],s:['of the Fox','of Precision'],v:(l,R)=>4+2*l+ri(R,0,4)},
+  poison:{on:'weapon',p:['Venomous','Blighted'],s:['of the Adder','of Rot'],v:l=>l>2?2:1},
+  cdr:{on:'trinket',p:['Quickened','Ticking'],s:['of the Owl','of Echoes'],v:()=>1},
+  rng:{on:'bow staff',p:['Farseeing','Soaring'],s:['of the Hawk','of the Horizon'],v:()=>1}
+};
+const LN={a:['Ember','Night','Grave','Storm','Moon','Ash','Thorn','Dusk','Frost','Star'],weapon:['wake','song','fang','bane','reaver'],armor:['ward','veil','mantle','shell'],trinket:['heart','eye','whisper','tear'],t:['the Drowned King','the Last Vigil','the Hollow Sun','the First Delver','the Silent Choir','the Broken Oath']};
+// Pure: the same generator, level and options always give the same item. opts: id, slot, cls (weapon must suit it), q (quality bonus), min (lowest rarity)
+function genItem(R,ilvl,opts){const o=opts||{},l=clamp(ilvl|0,1,10),s=R(),slot=SLOTS.includes(o.slot)?o.slot:s<.4?'weapon':s<.7?'armor':'trinket';
+  const k=clamp(l-1+2*(o.q||0),0,4),c=R()*100,rar=Math.max(clamp(o.min|0,0,3),c<1+2*k?3:c<9+8*k?2:c<40+13*k?1:0),leg=rar===3,it={id:String(o.id||'i0'),slot,base:'',rar,ilvl:l,n:'',af:[],st:{}};
+  const add=(a,v)=>{it.st[a]=Math.min(ST[a].cap,(it.st[a]||0)+v)};
+  if(slot==='weapon'){const fit=Object.keys(WF).filter(w=>!o.cls||WF[w].cls.includes(o.cls));it.w=pk(R,fit.length?fit:Object.keys(WF));const f=WF[it.w];it.base=pk(R,f.b);for(const a in f.st)add(a,f.st[a]);add('pow',(l-1)>>2);if(f.rng&&R()<f.rng)add('rng',1)}
+  else{const b=pk(R,GB[slot]);it.base=b[0];for(const a in b[1])add(a,b[1][a]+(a==='mhp'?l-1:0))}
+  const pool=Object.keys(AF).filter(a=>AF[a].on.split(' ').some(x=>x===slot||x===it.w)&&!(a==='rng'&&it.st.rng));
+  for(let n=0;n<rar&&pool.length;n++){const a=pool.splice(Math.floor(R()*pool.length),1)[0],v=AF[a].v(l,R);it.af.push(a);add(a,leg?(v<3?v+1:Math.ceil(v*1.5)):v)}
+  const [a,b]=it.af;it.n=leg?`${pk(R,LN.a)}${pk(R,LN[slot])}, ${it.base} of ${pk(R,LN.t)}`:rar===2?`${pk(R,AF[a].p)} ${it.base} ${pk(R,AF[b].s)}`:rar===1?(R()<.5?`${pk(R,AF[a].p)} ${it.base}`:`${it.base} ${pk(R,AF[a].s)}`):it.base;
+  return it}
+const statTxt=(k,v)=>`${v>0?'+':'-'}${Math.abs(v)}${ST[k].u||''} ${ST[k].n}`;
+const itemTxt=it=>Object.keys(ST).filter(k=>it.st[k]).map(k=>statTxt(k,it.st[k])).join(', ');
+const itemKind=it=>`${RAR[it.rar]} ${it.w||it.slot}`;
+const worth=it=>it?Object.keys(ST).reduce((a,k)=>a+(it.st[k]||0)*ST[k].w,0):0;
+const canUse=(h,it)=>it.slot!=='weapon'||has(WF,it.w)&&WF[it.w].cls.includes(h.cls);
+const gear=(h,k)=>Math.min(ST[k].all,SLOTS.reduce((a,s)=>a+(h.eq[s]&&h.eq[s].st[k]||0),0));
+// Range from gear helps attack skills that already reach past 1. Rules, highlights and sight all use these two
+const skRange=(h,sk)=>(sk.r||1)+(sk.r>1&&(sk.dmg||sk.vuln)?gear(h,'rng'):0);
+const sight=h=>Math.max(SIGHT,...CL[h.cls].sk.map(id=>skRange(h,SK[id])));
 // Party-size scaling: more foes per room, more health and a little more damage per hero
 const scale=n=>({hp:1+.12*(n-1),dmg:1+.06*(n-1),bud:.9+.9*n});
 
 // ===== game state (pure functions over a plain object)
 const uidStr=()=>Math.random().toString(36).slice(2,9);
-function newState(code,by){return{v:1,code,by,phase:'lobby',created:Date.now(),seed:1,floor:1,mode:'explore',round:0,heroes:[],foes:[],loot:[],seen:'',ready:{},log:[],fx:[],rev:0}}
+function newState(code,by){return{v:2,code,by,phase:'lobby',created:Date.now(),seed:1,floor:1,mode:'explore',round:0,heroes:[],foes:[],loot:[],seen:'',ready:{},log:[],fx:[],rev:0,bag:[],rc:0,found:null,lseed:null}}
 function mkHero(owner,name,cls){const h={id:'h'+uidStr(),owner,name,cls};resetHero(h);return h}
-function resetHero(h){const c=CL[h.cls];Object.assign(h,{lvl:1,hp:c.hp,mhp:c.hp,pow:c.pow,arm:c.arm,mv:c.mv,x:0,y:0,ap:0,mp:0,cd:{},st:{},down:false,items:[]})}
+function resetHero(h){const c=CL[h.cls];Object.assign(h,{lvl:1,hp:c.hp,mhp:c.hp,pow:c.pow,arm:c.arm,mv:c.mv,x:0,y:0,ap:0,mp:0,cd:{},st:{},down:false,items:[],eq:{weapon:null,armor:null,trinket:null}})}
+// Brings any saved state up to the current shape. Pure and idempotent; baked stats and old item names stay as they are
+const okItem=i=>!!i&&typeof i.id==='string'&&SLOTS.includes(i.slot)&&[0,1,2,3].includes(i.rar)&&!!i.st&&typeof i.st==='object';
+function migrate(o){if(!o||typeof o!=='object'||Array.isArray(o))return null;const S=clone(o),arr=k=>{if(!Array.isArray(S[k]))S[k]=[]};
+  if(!(S.v>2))S.v=2;['heroes','foes','loot','log','fx','bag'].forEach(arr);S.bag=S.bag.filter(okItem);if(!Number.isInteger(S.rc))S.rc=0;if(!S.ready||typeof S.ready!=='object')S.ready={};
+  if(!S.found||!Array.isArray(S.found.items)||!S.found.items.every(okItem)||!Array.isArray(S.found.eq)||!Array.isArray(S.found.lost))S.found=null;
+  for(const h of S.heroes)if(h&&typeof h==='object'){if(!Array.isArray(h.items))h.items=[];const e=h.eq&&typeof h.eq==='object'?h.eq:{};h.eq={};for(const s of SLOTS)h.eq[s]=okItem(e[s])?e[s]:null}
+  // A tab still on the old page can start a new run without clearing gear. Its bonuses are not in the stats then, so drop it without subtracting
+  if(S.phase==='play'&&S.lseed!==S.seed){if(Number.isFinite(S.lseed)){S.bag=[];S.found=null;S.heroes.forEach(h=>{if(h&&h.eq)for(const s of SLOTS)h.eq[s]=null})}S.lseed=S.seed}
+  return S}
+// Can this version of the game show and play the state?
+function okState(S){const num=(o,...k)=>k.every(x=>Number.isFinite(o[x])),at=o=>Number.isInteger(o.x)&&Number.isInteger(o.y)&&inb(o.x,o.y),obj=o=>!!o&&typeof o==='object';
+  return['lobby','play','won','lost'].includes(S.phase)&&S.heroes.every(h=>obj(h)&&has(CL,h.cls)&&num(h,'lvl','hp','mhp','pow','arm','mv','ap','mp')&&at(h)&&obj(h.cd)&&obj(h.st))&&S.log.every(obj)&&S.fx.every(obj)
+    &&(S.phase==='lobby'||S.heroes.length>0&&Number.isInteger(S.floor)&&S.floor>0&&num(S,'seed')&&typeof S.seen==='string'&&S.seen.length===W*H&&S.foes.every(f=>obj(f)&&has(FO,f.kind)&&num(f,'hp','mhp','dmg')&&at(f)&&obj(f.st))&&S.loot.every(l=>obj(l)&&['chest','shrine','stairs'].includes(l.k)&&at(l)))}
+const loadState=o=>{const S=migrate(o);return S&&okState(S)?S:null};
 const log=(S,t,k)=>{S.log.push({t,k:k||''});if(S.log.length>40)S.log.splice(0,S.log.length-40)};
 const fx=(S,x,y,s,c)=>S.fx.push({x,y,s:String(s),c});
 const mapOf=S=>getMap(S.seed,S.floor);
@@ -275,7 +355,7 @@ const occupied=(S,x,y)=>!!(heroAt(S,x,y)||foeAt(S,x,y));
 const own=(S,uid,id)=>S.heroes.find(h=>h.id===id&&h.owner===uid);
 const canAct=(S,uid)=>S.phase==='play'&&!(S.mode==='combat'&&S.ready[uid]);
 
-function vis(S){const m=mapOf(S),v=new Set();for(const h of S.heroes){if(h.down)continue;for(const [x,y] of cellsWithin(h.x,h.y,SIGHT))if(los(m,h.x,h.y,x,y))v.add(I(x,y))}return v}
+function vis(S){const m=mapOf(S),v=new Set();for(const h of S.heroes){if(h.down)continue;for(const i of seenFrom(m,h.x,h.y,sight(h)))v.add(i)}return v}
 function reveal(S){const v=vis(S),a=S.seen.split('');v.forEach(i=>a[i]='1');S.seen=a.join('');return v}
 function wake(S,v){const g=new Set();S.foes.forEach(f=>{if(!f.awake&&v.has(I(f.x,f.y)))g.add(f.g)});let w=false;S.foes.forEach(f=>{if(!f.awake&&g.has(f.g)){f.awake=true;w=true}});if(w&&S.mode==='explore')startCombat(S);return w}
 function startCombat(S){S.mode='combat';S.round=1;S.ready={};S.heroes.forEach(h=>{h.ap=h.down?0:2;h.mp=h.down?0:h.mv;h.cd={}});log(S,'Foes spotted. Combat begins.','warn')}
@@ -284,7 +364,7 @@ function endCombat(S){S.mode='explore';S.ready={};S.heroes.forEach(h=>{if(h.down
 function mkFoe(S,kind,c,g,awake){const b=FO[kind],sc=scale(S.heroes.length),fl=1+.3*(S.floor-1),hp=Math.round(b.hp*sc.hp*fl);S.foes.push({id:'f'+uidStr(),kind,x:c[0],y:c[1],hp,mhp:hp,dmg:Math.round((b.dmg+S.floor-1)*sc.dmg),arm:b.arm||0,awake:!!awake,g,st:{}})}
 function populate(S){
   const m=mapOf(S),R=rng(S.seed*13+S.floor*101),f=S.floor,sc=scale(S.heroes.length);
-  S.foes=[];S.loot=[];S.seen='0'.repeat(W*H);S.mode='explore';S.round=0;S.ready={};
+  S.foes=[];S.loot=[];S.seen='0'.repeat(W*H);S.mode='explore';S.round=0;S.ready={};S.found=null;
   const taken=new Set(),put=rm=>{for(const c of rm.cells){const k=I(c[0],c[1]);if(!taken.has(k)){taken.add(k);return c}}return null};
   S.heroes.forEach(h=>{const c=put(m.rooms[0]);h.x=c[0];h.y=c[1]});
   let shrine=false;
@@ -297,14 +377,35 @@ function populate(S){
       while(b>.25&&guard++<14){const k=pk(R,POOL[f]);if(FO[k].c>b+.5)continue;const c=put(rm);if(!c)break;mkFoe(S,k,c,i);b-=FO[k].c}}
   });
 }
-function startRun(S){S.phase='play';S.floor=1;S.seed=(Math.random()*1e9)|0;S.log=[];S.heroes.forEach(resetHero);populate(S);log(S,'The party descends into the Hollow Depths. Floor 1.','big');const v=reveal(S);wake(S,v)}
-function toLobby(S){S.phase='lobby';S.foes=[];S.loot=[];S.log=[];S.mode='explore';S.ready={};S.heroes.forEach(resetHero)}
+function startRun(S){S.phase='play';S.floor=1;S.seed=S.lseed=(Math.random()*1e9)|0;S.log=[];S.bag=[];S.rc=0;S.heroes.forEach(resetHero);populate(S);log(S,'The party descends into the Hollow Depths. Floor 1.','big');const v=reveal(S);wake(S,v)}
+function toLobby(S){S.phase='lobby';S.foes=[];S.loot=[];S.log=[];S.mode='explore';S.ready={};S.bag=[];S.found=null;S.heroes.forEach(resetHero)}
 
 function heal(S,t,n){if(t.down){t.down=false;t.hp=Math.min(t.mhp,n);log(S,`${t.name} is back on their feet.`,'good')}else t.hp=Math.min(t.mhp,t.hp+n);fx(S,t.x,t.y,'+'+n,'#4fd1c5')}
-function hitFoe(S,h,f,b){let d=b+h.pow-(f.arm||0);if(f.st.vuln)d=Math.ceil(d*1.5);d=Math.max(1,d);f.hp-=d;fx(S,f.x,f.y,'-'+d,'#ff4f6d');if(f.hp<=0){f.hp=0;log(S,`${FO[f.kind].n} falls to ${h.name}.`,'good');if(FO[f.kind].boss){S.phase='won';log(S,'The Bone Warden crumbles. The Depths are yours.','big')}}return d}
+// Every in-run roll (loot, crits) gets its own seeded generator from the state, so each client agrees
+const roll=S=>rng(Math.imul(S.seed|0,31)+S.floor*7919+Math.imul(++S.rc,0x9E3779B1));
+function newItem(S,o){const R=roll(S);return genItem(R,Math.max(S.floor,...S.heroes.map(h=>h.lvl)),{...o,id:'i'+S.rc,cls:pk(R,S.heroes).cls})}
+// Swaps what a hero wears in a slot and returns the old item. Health is only ever clamped, so swapping cannot heal or kill
+function wear(h,slot,it){const old=h.eq[slot];for(const k of FLAT)h[k]+=(it&&it.st[k]||0)-(old&&old.st[k]||0);h.eq[slot]=it||null;h.hp=clamp(h.hp,1,h.mhp);return old}
+function stow(S,it){S.bag.push(it);if(S.bag.length<=BAG)return;let k=0;S.bag.forEach((b,i)=>{if(worth(b)<worth(S.bag[k]))k=i});log(S,`The bag is full. ${S.bag.splice(k,1)[0].n} is left behind.`,'loot')}
+// A drop straight into the bag. opts: p (chance, default certain), q (quality bonus), min (lowest rarity)
+function dropLoot(S,x,y,opts){const o=opts||{};if(o.p!=null&&roll(S)()>=o.p)return null;const it=newItem(S,{q:o.q,min:o.min});log(S,`Loot for the bag: ${it.n} (${itemKind(it).toLowerCase()}, ${itemTxt(it)}).`,'loot');fx(S,x,y,it.base,'#f4c542');stow(S,it);return it}
+function openChest(S,h){const n=1+(roll(S)()<.2*(S.heroes.length-3)?1:0),f={n:S.rc,h:h.id,items:[],eq:[],lost:[]};
+  for(let i=0;i<n;i++){const it=newItem(S),on=!h.eq[it.slot]&&canUse(h,it);f.items.push(it);log(S,`${h.name} opens a chest: ${it.n} (${itemKind(it).toLowerCase()}, ${itemTxt(it)}). ${on?'Equipped.':'It goes in the bag.'}`,'loot');fx(S,h.x,h.y,it.base,'#f4c542');if(on){wear(h,it.slot,it);f.eq.push(it.id)}else stow(S,it)}
+  f.lost=f.items.filter(it=>!f.eq.includes(it.id)&&!S.bag.some(b=>b.id===it.id)).map(it=>it.id);S.found=clone(f);wake(S,reveal(S))}
+const idle=S=>S.phase==='play'&&S.mode==='explore';
+function equip(S,uid,hid,id){const h=own(S,uid,hid),i=S.bag.findIndex(b=>b.id===id);if(!idle(S)||!h||h.down||i<0||!canUse(h,S.bag[i]))return false;
+  const it=S.bag.splice(i,1)[0],old=wear(h,it.slot,it);if(old)S.bag.push(old);log(S,`${h.name} equips ${it.n}.`,'loot');wake(S,reveal(S));return true}
+function unequip(S,uid,hid,slot){const h=own(S,uid,hid);if(!idle(S)||!h||h.down||!SLOTS.includes(slot)||!h.eq[slot]||S.bag.length>=BAG)return false;
+  const it=wear(h,slot,null);S.bag.push(it);log(S,`${h.name} takes off ${it.n}.`,'loot');return true}
+function dropItem(S,uid,id){const i=S.bag.findIndex(b=>b.id===id);if(!idle(S)||i<0||!S.heroes.some(h=>h.owner===uid))return false;log(S,`${S.bag.splice(i,1)[0].n} is left behind.`,'loot');return true}
+
+function slain(S,f,how){f.hp=0;log(S,`${FO[f.kind].n} ${how}.`,'good');if(FO[f.kind].boss){S.phase='won';log(S,'The Bone Warden crumbles. The Depths are yours.','big')}else dropLoot(S,f.x,f.y,{p:.03*FO[f.kind].c})}
+function hitFoe(S,h,f,b){let d=b+h.pow-(f.arm||0);if(f.st.vuln)d=Math.ceil(d*1.5);d=Math.max(1,d);const c=gear(h,'crit');if(c&&roll(S)()*100<c){d*=2;fx(S,f.x,f.y,'crit','#f4c542')}f.hp-=d;fx(S,f.x,f.y,'-'+d,'#ff4f6d');if(f.hp<=0)slain(S,f,`falls to ${h.name}`);return d}
+// Poison keeps the stronger dose and the longer clock
+function poison(f,n){f.st.pd=f.st.poison?Math.max(f.st.pd||0,n):n;f.st.poison=Math.max(f.st.poison||0,3)}
 function cleanup(S){S.foes=S.foes.filter(f=>f.hp>0);if(S.phase==='play'&&S.mode==='combat'&&!S.foes.some(f=>f.awake))endCombat(S)}
 function pickup(S,h){const l=S.loot.find(o=>o.x===h.x&&o.y===h.y&&!o.used&&o.k!=='stairs');if(!l)return;l.used=true;
-  if(l.k==='chest'){const it=pk(rng(S.seed+h.x*97+h.y*13+S.floor),ITEMS);if(it.mhp){h.mhp+=it.mhp;h.hp+=it.mhp}if(it.pow)h.pow+=it.pow;if(it.arm)h.arm+=it.arm;if(it.mv)h.mv+=it.mv;h.items.push(it.n);log(S,`${h.name} opens a chest: ${it.n} (${itemTxt(it)}).`,'loot');fx(S,h.x,h.y,it.n,'#f4c542')}
+  if(l.k==='chest')openChest(S,h);
   else{S.heroes.forEach(o=>{if(o.down){o.down=false;o.hp=Math.ceil(o.mhp*.3)}else o.hp=Math.min(o.mhp,o.hp+Math.ceil(o.mhp*.5))});log(S,`${h.name} touches the shrine. The party is restored.`,'loot');fx(S,h.x,h.y,'restored','#4fd1c5')}}
 
 function paths(S,h){const m=mapOf(S),lim=S.mode==='combat'?h.mp:999,d=new Int16Array(W*H).fill(-1),p=new Int32Array(W*H).fill(-1),s=I(h.x,h.y),q=[s];d[s]=0;
@@ -318,7 +419,7 @@ function doMove(S,uid,hid,x,y){const h=own(S,uid,hid);if(!h||h.down||!canAct(S,u
     if(wake(S,v)&&!combat){if(other){h.x=last[0];h.y=last[1];reveal(S)}h.mp=h.mv;break}}
   pickup(S,h);return true}
 
-function inRange(S,h,sk,x,y){if(sk.tg==='self')return x===h.x&&y===h.y;const m=mapOf(S),d=hd(h.x,h.y,x,y);if(!inb(x,y)||d>(sk.r||1)||!m.t[I(x,y)]||S.seen[I(x,y)]!=='1')return false;return d<=1||los(m,h.x,h.y,x,y)}
+function inRange(S,h,sk,x,y){if(sk.tg==='self')return x===h.x&&y===h.y;const m=mapOf(S),d=hd(h.x,h.y,x,y);if(!inb(x,y)||d>skRange(h,sk)||!m.t[I(x,y)]||S.seen[I(x,y)]!=='1')return false;return d<=1||sees(m,h.x,h.y,x,y)}
 function validTarget(S,h,id,x,y){const sk=SK[id];if(!inRange(S,h,sk,x,y))return false;
   if(sk.tg==='foe')return!!foeAt(S,x,y);
   if(sk.tg==='ally')return!!heroAt(S,x,y);
@@ -326,19 +427,22 @@ function validTarget(S,h,id,x,y){const sk=SK[id];if(!inRange(S,h,sk,x,y))return 
   if(sk.tg==='hex')return sk.tp?!occupied(S,x,y):true;
   return true}
 const skillOk=(S,h,id)=>S.mode==='combat'&&!h.down&&h.ap>=SK[id].ap&&!h.cd[id];
-function useSkill(S,uid,hid,id,x,y){const h=own(S,uid,hid),sk=SK[id];if(!h||!sk||!canAct(S,uid)||!skillOk(S,h,id))return false;if(id!=='revive'&&!CL[h.cls].sk.includes(id))return false;if(!validTarget(S,h,id,x,y))return false;
-  h.ap-=sk.ap;if(sk.cd)h.cd[id]=sk.cd;log(S,`${h.name} uses ${sk.n}.`);
+function useSkill(S,uid,hid,id,x,y){const h=own(S,uid,hid),sk=has(SK,id)&&SK[id];if(!h||!sk||!canAct(S,uid)||!skillOk(S,h,id))return false;if(id!=='revive'&&!CL[h.cls].sk.includes(id))return false;if(!validTarget(S,h,id,x,y))return false;
+  h.ap-=sk.ap;if(sk.cd)h.cd[id]=Math.max(1,sk.cd-gear(h,'cdr'));log(S,`${h.name} uses ${sk.n}.`);
   if(sk.tp){h.x=x;h.y=y;fx(S,x,y,'step','#9b6bd6');wake(S,reveal(S));pickup(S,h);return true}
   if(sk.tg==='down'){const a=heroAt(S,x,y);a.down=false;a.hp=Math.ceil(a.mhp*.3);fx(S,x,y,'revived','#4fd1c5');log(S,`${a.name} is back on their feet.`,'good');return true}
   if(sk.guard){h.st.guard=1;h.st.taunt=1;fx(S,h.x,h.y,'guard','#c9d3e0')}
   const cx=sk.tg==='self'?h.x:x,cy=sk.tg==='self'?h.y:y;let tg=[];
   if(sk.aoe)tg=sk.ally?S.heroes.filter(a=>hd(a.x,a.y,cx,cy)<=sk.aoe):S.foes.filter(f=>f.hp>0&&hd(f.x,f.y,cx,cy)<=sk.aoe);
   else if(sk.tg==='foe')tg=[foeAt(S,x,y)];else if(sk.tg==='ally')tg=[heroAt(S,x,y)];
+  let dealt=0;const venom=gear(h,'poison'),thirst=gear(h,'leech');
   for(const t of tg){
     if(sk.heal){heal(S,t,sk.heal);if(sk.ally)t.st={}}
-    if(sk.dmg){let b=sk.dmg;if(sk.flank&&S.heroes.some(o=>o!==h&&!o.down&&hd(o.x,o.y,t.x,t.y)===1)){b+=sk.flank;fx(S,t.x,t.y,'flank','#f4c542')}const d=hitFoe(S,h,t,b);if(sk.leech)heal(S,h,Math.ceil(d/2))}
-    if(S.foes.includes(t)&&t.hp>0){if(sk.stun)t.st.stun=sk.stun;if(sk.root)t.st.root=Math.max(t.st.root||0,sk.root);if(sk.poison){t.st.poison=3;t.st.pd=sk.poison}if(sk.vuln){t.st.vuln=sk.vuln;fx(S,t.x,t.y,'doomed','#d94fa0')}}
+    if(sk.dmg){let b=sk.dmg;if(sk.flank&&S.heroes.some(o=>o!==h&&!o.down&&hd(o.x,o.y,t.x,t.y)===1)){b+=sk.flank;fx(S,t.x,t.y,'flank','#f4c542')}const d=hitFoe(S,h,t,b);dealt+=d;if(sk.leech)heal(S,h,Math.ceil(d/2))}
+    if(S.foes.includes(t)&&t.hp>0){if(sk.stun)t.st.stun=sk.stun;if(sk.root)t.st.root=Math.max(t.st.root||0,sk.root);if(sk.poison)poison(t,sk.poison);if(sk.dmg&&venom)poison(t,venom);if(sk.vuln){t.st.vuln=sk.vuln;fx(S,t.x,t.y,'doomed','#d94fa0')}}
   }
+  // Fractions of a point are rolled, so a small percentage stays small
+  if(dealt&&thirst&&h.hp<h.mhp){const n=Math.floor(dealt*thirst/100+roll(S)());if(n)heal(S,h,n)}
   cleanup(S);return true}
 
 const owners=S=>[...new Set(live(S).map(h=>h.owner))];
@@ -349,7 +453,7 @@ function descend(S,uid,hid){const h=own(S,uid,hid);if(!h||S.phase!=='play'||S.mo
   populate(S);log(S,`Floor ${S.floor}${S.floor===FLOORS?', the last':''}. Every hero reaches level ${h.lvl}.`,'big');wake(S,reveal(S));return true}
 
 // enemy AI
-const fcanHit=(S,f,x,y,t)=>{const r=FO[f.kind].r,d=hd(x,y,t.x,t.y);return d<=r&&(d<=1||los(mapOf(S),x,y,t.x,t.y))};
+const fcanHit=(S,f,x,y,t)=>{const r=FO[f.kind].r,d=hd(x,y,t.x,t.y);return d<=r&&(d<=1||sees(mapOf(S),x,y,t.x,t.y))};
 function chooseTarget(S,f){const hs=live(S);if(!hs.length)return null;const tn=hs.filter(h=>h.st.taunt&&hd(h.x,h.y,f.x,f.y)<=5),pool=tn.length?tn:hs;let best=null,bs=1e9;for(const h of pool){const s=hd(h.x,h.y,f.x,f.y)+2*h.hp/h.mhp;if(s<bs){bs=s;best=h}}return best}
 function field(S,src){const m=mapOf(S),d=new Int16Array(W*H).fill(-1),q=[];for(const k of src)if(d[k]<0){d[k]=0;q.push(k)}for(let i=0;i<q.length;i++){const c=q[i];for(const [a,b] of nb(c%W,(c/W)|0)){const k=I(a,b);if(m.t[k]&&d[k]<0){d[k]=d[c]+1;q.push(k)}}}return d}
 function stepToward(S,f,t){const m=mapOf(S),b=FO[f.kind],s=I(f.x,f.y);
@@ -365,10 +469,10 @@ const tick=f=>{if(f.st.root)f.st.root--;if(f.st.vuln)f.st.vuln--};
 function enemyPhase(S){const m=mapOf(S),V0=vis(S),hf=field(S,live(S).map(h=>I(h.x,h.y)));log(S,`Enemy turn, round ${S.round}.`,'warn');
   for(const f of S.foes.slice()){if(f.hp<=0||!f.awake)continue;const b=FO[f.kind];
     if(!b.boss&&!V0.has(I(f.x,f.y))&&(hf[I(f.x,f.y)]<0||hf[I(f.x,f.y)]>12)){f.awake=false;f.st={};continue}
-    if(f.st.poison){f.hp-=f.st.pd;f.st.poison--;fx(S,f.x,f.y,'-'+f.st.pd,'#9be15d');if(f.hp<=0){f.hp=0;log(S,`${b.n} succumbs to poison.`,'good');if(b.boss){S.phase='won';log(S,'The Bone Warden crumbles. The Depths are yours.','big');return}continue}}
+    if(f.st.poison){f.hp-=f.st.pd;f.st.poison--;fx(S,f.x,f.y,'-'+f.st.pd,'#9be15d');if(f.hp<=0){slain(S,f,'succumbs to poison');if(b.boss)return;continue}}
     if(f.st.stun){f.st.stun--;fx(S,f.x,f.y,'stunned','#f4c542');tick(f);continue}
     if(b.boss&&S.round%3===0){const free=nb(f.x,f.y).filter(([a,c])=>m.t[I(a,c)]&&!occupied(S,a,c)).slice(0,2);free.forEach(c=>mkFoe(S,'goblin',c,f.g,true));if(free.length)log(S,'The Bone Warden calls up its servants.','warn')}
-    if(b.healer){const w=S.foes.find(o=>o!==f&&o.hp>0&&o.awake&&o.hp<o.mhp&&hd(o.x,o.y,f.x,f.y)<=b.r&&los(m,f.x,f.y,o.x,o.y));if(w){const n=Math.min(w.mhp-w.hp,b.healer+S.floor);w.hp+=n;fx(S,w.x,w.y,'+'+n,'#57b85a');log(S,`${b.n} mends the ${FO[w.kind].n.toLowerCase()}.`);tick(f);continue}}
+    if(b.healer){const w=S.foes.find(o=>o!==f&&o.hp>0&&o.awake&&o.hp<o.mhp&&hd(o.x,o.y,f.x,f.y)<=b.r&&sees(m,f.x,f.y,o.x,o.y));if(w){const n=Math.min(w.mhp-w.hp,b.healer+S.floor);w.hp+=n;fx(S,w.x,w.y,'+'+n,'#57b85a');log(S,`${b.n} mends the ${FO[w.kind].n.toLowerCase()}.`);tick(f);continue}}
     const t=chooseTarget(S,f);if(!t){tick(f);continue}
     if(!fcanHit(S,f,f.x,f.y,t)&&!f.st.root)stepToward(S,f,t);
     if(fcanHit(S,f,f.x,f.y,t))attack(S,f,t);
@@ -382,15 +486,21 @@ function enemyPhase(S){const m=mapOf(S),V0=vis(S),hf=field(S,live(S).map(h=>I(h.
   wake(S,reveal(S));log(S,`Round ${S.round}. Your move.`)}
 
 // one entry point for every change, so solo and online play run the same rules
-function apply(S,uid,a){S.fx=[];switch(a.t){
-  case'add':if(S.phase!=='lobby'||S.heroes.length>=6||!CL[a.cls])return false;S.heroes.push(mkHero(uid,String(a.name||'').trim().slice(0,16)||CL[a.cls].n,a.cls));return true;
+// Returns false and leaves the state alone when the action is not allowed. Other clients can send anything, so check everything
+function apply(S,uid,a){if(!a||typeof a!=='object')return false;const fx0=S.fx;S.fx=[];const ok=step(S,uid,a);if(!ok)S.fx=fx0;return ok}
+const spot=a=>Number.isInteger(a.x)&&Number.isInteger(a.y)&&inb(a.x,a.y);
+function step(S,uid,a){switch(a.t){
+  case'add':if(S.phase!=='lobby'||S.heroes.length>=6||!has(CL,a.cls))return false;S.heroes.push(mkHero(uid,(typeof a.name==='string'?a.name:'').trim().slice(0,16)||CL[a.cls].n,a.cls));return true;
   case'rm':{if(S.phase!=='lobby')return false;const i=S.heroes.findIndex(h=>h.id===a.id&&h.owner===uid);if(i<0)return false;S.heroes.splice(i,1);return true}
   case'start':if(S.phase!=='lobby'||!S.heroes.length)return false;startRun(S);return true;
-  case'move':return S.phase==='play'&&doMove(S,uid,a.h,a.x,a.y);
-  case'skill':return S.phase==='play'&&useSkill(S,uid,a.h,a.s,a.x,a.y);
+  case'move':return S.phase==='play'&&spot(a)&&doMove(S,uid,a.h,a.x,a.y);
+  case'skill':return S.phase==='play'&&spot(a)&&useSkill(S,uid,a.h,a.s,a.x,a.y);
   case'end':return endTurn(S,uid);
   case'force':return forceRound(S,uid);
   case'descend':return descend(S,uid,a.h);
+  case'equip':return equip(S,uid,a.h,a.id);
+  case'unequip':return unequip(S,uid,a.h,a.slot);
+  case'drop':return dropItem(S,uid,a.id);
   case'lobby':if(S.phase==='play')return false;toLobby(S);return true}
   return false}
 
@@ -449,7 +559,7 @@ function draw(cv,G,S,o){
     if(foe&&!u.awake){g.fillStyle='#b9afd2';g.font=`700 ${Math.round(s*.5)}px Inter,sans-serif`;g.fillText('z',cx+s*.35,cy-s*.45)}
     const bw=s*1.2,bx=cx-bw/2,by=cy+s*.66,fr=u.hp/u.mhp;g.fillStyle='#0d0a18';g.fillRect(bx-1,by-1,bw+2,Math.max(4,s*.16)+2);g.fillStyle=foe?'#ff4f6d':'#4fd1c5';g.fillRect(bx,by,bw*fr,Math.max(4,s*.16));
     const st=u.st||{},tags=[st.stun&&'#f4c542',st.root&&'#5ad1e6',st.poison&&'#9be15d',st.vuln&&'#d94fa0',st.guard&&'#c9d3e0'].filter(Boolean);tags.forEach((c,k)=>{g.fillStyle=c;g.fillRect(bx+k*(s*.24),by-s*.22,s*.18,s*.14)})}
-  if(o.fx){const now=performance.now();g.textAlign='center';g.font=`700 ${Math.round(Math.max(12,s*.55))}px Inter,sans-serif`;for(const f of o.fx){const t=(now-f.t0)/1300;if(t>1)continue;const [cx,cy]=G.c(f.x,f.y);g.globalAlpha=1-t*t;g.lineWidth=3;g.strokeStyle='#0d0a18';g.strokeText(f.s,cx,cy-s*.9-t*s);g.fillStyle=f.c;g.fillText(f.s,cx,cy-s*.9-t*s)}g.globalAlpha=1;g.textAlign='start'}
+  if(o.fx){const now=performance.now();g.textAlign='center';g.font=`700 ${Math.round(Math.max(12,s*.55))}px Inter,sans-serif`;for(const f of o.fx){const t=(now-f.t0)/1300;if(t>1)continue;const [cx,cy]=G.c(f.x,f.y);g.globalAlpha=1-t*t;g.lineWidth=3;g.strokeStyle='#0d0a18';const ty=cy-s*.9-t*s-(f.up||0)*s*.6;g.strokeText(f.s,cx,ty);g.fillStyle=f.c;g.fillText(f.s,cx,ty)}g.globalAlpha=1;g.textAlign='start'}
 }
 function cellAt(cv,G,e){const r=cv.getBoundingClientRect(),X=(e.clientX-r.left)*(G.w/r.width)-G.pad-G.s*SQ/2,Y=(e.clientY-r.top)*(G.h/r.height)-G.pad-G.s;const q=(SQ/3*X-Y/3)/G.s,rr=(2/3*Y)/G.s,c=cround(q,rr,-q-rr),[x,y]=off(c[0],c[1]);return inb(x,y)?I(x,y):-1}
 
@@ -460,12 +570,13 @@ const TAB=uidStr();
 const toastT={};
 function toast(m){const t=$('#toast');t.textContent=m;t.hidden=false;clearTimeout(toastT.t);toastT.t=setTimeout(()=>t.hidden=true,3800)}
 const errMsg=e=>e&&e.code==='invalid_argument'?(canWrite=false,'You can watch, but this page is shared with you read-only. Ask its owner to add you as a Contributor to play.'):e&&e.code==='quota_exceeded'?'The party storage is full. Delete old parties or start fresh.':'Could not reach the party. Try again.';
+const ODD='This party was saved by a different version of the game. Reload the page and try again.';
 function show(v){for(const id of['home','wait','lobby','game'])$('#'+id).hidden=id!==v}
 const who=()=>S&&S.solo?'solo':me;
 const mine=h=>h&&h.owner===who();
 
-function setState(T){const fresh=!S||S.code!==T.code;if(!fresh&&(T.rev||0)<(S.rev||0))return;const newRev=T.rev!==S?.rev;S=T;
-  if(newRev&&S.fx&&S.fx.length&&!fresh){const t0=performance.now();S.fx.forEach((f,k)=>floats.push({...f,t0:t0+k*120}));anim()}
+function setState(T){const fresh=!S||S.code!==T.code;if(!fresh&&(T.rev||0)<(S.rev||0))return;const newRev=T.rev!==S?.rev;S=T;armDrop(null);seeFound(fresh);
+  if(newRev&&S.fx&&S.fx.length&&!fresh){const t0=performance.now(),n={};S.fx.forEach((f,k)=>{const c=f.x+','+f.y;n[c]=(n[c]??-1)+1;floats.push({...f,up:n[c],t0:t0+k*120})});anim()}
   if(S.solo)try{localStorage.setItem('hexdelve-solo',JSON.stringify(S))}catch(e){}
   render()}
 async function act(a){if(!S)return;
@@ -474,7 +585,7 @@ async function act(a){if(!S)return;
   try{for(let k=0;k<15;k++){const r=await lockRef.acquire({holder:me+'-'+TAB,ttlMs:3000});
       if(!r.acquired){await sleep(clamp(r.expiresAt?Date.parse(r.expiresAt)-Date.now():400,120,3000)+Math.random()*150);continue}
       const sn=await stateRef.get();if(!sn.exists){toast('This party no longer exists.');return}
-      const T=clone(sn.data());if(!apply(T,who(),a)){S=T.rev>=(S.rev||0)?clone(sn.data()):S;render();return}
+      const T=loadState(sn.data());if(!T){toast(ODD);return}if(!apply(T,who(),a)){S=T.rev>=(S.rev||0)?T:S;render();return}
       T.rev=(T.rev||0)+1;T.at=Date.now();await stateRef.set(T);setState(T);return}
     toast('Another player is acting. Try again in a moment.')}
   catch(e){toast(errMsg(e))}
@@ -490,14 +601,14 @@ function openParty(c){if(code===c&&unsub)return;closeParty();code=c;S=null;state
   $('#waitt').textContent='Opening party '+c.toUpperCase()+'…';$('#waitp').textContent='';show('wait');
   const tm=setTimeout(()=>{if(!S)$('#waitp').textContent='The party can’t be reached yet. Check the code, or wait a moment.'},10000);
   unsub=stateRef.onSnapshot(sn=>{if(!sn.exists){if(!sn.metadata.fromCache){clearTimeout(tm);$('#waitt').textContent='No party called '+c.toUpperCase();$('#waitp').textContent='Check the code with whoever started it.'}return}
-    clearTimeout(tm);const d=sn.data();if(S&&S.code===d.code&&(d.rev||0)<=(S.rev||0))return;setState(clone(d))},
+    clearTimeout(tm);const d=sn.data();if(S&&S.code===d.code&&(d.rev||0)<=(S.rev||0))return;const T=loadState(d);if(T)setState(T);else if(S)toast(ODD);else{$('#waitt').textContent='Party '+c.toUpperCase()+' can’t be opened';$('#waitp').textContent=ODD}},
     ()=>{clearTimeout(tm);$('#waitp').textContent='Lost the connection to this party.'})}
 const CODEA='abcdefghjkmnpqrstuvwxyz23456789';
 const newCode=()=>Array.from({length:5},()=>CODEA[Math.floor(Math.random()*CODEA.length)]).join('');
 async function createParty(){if(!online){startSolo(true);return}if(canWrite===false){toast(errMsg({code:'invalid_argument'}));return}
   try{let c=newCode();if((await db.doc('g/'+c).get()).exists)c=newCode();await db.doc('g/'+c).set(newState(c,me));location.hash='party-'+c}catch(e){toast(errMsg(e))}}
-function startSolo(fresh){let T=null;if(!fresh)try{T=JSON.parse(localStorage.getItem('hexdelve-solo')||'null')}catch(e){}
-  if(!T){T=newState('solo','solo');T.solo=true}S=T;location.hash='solo';show(S.phase==='lobby'?'lobby':'game');render()}
+function startSolo(fresh){let T=null;if(!fresh)try{T=loadState(JSON.parse(localStorage.getItem('hexdelve-solo')||'null'))}catch(e){}
+  if(!T)T=newState('solo','solo');T.solo=true;S=T;seeFound(true);location.hash='solo';show(S.phase==='lobby'?'lobby':'game');render()}
 
 // ===== home
 let pvDone=false;
@@ -535,7 +646,7 @@ const selHero=()=>S.heroes.find(h=>h.id===sel);
 function ensureSel(){const h=selHero();if(h)return;const m=S.heroes.find(x=>mine(x)&&!x.down)||S.heroes.find(mine)||S.heroes[0];sel=m?m.id:null;skillSel=null}
 function fitMap(){const w=$('#mapw').clientWidth||800,s=clamp(w/(SQ*(W+.5)+1.8),15,34);G=sizeCanvas($('#cv'),s)}
 function overlay(){const h=selHero(),hl=new Map();let path=null,aoe=null;if(!h||S.phase!=='play')return{hl};
-  if(skillSel){const sk=SK[skillSel];for(const [x,y] of cellsWithin(h.x,h.y,sk.r||0))if(validTarget(S,h,skillSel,x,y))hl.set(I(x,y),'rgba(255,79,109,.35)');
+  if(skillSel){const sk=SK[skillSel];for(const [x,y] of cellsWithin(h.x,h.y,skRange(h,sk)))if(validTarget(S,h,skillSel,x,y))hl.set(I(x,y),'rgba(255,79,109,.35)');
     if(hover>=0){const hx=hover%W,hy=(hover/W)|0;if(validTarget(S,h,skillSel,hx,hy)&&sk.aoe){aoe=cellsWithin(hx,hy,sk.aoe).map(c=>I(c[0],c[1])).filter(i=>mapOf(S).t[i])}}}
   else if(mine(h)&&!h.down&&canAct(S,who())){const P=paths(S,h);for(let i=0;i<W*H;i++)if(P.d[i]>0&&canEnd(S,i%W,(i/W)|0,h)){hl.set(i,S.mode==='combat'?'rgba(79,209,197,.24)':'rgba(79,209,197,.13)')}
     if(hover>=0&&P.d[hover]>0){path=[];for(let c=hover;c>=0;c=P.p[c])path.unshift(c)}}
@@ -549,13 +660,53 @@ function render(){if(!S)return;
   ensureSel();V=S.phase==='play'?vis(S):new Set([...S.seen].map((c,i)=>c==='1'?i:-1).filter(i=>i>=0));if(!G)fitMap();
   $('#gfloor').textContent=`Floor ${S.floor} of ${FLOORS}`;const gm=$('#gmode');gm.textContent=S.mode==='combat'?`Combat · round ${S.round}`:'Exploring';gm.className='pill'+(S.mode==='combat'?' c':'');
   $('#gcode').textContent=S.solo?`${S.heroes.length} heroes`:`Code ${String(S.code).toUpperCase()} · ${S.heroes.length} heroes`;
-  renderSide();redraw();
+  renderSide();renderFind();redraw();
   const ov=$('#over');ov.hidden=!(S.phase==='won'||S.phase==='lost');if(!ov.hidden){$('#ovt').textContent=S.phase==='won'?'Victory':'Defeated';$('#ovp').textContent=S.phase==='won'?'The Bone Warden is dust. Gather the party for another descent through a new dungeon.':`The party fell on floor ${S.floor}. Regroup and try a fresh dungeon.`}}
 function bar(fr,col){const b=el('div','hpb'),i=el('i');i.style.width=clamp(fr*100,0,100)+'%';if(col)i.style.background=col;b.append(i);return b}
-function renderSide(){const h=selHero(),sc=$('#selcard'),ac=$('#actions'),tb=$('#turnbox');sc.replaceChildren();ac.replaceChildren();tb.replaceChildren();
+// ===== loot UI
+let dropArm=null,dropT=0,find=null;// find: the chest this player just opened, copied from S.found until dismissed
+const foundKey=()=>S.found?S.seed+':'+S.found.n:'';let lastFound='';
+function seeFound(fresh){const k=foundKey();if(k!==lastFound){lastFound=k;const h=S.found&&S.heroes.find(x=>x.id===S.found.h);if(!k)find=null;else if(!fresh&&mine(h)){find={...S.found,isNew:true}}}if(fresh||S.phase!=='play'||find&&find.tried&&!find.items.some(i=>S.bag.some(b=>b.id===i.id)))find=null}
+// Drop needs a second, separate tap within four seconds; anything else that happens disarms it
+function armDrop(id){clearTimeout(dropT);dropArm=id?{id,t:performance.now()}:null;if(id)dropT=setTimeout(()=>{dropArm=null;if(S&&S.phase!=='lobby')renderSide()},4000)}
+function closeFind(){find=null;renderFind()}
+const classList=it=>WF[it.w].cls.map(c=>CL[c].n.toLowerCase()+'s').join(' and ');
+const cant=(h,it)=>h&&!canUse(h,it)?`${CL[h.cls].n}s can’t use this. It suits ${has(WF,it.w)?classList(it):'no one here'}.`:'';
+// Why gear can't be changed right now, or ''
+const gearLock=h=>S.phase!=='play'?'The run is over.':S.mode==='combat'?'Gear can be changed once the fight is over.':!mine(h)?'Select one of your heroes to change gear.':'';
+function compare(it,old){const p=el('div','cmp');p.append(el('span','note',old?`Against ${old.n}: `:'Slot is empty: '));
+  const d=Object.keys(ST).map(k=>[k,(it.st[k]||0)-(old&&old.st[k]||0)]).filter(x=>x[1]);
+  if(!d.length)p.append(el('span','','no difference'));d.forEach(([k,v],i)=>{if(i)p.append(', ');p.append(el('span',v>0?'plus':'minus',statTxt(k,v)))});return p}
+function itemInfo(it){const d=el('div');d.append(el('b','r'+it.rar,it.n),el('small','',itemKind(it)+' · level '+it.ilvl),el('span','',itemTxt(it)));return d}
+const smBtn=(t,ghost,fk,fn)=>{const b=el('button','btn sm'+(ghost?' ghost':''),t);b.type='button';b.dataset.fk=fk;b.onclick=fn;return b};
+function renderGear(h,box){for(const s of SLOTS){const it=h.eq[s],g=el('div','gear'+(it?'':' none')),name=s[0].toUpperCase()+s.slice(1);
+    if(!it){g.append(el('div','',name+': empty'));box.append(g);continue}
+    g.append(itemInfo(it));if(mine(h)&&S.phase==='play'){const b=smBtn('Take off',true,'off'+s,()=>act({t:'unequip',h:h.id,slot:s}));b.setAttribute('aria-label','Take off '+it.n);b.disabled=!!gearLock(h)||S.bag.length>=BAG;g.append(b)}box.append(g)}}
+function renderBag(){const h=selHero(),box=$('#bag'),lock=h?gearLock(h):'';box.replaceChildren();$('#bagt').textContent=`Bag · ${S.bag.length} of ${BAG}`;
+  if(!S.bag.length){box.append(el('p','note','Empty. Chests and fallen foes hold gear.'));return}
+  if(lock)box.append(el('p','note',lock));
+  for(const it of S.bag.slice().reverse()){const c=el('div','item'),no=cant(h,it),bt=el('div','ibtns');c.append(itemInfo(it));
+    if(no)c.append(el('div','note',no));else if(h)c.append(compare(it,h.eq[it.slot]));
+    const e=smBtn('Equip',false,'eq'+it.id,()=>act({t:'equip',h:h.id,id:it.id}));e.setAttribute('aria-label','Equip '+it.n+(h?' on '+h.name:''));e.disabled=!h||!!lock||!!no;
+    const armed=!!dropArm&&dropArm.id===it.id,d=smBtn(armed?'Tap again to drop':'Drop',true,'dr'+it.id,()=>{if(!armed){armDrop(it.id);renderSide()}else if(!busy&&performance.now()-dropArm.t>400){armDrop(null);act({t:'drop',id:it.id})}});d.disabled=S.phase!=='play'||S.mode==='combat'||!S.heroes.some(mine);if(!armed)d.setAttribute('aria-label','Drop '+it.n);
+    bt.append(e,d);c.append(bt);box.append(c)}}
+function renderFind(){const box=$('#find'),h=find&&S.phase==='play'&&S.heroes.find(x=>x.id===find.h);box.hidden=!h;if(!h){box.replaceChildren();return}
+  const had=box.contains(document.activeElement),lock=gearLock(h);let left=0;box.replaceChildren();const t=el('h3','',`${h.name} opened a chest`);t.id='findt';box.append(t);
+  const open=find.items.filter(it=>S.bag.some(b=>b.id===it.id));
+  for(const it of find.items){const c=el('div','item'),by=S.heroes.find(x=>x.eq[it.slot]&&x.eq[it.slot].id===it.id),no=cant(h,it);c.append(itemInfo(it));
+    if(by)c.append(el('div','plus',find.eq.includes(it.id)&&by===h?`Equipped right away, because the ${it.slot} slot was empty.`:`${by.name} is wearing it.`));
+    else if(!open.includes(it))c.append(el('div','note',find.lost.includes(it.id)?'The bag was full, so it was left behind.':'It is no longer in the bag.'));
+    else if(no)c.append(el('div','note',no+' It is in the bag.'));
+    else{left++;c.append(compare(it,h.eq[it.slot]));const b=smBtn('Equip now',false,'fe'+it.id,()=>{find.tried=true;act({t:'equip',h:h.id,id:it.id})});b.disabled=!!lock;const bt=el('div','ibtns');bt.append(b);if(lock)bt.append(el('span','note',lock));c.append(bt)}
+    box.append(c)}
+  const bt=el('div','ibtns');bt.append(smBtn(left?'Keep in the bag':'Close',true,'close',closeFind));box.append(bt);
+  if(find.isNew||had){find.isNew=false;box.focus({preventScroll:true})}}
+
+function renderSide(){const fk=document.activeElement&&document.activeElement.dataset.fk;drawSide();renderBag();if(fk){const b=[...document.querySelectorAll('.side [data-fk]')].find(x=>x.dataset.fk===fk);if(b)b.focus({preventScroll:true})}}
+function drawSide(){const h=selHero(),sc=$('#selcard'),ac=$('#actions'),tb=$('#turnbox');sc.replaceChildren();ac.replaceChildren();tb.replaceChildren();
   let hint='';
   if(h){const c=el('div','sel');c.append(spriteCanvas(h.cls,5),el('b','',h.name),el('span','note',`Level ${h.lvl} ${CL[h.cls].n} · ${S.solo?'yours':mine(h)?'yours':'ally’s'}`));const hb=el('div');hb.append(bar(h.hp/h.mhp),el('small','note',` ${h.hp}/${h.mhp} HP${h.down?' · fallen':''}`));c.append(hb);sc.append(c);
-    const st=el('div','stats');[`Power ${h.pow}`,`Armor ${h.arm+(h.st.guard?2:0)}`,S.mode==='combat'?`AP ${h.ap}/2`:null,S.mode==='combat'?`Move ${h.mp}/${h.mv}`:`Move ${h.mv}`,h.st.taunt?'Taunting':null,...h.items].filter(Boolean).forEach(t=>st.append(el('span','chip',t)));sc.append(st)}
+    const st=el('div','stats');[`Power ${h.pow}`,`Armor ${h.arm+(h.st.guard?2:0)}`,S.mode==='combat'?`AP ${h.ap}/2`:null,S.mode==='combat'?`Move ${h.mp}/${h.mv}`:`Move ${h.mv}`,h.st.taunt?'Taunting':null,gear(h,'crit')?`Crit ${gear(h,'crit')}%`:null,gear(h,'leech')?`Lifesteal ${gear(h,'leech')}%`:null,...h.items].filter(Boolean).forEach(t=>st.append(el('span','chip',t)));sc.append(st);renderGear(h,sc)}
   if(h&&mine(h)&&S.phase==='play'){
     if(h.down)hint='This hero has fallen. An ally can revive them, or they rise when the fight ends.';
     else if(S.mode==='combat'){
@@ -570,7 +721,7 @@ function renderSide(){const h=selHero(),sc=$('#selcard'),ac=$('#actions'),tb=$('
     else{if(os.length>1)tb.append(el('div','note',`${rd} of ${os.length} players have ended their turn.`));const e=el('button','btn','End turn');e.onclick=()=>{skillSel=null;act({t:'end'})};tb.append(e)}
     tb.className='turn'}else tb.className='';
   $('#hint').textContent=hint;
-  const pb=$('#party');pb.replaceChildren();for(const x of S.heroes){const r=el('div','prow'+(x.id===sel?' on':'')+(x.down?' dn':''));const d=el('i');d.style.background=ownerColor(S,x.owner);const t=el('div');t.append(el('div','',x.name===CL[x.cls].n?x.name:`${x.name} · ${CL[x.cls].n}`),bar(x.hp/x.mhp));r.append(d,t,el('span','note',S.mode==='combat'&&!x.down?`${x.ap} AP${S.ready[x.owner]?' ✓':''}`:x.down?'fallen':`${x.hp} HP`));r.onclick=()=>{sel=x.id;skillSel=null;render()};pb.append(r)}
+  const pb=$('#party');pb.replaceChildren();for(const x of S.heroes){const r=el('div','prow'+(x.id===sel?' on':'')+(x.down?' dn':''));const d=el('i');d.style.background=ownerColor(S,x.owner);const t=el('div');t.append(el('div','',x.name===CL[x.cls].n?x.name:`${x.name} · ${CL[x.cls].n}`),bar(x.hp/x.mhp));r.append(d,t,el('span','note',S.mode==='combat'&&!x.down?`${x.ap} AP${S.ready[x.owner]?' ✓':''}`:x.down?'fallen':`${x.hp} HP`));r.onclick=()=>{sel=x.id;skillSel=null;armDrop(null);render()};pb.append(r)}
   const lg=$('#log');lg.replaceChildren();S.log.slice(-18).reverse().forEach(l=>lg.append(el('li',l.k,l.t)))}
 
 // ===== input
@@ -579,11 +730,12 @@ cv.addEventListener('mousemove',e=>{if(!G)return;const c=cellAt(cv,G,e);if(c!==h
 cv.addEventListener('mouseleave',()=>{hover=-1;redraw()});
 cv.addEventListener('click',e=>{if(!S||S.phase!=='play'||!G)return;const c=cellAt(cv,G,e);if(c<0)return;const x=c%W,y=(c/W)|0,h=selHero();
   if(skillSel&&h){if(validTarget(S,h,skillSel,x,y)){const s=skillSel;skillSel=null;act({t:'skill',h:h.id,s,x,y})}else{skillSel=null;renderSide();redraw()}return}
-  const o=heroAt(S,x,y);if(o&&o!==h){sel=o.id;render();return}
+  const o=heroAt(S,x,y);if(o&&o!==h){sel=o.id;armDrop(null);render();return}
   if(h&&mine(h)&&!h.down){const P=paths(S,h);if(P.d[c]>0&&canEnd(S,x,y,h))act({t:'move',h:h.id,x,y})}});
 cv.addEventListener('contextmenu',e=>{if(skillSel){e.preventDefault();skillSel=null;renderSide();redraw()}});
 document.addEventListener('keydown',e=>{if(!S||S.phase!=='play'||e.target.closest('input'))return;const h=selHero();
-  if(e.key==='Escape'){skillSel=null;renderSide();redraw()}
+  if(e.key==='Escape'&&find)closeFind();
+  else if(e.key==='Escape'){skillSel=null;armDrop(null);renderSide();redraw()}
   else if(/^[1-4]$/.test(e.key)&&h&&mine(h)){const id=[...CL[h.cls].sk,'revive'][+e.key-1];if(skillOk(S,h,id)&&canAct(S,who())){if(SK[id].tg==='self')act({t:'skill',h:h.id,s:id,x:h.x,y:h.y});else{skillSel=id;renderSide();redraw()}}}});
 new ResizeObserver(()=>{if(S&&S.phase!=='lobby'&&!$('#game').hidden){fitMap();redraw()}}).observe($('#mapw'));
 new ResizeObserver(()=>{if(!$('#home').hidden)drawPreview()}).observe($('.pvw'));
