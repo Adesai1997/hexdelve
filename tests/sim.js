@@ -7,7 +7,7 @@ const seedAll=s=>{Math.random=L.Math.random=L.rng(s)};// dice for the bot and fo
 // What must hold after every action
 function check(S,a){if(S.phase!=='play')return;const at=new Set(),m=L.mapOf(S),bad=t=>{throw new Error(`${t} after ${JSON.stringify(a)} on floor ${S.floor}, seed ${S.seed}`)};
   for(const u of[...S.heroes.filter(h=>!h.down),...S.foes]){const k=I(u.x,u.y);if(at.has(k))bad('two living units on hex '+u.x+','+u.y);at.add(k);if(!m.t[k])bad('a unit inside a wall');if(!(u.hp>0))bad('a living unit without health')}
-  for(const h of S.heroes)if(h.down&&(h.hp!==0||!m.t[I(h.x,h.y)]))bad('a broken fallen hero');if(S.mode==='explore'&&S.heroes.some(h=>h.down))bad('a fallen hero outside combat')}
+  for(const h of S.heroes)if(h.down&&(h.hp!==0||!m.t[I(h.x,h.y)]))bad('a broken fallen hero');if(S.mode==='explore'&&S.heroes.some(h=>h.down))bad('a fallen hero outside combat');if(S.heroes.every(h=>h.down))bad('the run goes on with nobody standing');if(S.mode==='combat'&&!S.foes.some(f=>f.awake))bad('a fight without foes')}
 function bot(S,uid){const mine=S.heroes.filter(h=>h.owner===uid&&!h.down);
   if(S.mode==='explore'){for(const h of mine)for(const it of S.bag)if(L.canUse(h,it)&&L.worth(it)>L.worth(h.eq[it.slot]))return{t:'equip',h:h.id,id:it.id};
     for(const h of mine){const st=S.loot.find(l=>l.k==='stairs');if(st&&h.x===st.x&&h.y===st.y){S._em=0;return{t:'descend',h:h.id}}}
