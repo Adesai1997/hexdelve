@@ -1,0 +1,318 @@
+# Plays online co-op in headless Chromium: separate browser profiles, one shared store that follows the `db` contract 0.2.110. Usage: python3 tests/online.py [case ...]
+# The store is a stand-in. It shows that the page copes with what the contract allows, not that the platform behaves this way. SHORTEN=0: renewing a lease never shortens it
+import asyncio, contextvars, json, math, os, pathlib, random, re, subprocess, sys, time
+from playwright.async_api import async_playwright, Error as PWError
+HERE=pathlib.Path(__file__).resolve().parent; HTML=pathlib.Path(os.environ.get('PAGE',HERE.parent/'index.html')).read_text(encoding='utf-8'); URL='http://hexdelve.test/'
+SHORTEN=os.environ.get('SHORTEN','1')=='1'; random.seed(7)
+# The page keeps its state to itself, so the copy under test hands out a few names. Nothing else is changed
+HOOK="window.T={S:()=>S,busy:()=>!!busy,act,paths,canEnd,validTarget,skillOk,SK,CL,cellsWithin,skRange,live,W,H};\n"
+at=HTML.index('// ===== start:'); HTML=HTML[:at]+HOOK+HTML[at:]
+class DbError(Exception):
+    def __init__(s,code): super().__init__(code); s.code=code
+
+class Store:
+    """Documents, leases and listeners. Every reply takes a while, and faults can be set per client"""
+    def __init__(s): s.docs={}; s.vers={}; s.leases={}; s.subs=[]; s.faults=[]; s.calls=[]; s.down=set(); s.ro=set(); s.overlap=[]; s.writing={}; s.cache={}; s.log=[]; s.open={}
+    def lag(s): return random.uniform(.008,.03)
+    # op: acquire, get or set. kind: throw (code), slow (wait, then do it), hang (never answers), lost (done, but the reply is an error), stale (get: an unconfirmed copy)
+    def fault(s,who,op,kind,times=1,**k): s.faults.append(dict(who=who,op=op,kind=kind,times=times,**k))
+    def take(s,who,op):
+        for f in s.faults:
+            if f['who']==who and f['op']==op and f['times']>0: f['times']-=1; return f
+        return {}
+    async def call(s,who,op,path,arg):
+        s.calls.append((time.time(),who,op,path)); f=s.take(who,op)
+        if op=='set':
+            if s.writing.get((who,path)): s.overlap.append((who,path))
+            s.writing[who,path]=s.writing.get((who,path),0)+1
+        s.open[who]=s.open.get(who,0)+1
+        try:
+            await asyncio.sleep(s.lag()); t=time.time()
+            while who in s.down:
+                if time.time()-t>1.2 and op!='get': raise DbError('unavailable')
+                await asyncio.sleep(.05)
+            if f.get('kind')=='hang': await asyncio.sleep(1e4)
+            if f.get('kind')=='throw': raise DbError(f.get('code','unavailable'))
+            if f.get('kind')=='slow': await asyncio.sleep(f['wait'])
+            out=s.run(who,op,path,arg)
+            if f.get('kind')=='lost': raise DbError('unavailable')
+            if f.get('kind')=='stale': out['fromCache']=True
+            await asyncio.sleep(s.lag()); return {'ok':out}
+        except DbError as e: return {'code':e.code}
+        finally:
+            s.open[who]-=1
+            if op=='set': s.writing[who,path]-=1
+    def run(s,who,op,path,arg):
+        if op=='get': return s.snap(path)
+        if who in s.ro: raise DbError('invalid_argument')
+        if op=='set': s.put(path,arg,who); return None
+        assert op=='acquire' and isinstance(arg.get('holder'),str) and arg['holder']; ttl=min(600000,max(1000,arg.get('ttlMs') or 30000))/1000; now=time.time(); l=s.leases.get(path); iso=lambda t:time.strftime('%Y-%m-%dT%H:%M:%S',time.gmtime(t))+'.%03dZ'%(t%1*1000)
+        if l and l[1]>now and l[0]!=arg['holder']: return {'acquired':False,'expiresAt':iso(l[1])}
+        end=now+ttl
+        if l and l[0]==arg['holder'] and not SHORTEN: end=max(end,l[1])
+        s.leases[path]=(arg['holder'],end); s.vers[path]=s.vers.get(path,0)+1; s.log.append((who,'lease',s.vers[path])); return {'acquired':True,'version':s.vers[path],'expiresAt':iso(end),'holder':arg['holder']}
+    def snap(s,path): return {'id':path.split('/')[-1],'exists':path in s.docs,'data':s.docs.get(path),'fromCache':False}
+    def put(s,path,data,who='test'):
+        raw=json.dumps(data); assert len(raw)<=256*1024
+        if data is None: s.docs.pop(path,None)
+        else: s.docs[path]=json.loads(raw); s.log.append((who,'set',data.get('rev'),data.get('f')))
+        for x in list(s.subs):
+            if x['path']==path or x['path']==path.split('/')[0]: s.send(x)
+    def answer(s,x):
+        if '/' in x['path']: return s.snap(x['path'])
+        q=x['q']; ds=[(k,v) for k,v in sorted(s.docs.items()) if k.startswith(x['path']+'/') and all(v.get(f)==val for f,_,val in q['where'])]
+        if q['order']: ds.sort(key=lambda d:d[1].get(q['order'][0]) or 0,reverse=q['order'][1]=='desc')
+        return {'docs':[s.snap(k) for k,_ in ds[:q['limit']]]}
+    def send(s,x,snap=None,wait=None): x['q_'].put_nowait((time.time()+(s.lag() if wait is None else wait),snap))
+    async def pump(s,x):# in order, the newest state at the time of delivery, and silent while the client is offline
+        try:
+            while True:
+                due,snap=await x['q_'].get(); await asyncio.sleep(max(0,due-time.time()))
+                while x['who'] in s.down: await asyncio.sleep(.05)
+                await x['page'].evaluate("([i,v])=>window.__deliver&&window.__deliver(i,v)",[x['id'],snap or s.answer(x)])
+        except PWError: s.subs=[y for y in s.subs if y is not x]
+    def sub(s,page,who,id,path,q):
+        x=dict(page=page,who=who,id=id,path=path,q=q,q_=asyncio.Queue()); s.subs.append(x); c=s.cache.get((who,path))
+        if c: s.send(x,dict(c,fromCache=True),0)
+        s.send(x); x['task']=asyncio.ensure_future(s.pump(x))
+    def unsub(s,page,id):
+        for x in list(s.subs):
+            if x['page']==page and x['id']==id: s.subs.remove(x); x['task'].cancel()
+    async def end(s,who,code):# a listener's one terminal error
+        for x in list(s.subs):
+            if x['who']==who and '/' in x['path']: s.subs.remove(x); x['task'].cancel(); await x['page'].evaluate("([i,c])=>window.__fail(i,c)",[x['id'],code])
+# The page's side of it: frozen snapshots, latency compensation, paths checked when a ref is built, plain JSON bodies
+SHIM="""(()=>{window.__said=[];document.addEventListener('DOMContentLoaded',()=>document.querySelectorAll('.net').forEach((e,i)=>i||new MutationObserver(()=>window.__said.push(e.textContent)).observe(e,{childList:true,characterData:true,subtree:true})));
+const CFG=__CFG__,jump=+(sessionStorage.jump||0);let skew=jump;const pn=performance.now.bind(performance),dn=Date.now;performance.now=()=>pn()+skew;Date.now=()=>dn()+skew;window.__skip=ms=>{skew+=ms};
+let a=CFG.seed;Math.random=()=>{a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296};
+const freeze=o=>{if(o&&typeof o==='object'){Object.values(o).forEach(freeze);Object.freeze(o)}return o},subs=new Map();let n=0;
+const snap=(s,pend)=>{const d=freeze(s.data||undefined);return Object.freeze({id:s.id,exists:!!s.exists,data:()=>d,metadata:Object.freeze({fromCache:!!s.fromCache,hasPendingWrites:!!pend})})};
+const check=(p,even)=>{if(typeof p!=='string')throw new TypeError('path must be a string');const g=p.split('/');if(!g.every(x=>/^[\\w\\-.~:@+]{1,200}$/.test(x)&&x!=='.'&&x!=='..')||(g.length%2===0)!==even)throw new TypeError('bad path '+p);return p};
+const plain=(o,d)=>{if(d>32)return false;if(o===null||typeof o==='string'||typeof o==='boolean')return true;if(typeof o==='number')return Number.isFinite(o);if(typeof o!=='object')return false;const p=Object.getPrototypeOf(o);return(Array.isArray(o)||p===Object.prototype)&&Object.values(o).every(x=>plain(x,d+1))};
+const call=async(op,p,x)=>{const r=await window.__call(op,p,x===undefined?null:x);if(r.code)throw Object.freeze({code:r.code,message:'mock'});return r.ok};
+window.__deliver=(i,v)=>{const s=subs.get(i);if(!s)return;if(v.docs){const docs=v.docs.map(d=>snap(d));s.next(Object.freeze({docs:Object.freeze(docs),size:docs.length,empty:!docs.length,docChanges:()=>[],metadata:{fromCache:false,hasPendingWrites:false}}));return}s.last=v;s.next(snap(v))};
+window.__fail=(i,c)=>{const s=subs.get(i);subs.delete(i);if(s)s.error?s.error({code:c,message:'mock'}):window.__bad('listener died without a handler')};
+const listen=(p,q,next,error)=>{const i=++n;subs.set(i,{p,next,error});window.__sub(i,p,q);return()=>{if(subs.delete(i))window.__unsub(i)}};
+const same=p=>[...subs.values()].filter(s=>s.p===p);
+const doc=p=>{check(p,true);return Object.freeze({id:p.split('/').pop(),path:p,get:async()=>snap(await call('get',p)),
+  set:async d=>{if(!d||Array.isArray(d)||!plain(d,1)||JSON.stringify(d).length>262144){window.__bad('a body that is not plain JSON, or too big');throw{code:'transform_error',message:'mock'}}const body=JSON.parse(JSON.stringify(d)),own=same(p);await null;own.forEach(s=>s.next(snap({id:p,exists:true,data:body},true)));
+    try{await call('set',p,body)}catch(e){same(p).forEach(s=>s.last&&s.next(snap(s.last)));throw e}},
+  acquire:async o=>call('acquire',p,o),onSnapshot:(f,e)=>listen(p,null,f,e)})};
+const query=(p,q)=>Object.freeze({where:(f,o,v)=>query(p,{...q,where:[...q.where,[f,o,v]]}),orderBy:(f,d)=>query(p,{...q,order:[f,d||'asc']}),limit:l=>query(p,{...q,limit:l}),onSnapshot:(f,e)=>listen(p,q,f,e)});
+const db=Object.freeze({doc,collection:p=>query(check(p,false),{where:[],order:null,limit:1000})});
+const user=Object.freeze({id:async()=>CFG.id,can:async()=>CFG.can,isOwner:async()=>false,canEdit:async()=>false});
+const got={};window.claude=Object.freeze({use:k=>got[k]||(got[k]=new Promise(ok=>{if(CFG.use==='never')return;setTimeout(()=>ok(CFG.use==='null'?null:k==='db'?db:k==='user'?user:null),CFG.late||5)}))})})()"""
+
+# Every case has a store of its own. Cases run side by side, so it hangs on the task
+NOW=contextvars.ContextVar('store'); errs=[]; B=None; stores=[]
+class Mine:
+    def __getattr__(s,k): return getattr(NOW.get(),k)
+    def __setattr__(s,k,v): setattr(NOW.get(),k,v)
+st=Mine()
+async def browser_page(who,size=(1280,860),can=True,**cfg):
+    st=NOW.get(); ctx=await B.new_context(viewport={'width':size[0],'height':size[1]},has_touch=size[0]<500,is_mobile=size[0]<500); pg=await ctx.new_page(); pg.who=who; pg.set_default_timeout(6000)
+    pg.on('pageerror',lambda e:errs.append(f'{who}: {e}')); pg.on('console',lambda m:errs.append(f'{who}: console {m.text}') if m.type=='error' and 'Failed to load resource' not in m.text else None)
+    await ctx.route('**/*',lambda r:r.fulfill(body=HTML,content_type='text/html') if r.request.url.startswith(URL) else r.abort())
+    await ctx.expose_function('__call',lambda op,p,x:st.call(who,op,p,x)); await ctx.expose_function('__sub',lambda i,p,q:st.sub(pg,who,i,p,q)); await ctx.expose_function('__unsub',lambda i:st.unsub(pg,i)); await ctx.expose_function('__bad',lambda x:errs.append(f'{who}: {x}'))
+    pg.on('framenavigated',lambda f:[st.unsub(pg,x['id']) for x in list(st.subs) if x['page']==pg] if f.url.split('#')[0]!=getattr(pg,'at','') else setattr(pg,'at',f.url.split('#')[0]))
+    await ctx.add_init_script(SHIM.replace('__CFG__',json.dumps(dict(id=who,can=can,seed=sum(map(ord,who))*7919,**cfg)))); return pg
+async def S(pg): return await pg.evaluate("()=>T.S()")
+def D(c): return st.docs.get('g/'+c)
+def view(s): return {k:v for k,v in s.items()}
+async def until(f,what,t=6):
+    e=time.time()+t
+    while True:
+        v=f(); v=await v if asyncio.iscoroutine(v) else v
+        if v: return v
+        assert time.time()<e,'timed out: '+(what() if callable(what) else what); await asyncio.sleep(.03)
+# Every page shows exactly what the store holds, nobody is still saving, and no action was counted twice
+async def converged(c,*pgs,t=8):
+    async def ok(): return all([(await pg.evaluate("()=>!T.busy()&&JSON.stringify(T.S())")) and view(await S(pg))==view(D(c)) for pg in pgs])
+    await until(ok,lambda:f'{c} did not converge, store rev {D(c)["rev"]} f {D(c)["f"]}, log {st.log[-12:]}',t); await asyncio.sleep(.15); assert await ok()
+    d=D(c); assert len(set(d['did']))==len(d['did']),'an action was applied twice'; return d
+async def cell(pg,x,y):
+    await pg.evaluate("""([x,y])=>{const c=document.querySelector('#cv'),r=c.getBoundingClientRect(),q=Math.sqrt(3),s=r.width/(1.8+q*26.5);c.dispatchEvent(new MouseEvent('click',{clientX:r.left+.9*s+s*q*(x+.5*(y&1))+s*q/2,clientY:r.top+.9*s+s+1.5*s*y,bubbles:true}))}""",[x,y])
+async def net(pg): return await pg.evaluate("()=>{const e=[...document.querySelectorAll('.net')].find(e=>e.offsetParent||e.getClientRects().length);return e?e.textContent:''}")
+async def sees(pg,text,t=6): await until(lambda:_has(pg,text),lambda:f'{pg.who} never said {text!r}',t)
+async def _has(pg,text): return await pg.evaluate("t=>{const i=window.__said.findIndex(x=>x.includes(t));if(i>=0)window.__said.splice(0,i+1);return i>=0}",text)
+async def toast(pg,text): await until(lambda:pg.evaluate("t=>{const e=document.querySelector('#toast');return !e.hidden&&e.textContent.includes(t)}",text),f'no toast {text!r}')
+def node(js): return json.loads(subprocess.run(['node','-e',"const L=require('./logic.js'),{W,H,I}=L;"+js],cwd=HERE,capture_output=True,text=True,check=True).stdout)
+# A fight in the first room of a fixed map. heroes: class, name, owner. One goblin that can take a lot, next to the first hero
+def fight(c,heroes,rev=10):
+    return node("""const S=L.newState(%s,'x');for(const [c,n,o] of %s)L.apply(S,o,{t:'add',cls:c,name:n});L.apply(S,'x0',{t:'x'});L.apply(S,S.heroes[0].owner,{t:'start'});S.seed=S.lseed=77;S.log=[];S.fx=[];S.rev=%d;S.at=Date.now();
+      const cs=L.mapOf(S).rooms[0].cells,a=cs[0],n=cs.filter(([x,y])=>L.hd(x,y,...a)===1),free=[a,...n.slice(1),...cs.filter(([x,y])=>L.hd(x,y,...a)>1)];S.loot=[];S.seen='1'.repeat(W*H);S.mode='combat';S.round=1;S.ready={};S.heroes.forEach((h,i)=>{h.ap=2;h.mp=h.mv;h.cd={};[h.x,h.y]=free[i]});
+      S.foes=[{id:'f',kind:'goblin',x:n[0][0],y:n[0][1],hp:90,mhp:90,dmg:1,arm:0,awake:true,g:1,st:{}}];console.log(JSON.stringify(S))"""%(json.dumps(c),json.dumps(heroes),rev))
+async def join(c,*pgs):
+    for pg in pgs: await pg.evaluate("h=>{location.hash=h}",'party-'+c) if pg.url.startswith(URL) else await pg.goto(URL+'#party-'+c)
+    for pg in pgs: await until(lambda:pg.evaluate("c=>!!T.S()&&T.S().code===c&&!T.S().solo",c),f'{pg.who} could not open {c}')
+TWO=[['knight','Brann','ann'],['cleric','Tove','bob']]
+async def party(c,*pgs,heroes=TWO,edit=None):
+    s=fight(c,heroes)
+    if edit: edit(s)
+    st.put('g/'+c,s); await join(c,*pgs); return s
+# One step that is always legal for that player's hero: the first hex they can reach. Returns what to click
+async def stepcell(pg,i): return await pg.evaluate("i=>{const s=T.S(),h=s.heroes[i],P=T.paths(s,h),k=P.d.findIndex((d,k)=>d===1&&T.canEnd(s,k%T.W,k/T.W|0,h));return k<0?null:[k%T.W,k/T.W|0]}",i)
+async def strike(pg): await pg.click('[data-fk=skstrike]'); f=(await S(pg))['foes'][0]; await cell(pg,f['x'],f['y'])
+async def idle(pg): await until(lambda:pg.evaluate("()=>!T.busy()"),f'{pg.who} is stuck saving',20)
+
+# ---------------- the whole evening, through the buttons
+async def flow():
+    a=await browser_page('ann'); b=await browser_page('bob',(375,780)); await a.goto(URL); await b.goto(URL)
+    await until(lambda:a.evaluate("()=>document.querySelector('#netnote').textContent.startsWith('Online')"),'never online'); await a.click('#newp'); await a.wait_for_selector('#lobby:not([hidden])'); c=(await a.text_content('#lcode')).lower()
+    await until(lambda:b.evaluate("c=>document.querySelector('#open').textContent.includes(c)",c.upper()),'the open party is not listed'); await b.fill('#joinc',c); await b.tap('#joinf button'); await b.wait_for_selector('#lobby:not([hidden])')
+    await a.click('.cls[data-k=knight]'); await a.fill('#hname','Brann'); await b.tap('.cls[data-k=cleric]'); await b.fill('#hname','Tove'); await asyncio.gather(a.click('#addb'),b.tap('#addb')); await until(lambda:len(D(c)['heroes'])==2,'both heroes must join'); await converged(c,a,b)
+    assert await a.input_value('#hname')=='' and {h['owner'] for h in D(c)['heroes']}=={'ann','bob'}; await b.click('#startb'); await until(lambda:D(c)['phase']=='play','never started'); await converged(c,a,b); assert await a.locator('#game').is_visible()
+    ix={h['owner']:i for i,h in enumerate(D(c)['heroes'])}; A,Bo=ix['ann'],ix['bob']
+    # both walk at once
+    if D(c)['mode']=='explore': await asyncio.gather(*[cell(p,*await stepcell(p,i)) for p,i in((a,A),(b,Bo))]); await asyncio.gather(idle(a),idle(b)); await converged(c,a,b)
+    # on to a chest next to the knight: found by one, in the bag for both
+    def stage(js): s=node("const S=%s,m=L.mapOf(S),A=%d,B=%d,near=(x,y)=>L.cellsWithin(x,y,1).filter(([a,b])=>m.t[I(a,b)]&&L.hd(a,b,x,y)===1),put=(u,[x,y])=>{u.x=x;u.y=y};S.rev++;S.fx=[];%s;console.log(JSON.stringify(S))"%(json.dumps(D(c)),A,Bo,js)); st.put('g/'+c,s); return s
+    s=stage("S.foes=[];S.mode='explore';const r=m.rooms[0];S.loot=S.loot.filter(l=>l.k==='stairs');S.loot.push({k:'chest',x:r.x,y:r.y});S.heroes[A].eq.weapon=L.genItem(L.rng(3),1,{id:'w0',slot:'weapon',cls:'knight',min:1});S.heroes[A].eq.armor=L.genItem(L.rng(3),1,{id:'w1',slot:'armor'});S.heroes[A].eq.trinket=L.genItem(L.rng(3),1,{id:'w2',slot:'trinket'});const n=near(r.x,r.y);put(S.heroes[A],n[0]);put(S.heroes[B],n[2]);S.seen='1'.repeat(W*H)")
+    await converged(c,a,b); l=s['loot'][-1]; await cell(a,l['x'],l['y']); await a.wait_for_selector('#find:not([hidden])'); d=await converged(c,a,b); assert len(d['bag'])==1 and await b.locator('#find').is_hidden() and 'Bag · 1' in await b.text_content('#bagt'); await a.click('#find [data-fk=close]')
+    stage("S.bag.push(L.genItem(L.rng(5),1,{id:'z0',slot:'armor'}))"); await converged(c,a,b); await a.click('#bag [data-fk=eqz0]'); await until(lambda:D(c)['heroes'][A]['eq']['armor']['id']=='z0','equip'); await converged(c,a,b); assert 'Bag · 2' in await b.text_content('#bagt')
+    # a fight: both act, both end their turn, and the dungeon answers once
+    stage("const r=m.rooms[0],n=near(r.x,r.y);put(S.heroes[A],[r.x,r.y]);put(S.heroes[B],n[1]);S.mode='combat';S.round=1;S.ready={};S.heroes.forEach(h=>{h.ap=2;h.mp=h.mv;h.cd={}});S.foes=[{id:'f',kind:'goblin',x:n[0][0],y:n[0][1],hp:40,mhp:40,dmg:1,arm:0,awake:true,g:1,st:{}}]"); await converged(c,a,b)
+    await strike(a); await until(lambda:D(c)['foes'][0]['hp']<40,'strike'); await b.tap('[data-fk=sksmite]'); f=D(c)['foes'][0]; await cell(b,f['x'],f['y']); await idle(b); d=await converged(c,a,b); assert d['heroes'][A]['ap']==1 and d['heroes'][Bo]['ap']==1
+    async def endturn(p): await p.click('[data-fk=end]'); await p.wait_for_timeout(450); await p.click('[data-fk=endyes]')
+    await endturn(a); await until(lambda:D(c)['ready'].get('ann'),'ann is done'); await converged(c,a,b); t=await a.text_content('#turnbox'); assert 'Waiting for 1 more player to end their turn' in t and 'Tove' in t and 'Brann' not in t,t; assert '1 more player still to end' not in await b.text_content('#turnbox')
+    await a.screenshot(path='/tmp/hexdelve-o1_waiting_desktop.png'); await b.screenshot(path='/tmp/hexdelve-o1_partner_mobile.png',full_page=True); await endturn(b); await until(lambda:D(c)['round']==2,'round 2'); await converged(c,a,b)
+    # the stairs, pressed by both at the same moment: one floor down, not two
+    stage("S.foes=[];S.mode='explore';const s=S.loot.find(l=>l.k==='stairs');S.seen='1'.repeat(W*H);put(S.heroes[A],[s.x,s.y]);put(S.heroes[B],near(s.x,s.y)[0])"); await converged(c,a,b); await a.click('#actions .btn'); await until(lambda:D(c)['floor']==2,'floor 2'); d=await converged(c,a,b); assert all(h['lvl']==2 for h in d['heroes']) and await b.text_content('#gfloor')=='Floor 2 of 3'
+    # the Warden at his last breath, then back to the party room, pressed by both
+    stage("S.floor=3;L.populate(S);const M=L.mapOf(S),w=S.foes.find(f=>f.kind==='warden');S.foes=[w];w.hp=1;w.awake=true;S.mode='combat';S.round=1;S.ready={};S.seen='1'.repeat(W*H);const n=L.cellsWithin(w.x,w.y,1).filter(([a,b])=>M.t[I(a,b)]&&L.hd(a,b,w.x,w.y)===1);S.heroes.forEach((h,i)=>{h.ap=2;h.mp=h.mv;put(h,n[i])})"); await converged(c,a,b)
+    await strike(a); await until(lambda:D(c)['phase']=='won','the Warden must fall'); await converged(c,a,b); assert await a.text_content('#ovt')=='Victory' and await b.text_content('#ovt')=='Victory'
+    await asyncio.gather(a.click('#ovb'),b.tap('#ovb')); await asyncio.gather(idle(a),idle(b)); d=await converged(c,a,b); assert d['phase']=='lobby' and len(d['heroes'])==2 and await b.locator('#lobby').is_visible()
+    await a.click('#startb'); await until(lambda:D(c)['phase']=='play','second run'); await converged(c,a,b); await a.context.close(); await b.context.close()
+
+# ---------------- two at once
+async def together():
+    a,b=[await browser_page(w) for w in('ann','bob')]; await party('twoat',a,b); r0=D('twoat')['rev']
+    for n in range(3):
+        ps=[await stepcell(a,0),await stepcell(b,1)]; do=[(p,x) for p,x in zip((a,b),ps) if x]; await asyncio.gather(*[cell(p,*x) for p,x in do]); await asyncio.gather(idle(a),idle(b)); d=await converged('twoat',a,b)
+        for (p,x) in do:
+            h=d['heroes'][0 if p is a else 1]; assert [h['x'],h['y']]==x or ps[0]==ps[1],'a move got lost'
+    r=D('twoat')['rev']; assert r-r0>=5
+    # clicks while one is being saved are refused, and the page says so. They are not kept for later
+    box=lambda:a.evaluate("()=>['.side','.hint','#cv'].map(q=>{const r=document.querySelector(q).getBoundingClientRect();return[r.top,r.left,r.width,r.height]})"); still=await box(); st.fault('ann','set','slow',wait=1.6)
+    f=D('twoat')['foes'][0]; hp=f['hp']; await a.evaluate("()=>0"); s=D('twoat'); s['heroes'][0].update(ap=2,x=s['heroes'][0]['x']); s=node("const S=%s,f=S.foes[0],m=L.mapOf(S),h=S.heroes[0];const n=L.cellsWithin(h.x,h.y,1).filter(([x,y])=>m.t[I(x,y)]&&!L.occupied(S,x,y))[0];f.x=n[0];f.y=n[1];h.mp=3;S.rev++;S.fx=[];console.log(JSON.stringify(S))"%json.dumps(s)); st.put('g/twoat',s); await converged('twoat',a,b)
+    await strike(a); await sees(a,'Saving your move'); assert await box()==still,'the note must not move anything'; await a.screenshot(path='/tmp/hexdelve-o2_saving.png')
+    for _ in range(3): await cell(a,*(await stepcell(a,0)))
+    await sees(a,'That click was not used'); await idle(a); d=await converged('twoat',a,b); assert d['rev']==s['rev']+1 and d['foes'][0]['hp']<hp and d['heroes'][0]['mp']==3 and await net(a)=='','three refused clicks must not turn into moves'
+    # an End turn that arrives after the round has moved on does nothing
+    s=D('twoat'); await a.evaluate("r=>T.act({t:'end',r})",s['round']-1); assert (await converged('twoat',a,b))['rev']==s['rev']
+    rate=max(sum(1 for t,w,*_ in st.calls if w=='ann' and t0<=t<t0+1) for t0,w,*_ in st.calls if w=='ann'); assert rate<=30,f'{rate} calls in a second'
+    await a.context.close(); await b.context.close()
+
+# ---------------- leases
+async def leases():
+    a,b,g=[await browser_page(w) for w in('ann','bob','gus')]; await party('lease',a,b)
+    # somebody vanished while holding the lease
+    st.leases['lk/lease']=('ghost',time.time()+2.2); t=time.time(); await strike(a); await sees(a,'Waiting for another player’s move'); await until(lambda:D('lease')['foes'][0]['hp']==83,'the move must go through once the lease is over',5); assert 1.5<time.time()-t<4; await converged('lease',a,b)
+    # the next player does not wait out a lease that is done with
+    t=time.time(); await b.evaluate("()=>0"); await cell(b,*(await stepcell(b,1))); await idle(b); await converged('lease',a,b); took=time.time()-t
+    if SHORTEN: assert took<2,f'handover took {took:.1f} s'
+    # a page closed halfway: it had the lease and was reading, so nothing was written and the others only wait
+    await party('halfw',a,b); st.fault('ann','get','hang'); await strike(a); await asyncio.sleep(.2); await a.context.close(); r=D('halfw')['rev']; await cell(b,*(await stepcell(b,1))); await idle(b); d=await converged('halfw',b); assert d['rev']==r+1 and d['foes'][0]['hp']==90
+    # closed after the write was sent: it lands, once, and the page finds it there on its return
+    a=await browser_page('ann'); await join('halfw',a); st.fault('ann','set','slow',wait=.6); await strike(a); await until(lambda:st.writing.get(('ann','g/halfw')),'the write is sent'); await asyncio.sleep(.05); await a.reload(); await until(lambda:D('halfw')['foes'][0]['hp']==83,lambda:f'the write that was on its way {st.log[-6:]}'); await converged('halfw',a,b)
+    for p in(a,b,g): await p.context.close()
+# A write that takes longer than its lease and lands on top of another player's move
+async def late(close):
+    c='lateb' if close else 'latea'; a,b,g=[await browser_page(w) for w in('ann','bob','gus')]; await party(c,a,b,g); st.fault('ann','set','slow',wait=5.2); await strike(a); await asyncio.sleep(.4)
+    x=await stepcell(b,1); await cell(b,*x); await sees(b,'Waiting for another player’s move')
+    if close: await a.context.close()
+    await until(lambda:D(c)['heroes'][1]['x']==x[0] and D(c)['heroes'][1]['y']==x[1],'bob moves once the lease is over',6); await until(lambda:[s for s in st.log[-40:] if s[0]=='ann' and s[1]=='set'] and D(c)['foes'][0]['hp']==83,'the late write lands',6) if not close else await asyncio.sleep(1.6)
+    await asyncio.sleep(1.8); d=await converged(c,*([b,g] if close else [a,b,g]),t=12); h=d['heroes'][1]; assert [h['x'],h['y']]==x,'bob’s move was overwritten by an older write'
+    if not close: assert d['foes'][0]['hp']==83 and d['heroes'][0]['ap']==1,'ann’s own move must survive too, once'
+    for p in(b,g)+(() if close else (a,)): await p.context.close()
+
+# ---------------- errors
+async def errors():
+    a,b=[await browser_page(w) for w in('ann','bob')]; await party('error',a,b,edit=lambda s:s['heroes'][0].update(ap=9)); hp=90; n=0
+    for op,kind,k in(('acquire','throw',{}),('get','throw',{}),('set','throw',{}),('set','lost',{}),('get','stale',{}),('acquire','throw',{'code':'resource_exhausted'}),('set','throw',{'code':'something_new'})):
+        await until(lambda:not st.open.get('ann'),'calls still open'); st.fault('ann',op,kind,**k); await strike(a); await sees(a,'Connection trouble, trying again'); await idle(a); d=await converged('error',a,b); hp-=7; n+=1; assert d['foes'][0]['hp']==hp and d['heroes'][0]['ap']==9-n,f'{op} {kind}: not exactly once: {d["foes"][0]["hp"]} for {hp}, {d["heroes"][0]["ap"]} AP, {st.log[-8:]}, {d["log"][-3:]}'; assert await net(a)==''
+    # an answer that cannot get better is reported at once
+    st.fault('ann','set','throw',code='quota_exceeded'); await strike(a); await toast(a,'storage is full'); await idle(a); d=await converged('error',a,b); assert d['foes'][0]['hp']==hp
+    # a listener that dies is replaced, or explained
+    await st.end('ann','unavailable'); await sees(a,'Connection trouble'); await cell(b,*(await stepcell(b,1))); await idle(b); await converged('error',a,b); assert await net(a)==''
+    await st.end('ann','revoked'); await sees(a,'Reload the page'); assert (await S(a))['rev']==D('error')['rev']
+    # the party disappears
+    st.put('g/error',None); await until(lambda:b.evaluate("()=>!document.querySelector('#wait').hidden&&document.querySelector('#waitt').textContent.includes('No party called ERROR')"),'bob must be told'); await b.click('#waitb'); assert await b.locator('#home').is_visible()
+    await strike(a); await until(lambda:a.locator('#wait').is_visible(),'ann finds out when she acts'); await a.evaluate("()=>{location.hash='party-no/such'}"); await until(lambda:a.evaluate("()=>document.querySelector('#waitt').textContent.includes('not a party code')"),'bad code')
+    await a.context.close(); await b.context.close()
+# A write that never answers, and one that lands after the page has already given up on it and saved again: the move counts once either way
+async def mute():
+    a,b=[await browser_page(w) for w in('ann','bob')]; await party('mutes',a,b)
+    for f in(dict(kind='slow',wait=7.2),dict(kind='hang')):
+        hp=D('mutes')['foes'][0]['hp']; n=len(st.log); await until(lambda:not st.open.get('ann'),'calls still open'); st.fault('ann','set',**f); await strike(a); await sees(a,'Connection trouble',12); await idle(a); d=await converged('mutes',a,b); assert d['foes'][0]['hp']==hp-7
+        if f['kind']=='slow': await until(lambda:sum(1 for x in st.log[n:] if x[0]=='ann' and x[1]=='set')>1,'the first write lands after all'); await asyncio.sleep(.1); d=await converged('mutes',a,b); assert d['foes'][0]['hp']==hp-7
+    # so slow that the lease would be nearly over before the write: nothing is written under it, a longer one is asked for first
+    hp=D('mutes')['foes'][0]['hp']; s=D('mutes'); s['heroes'][0]['ap']=2; s['rev']+=1; st.put('g/mutes',s); await converged('mutes',a,b); await asyncio.sleep(.3); n=len(st.log); st.fault('ann','acquire','slow',wait=1.2); st.fault('ann','get','slow',wait=1.2); await strike(a); await idle(a); d=await converged('mutes',a,b)
+    assert d['foes'][0]['hp']==hp-7 and [x[1] for x in st.log[n:] if x[0]=='ann'][:3]==['lease','lease','set'],st.log[n:]
+    st.overlap.clear(); await a.context.close(); await b.context.close()
+# No answer at all: the page gives up by itself, and is usable all the time and afterwards
+async def silence():
+    a,b=[await browser_page(w) for w in('ann','bob')]; await party('quiet',a,b); st.fault('ann','get','hang',times=99); t=time.time(); await strike(a); await sees(a,'Connection trouble'); await a.locator('.prow').nth(1).click(); assert 'Tove' in await a.text_content('#selcard'); await toast_after(a,'nothing was saved',19); took=time.time()-t; assert took<18,took; await idle(a)
+    st.faults=[f for f in st.faults if f['who']!='ann' or f['times']<50]; await a.locator('.prow').nth(0).click(); await strike(a); await idle(a); d=await converged('quiet',a,b); assert d['foes'][0]['hp']==83
+    await a.context.close(); await b.context.close()
+async def toast_after(pg,text,t): await until(lambda:pg.evaluate("t=>{const e=document.querySelector('#toast');return !e.hidden&&e.textContent.includes(t)}",text),f'no toast {text!r}',t)
+async def offline():
+    a,b=[await browser_page(w) for w in('ann','bob')]; await party('offln',a,b); await a.context.set_offline(True); st.down.add('ann'); await sees(a,'You are offline'); x=await stepcell(b,1); await cell(b,*x); await idle(b); await strike(a); await sees(a,'Connection trouble'); assert (await S(a))['rev']<D('offln')['rev']
+    await asyncio.sleep(1.5); st.down.discard('ann'); await a.context.set_offline(False); await idle(a); d=await converged('offln',a,b,t=12); assert d['foes'][0]['hp']==83 and [d['heroes'][1]['x'],d['heroes'][1]['y']]==x and await net(a)==''
+    # leaving in the middle of a save: home stays home
+    st.fault('ann','get','slow',wait=.6); await strike(a); await a.evaluate("()=>{location.hash=''}"); await asyncio.sleep(1); assert await a.locator('#home').is_visible(); await join('offln',a); await strike(a); await idle(a); assert (await converged('offln',a,b))['foes'][0]['hp']==76
+    # a copy from an earlier visit comes first, then the real thing. An old confirmed copy out of order changes nothing
+    old=json.loads(json.dumps(D('offln'))); await cell(b,*(await stepcell(b,1))); await idle(b); await converged('offln',a,b); st.cache['ann','g/offln']=dict(id='offln',exists=True,data=old); await a.reload(); await until(lambda:a.evaluate("()=>!!T.S()"),'reload'); await converged('offln',a,b); r=D('offln')['rev']
+    x=next(x for x in st.subs if x['who']=='ann' and '/' in x['path']); st.send(x,dict(id='offln',exists=True,data=old,fromCache=False),0); await asyncio.sleep(1.8); await converged('offln',a,b); assert D('offln')['rev']==r,'a copy that is merely old must not cause a write'
+    await a.context.close(); await b.context.close()
+
+# ---------------- who may play at all
+async def access():
+    # the platform answers late, with null, or never
+    a=await browser_page('ann',late=1500); st.put('g/acces',fight('acces',TWO)); await a.goto(URL+'#party-acces'); assert await a.text_content('#waitt')=='Connecting…'; await until(lambda:a.locator('#game').is_visible(),'opens by itself'); await converged('acces',a); await a.context.close()
+    a=await browser_page('ann',use='never'); await a.goto(URL); assert 'Connecting' in await a.text_content('#netnote'); await a.click('#newp'); await toast(a,'Still connecting'); await a.click('#solo'); await a.click('#addb'); await a.click('#startb'); assert await a.locator('#game').is_visible(); await a.context.close()
+    a=await browser_page('ann',use='null'); await a.goto(URL+'#party-acces'); await until(lambda:a.evaluate("()=>document.querySelector('#waitt').textContent.includes('isn’t available')"),'null'); await a.click('#waitb'); assert 'isn’t available' in await a.text_content('#netnote'); await a.context.close()
+    # a viewer who may only read: told by the platform, or found out by the first refused write
+    st.ro|={'vic','val'}; v=await browser_page('vic',can=False); w=await browser_page('val',can=None); s=D('acces'); s['phase']='lobby'; s['rev']+=1; st.put('g/acces',s); await join('acces',v,w); n=len(st.log)
+    assert await v.locator('#addb').is_disabled() and await v.locator('#startb').is_disabled(); await w.click('#addb'); await toast(w,'read-only'); await until(lambda:w.locator('#addb').is_disabled(),'the form closes'); assert len(st.log)==n and len(D('acces')['heroes'])==2
+    # a newer state, then an older one: a viewer has no say, so after a while the page follows the store
+    s=D('acces'); t=dict(s,rev=s['rev']+5); st.put('g/acces',t); await converged('acces',v,w); st.put('g/acces',s); await converged('acces',v,w,t=9); assert not [x for x in st.log if x[0] in('vic','val')]
+    await v.context.close(); await w.context.close()
+
+# ---------------- waiting for people
+async def waiting():
+    a,b=[await browser_page(w) for w in('ann','bob')]; three=TWO+[['rogue','Sly','bob'],['mage','Ilsa','cat']]; await party('waits',a,b,heroes=three); skip=lambda p,ms:p.evaluate("m=>window.__skip(m)",ms); btn=a.locator('[data-fk=endnow]')
+    t=await b.text_content('#turnbox'); assert '2 more players still to end their turn' in t and 'Brann' in t and 'Ilsa' in t and 'Sly' not in t,t
+    await a.click('[data-fk=end]'); await a.wait_for_timeout(450); await a.click('[data-fk=endyes]'); await until(lambda:D('waits')['ready'],'ended'); await converged('waits',a,b); assert await a.locator('.wl li').all_text_contents()==['Tove, Sly','Ilsa']; assert await btn.is_disabled() and 'in 20 s' in await a.text_content('#turnbox')
+    await skip(a,12000); await until(lambda:a.evaluate("()=>/in [78] s/.test(document.querySelector('#turnbox').textContent)"),'counts down'); await cell(b,*(await stepcell(b,1))); await idle(b); await converged('waits',a,b); assert await btn.is_disabled() and re.search(r'in (20|19) s',await a.text_content('#turnbox')),'a partner who is playing starts the wait again'
+    await skip(a,21000); await until(btn.is_enabled,'the button opens',3); await a.screenshot(path='/tmp/hexdelve-o3_round.png'); await btn.click(); await until(lambda:D('waits')['round']==2,'the round is called'); d=await converged('waits',a,b); assert not d['away'],'a short wait marks nobody away'
+    # everyone but the player who left has fallen. 'cat' never comes back; 'dan' has no hero here
+    def falls(s):
+        for h in s['heroes'][:3]: h.update(down=True,hp=0,ap=0,mp=0)
+        s['heroes'][3].update(hp=400,mhp=400)
+    x=await browser_page('dan'); await party('gone1',a,b,x,heroes=three,edit=falls); t=await a.text_content('#turnbox'); assert 'Your heroes have fallen' in t and 'Ilsa' in t and await btn.is_disabled() and re.search(r'1:\d\d|2:00',t),t; await a.screenshot(path='/tmp/hexdelve-o4_fallen.png',full_page=True)
+    r=D('gone1')['rev']; await a.evaluate("()=>T.act({t:'force',r:1,now:Date.now()})"); assert D('gone1')['rev']==r,'not before two minutes'; await x.evaluate("()=>T.act({t:'force',r:1,now:Date.now()+1e9})"); await x.evaluate("()=>T.act({t:'end',r:1})"); assert D('gone1')['rev']==r and await x.locator('#turnbox .btn').count()==0,'a stranger has no say'
+    await skip(a,60000); await asyncio.sleep(1.1); assert await btn.is_disabled(); await skip(a,61000); await until(btn.is_enabled,'two minutes are over',3); await btn.click(); await until(lambda:D('gone1')['round']==2,'the round goes on'); d=await converged('gone1',a,b,x); assert d['away']=={'cat':True}
+    # from then on nobody has to wait two minutes a round
+    await until(btn.is_enabled,'no second wait',2); await btn.click(); await until(lambda:D('gone1')['round']==3,'again'); await converged('gone1',a,b,x)
+    # the player who was gone comes back and is waited for again
+    k=await browser_page('cat'); await join('gone1',k); assert 'End turn' in await k.text_content('#turnbox'); s=await stepcell(k,3); await cell(k,*s); await idle(k); d=await converged('gone1',a,b,k,x); assert not d['away'] and await btn.is_disabled()
+    # a party left twenty hours ago: the two minutes count from opening it, not from a time another device wrote down
+    def old(s): falls(s); s['at']-=72000000
+    u,v=[await browser_page(w) for w in('ann','cat')]; await party('older',u,v,heroes=three,edit=old); late=u.locator('[data-fk=endnow]'); assert await late.is_disabled(); await skip(u,21000); await asyncio.sleep(1.2); assert await late.is_disabled() and not D('older')['away'],'a player who just came back is not away'
+    for p in(a,b,x,k,u,v): await p.context.close()
+
+CASES={'flow':flow,'together':together,'leases':leases,'late write':lambda:late(False),'late write, writer gone':lambda:late(True),'errors':errors,'silence':silence,'mute':mute,'offline':offline,'access':access,'waiting':waiting}
+async def main():
+    global B; t0=time.time(); pick=sys.argv[1:] or list(CASES); bad=[]; gate=asyncio.Semaphore(3)
+    async def one(n):
+        async with gate:
+            t=time.time(); NOW.set(Store()); stores.append(NOW.get())
+            try: await CASES[n](); print(f'ok  {n} ({time.time()-t:.0f} s)',flush=True)
+            except Exception as e: bad.append(n); print(f'FAIL {n}: {type(e).__name__} {str(e)[:700]}',flush=True); import traceback; print(''.join(traceback.format_tb(e.__traceback__)[-2:])[:900])
+    async with async_playwright() as p:
+        B=await p.chromium.launch(); await asyncio.gather(*[one(n) for n in pick]); await B.close()
+    assert not errs,'page errors: '+'; '.join(dict.fromkeys(errs)); over=[o for s in stores for o in s.overlap]; assert not over,f'two writes at once from one page: {over}'
+    if bad: sys.exit('FAIL: '+', '.join(bad))
+    print(f'PASS: {len(pick)} online cases, {time.time()-t0:.0f} s')
+asyncio.run(main())

@@ -122,6 +122,7 @@ claude-header{display:block;background:var(--bg2);border-bottom:1px solid var(--
       <div id="scal"></div>
       <div class="lobbtns"><button id="startb" class="btn big">Enter the dungeon</button><button id="leave" class="btn ghost">Leave party</button></div>
       <p id="lnote" class="note"></p>
+      <div class="net lobnet" role="status"></div>
     </div>
   </div>
 </div></section>
@@ -134,6 +135,12 @@ claude-header{display:block;background:var(--bg2);border-bottom:1px solid var(--
 .mapw{overflow:auto;background:#0d0a18;position:relative;max-height:calc(100vh - 110px)}
 #cv{display:block;touch-action:manipulation;cursor:pointer}
 .hint{position:sticky;left:0;bottom:0;padding:8px 14px;background:rgba(13,10,24,.85);color:var(--mute);font-size:14px}
+/* What the online layer is doing. Sits over the map, so it never moves anything; on small screens it stays in view while the page scrolls */
+.net{color:var(--gold);font-size:14px;font-weight:600;pointer-events:none;overflow-wrap:anywhere}
+.hint .net{position:absolute;left:0;bottom:100%;max-width:100%}.hint .net:not(:empty){padding:6px 14px;background:rgba(13,10,24,.92)}
+.lobnet,.ovc .net{min-height:24px;margin:10px 0 0}
+@media(max-width:900px){.hint .net:not(:empty),.lobnet:not(:empty),.ovc .net:not(:empty){position:fixed;inset:8px 8px auto;max-width:none;margin:0;padding:8px 14px;z-index:6;border-radius:10px;background:#0d0a18;border:1px solid var(--line);text-align:left}}
+.wl{list-style:none;margin:0;padding:0;display:grid;gap:4px;font-weight:600}.wl li{display:grid;grid-template-columns:12px minmax(0,1fr);gap:8px;align-items:baseline}.wl i{width:12px;height:12px;border-radius:50%}
 .side{padding:14px 16px 30px;border-left:1px solid var(--line);background:var(--bg2);min-height:100%}
 .sel{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 12px;align-items:center}
 .sel canvas{grid-row:span 3;image-rendering:pixelated}.sel b{font-family:var(--px);font-size:22px}
@@ -166,9 +173,9 @@ claude-header{display:block;background:var(--bg2);border-bottom:1px solid var(--
 @media(max-width:900px){.find{left:8px;right:8px;bottom:8px;width:auto}.play{grid-template-columns:minmax(0,1fr)}.side{border-left:0}.mapw{max-height:70vh}}
 </style>
 <section id="game" hidden>
-  <div class="hud"><b id="gfloor"></b><span id="gmode" class="pill"></span><span id="gcode" class="note"></span><span id="gwait" class="note"></span></div>
+  <div class="hud"><b id="gfloor"></b><span id="gmode" class="pill"></span><span id="gcode" class="note"></span></div>
   <div class="play">
-    <div class="mapw" id="mapw"><canvas id="cv" aria-label="Dungeon map"></canvas><div id="hint" class="hint"></div></div>
+    <div class="mapw" id="mapw"><canvas id="cv" aria-label="Dungeon map"></canvas><div class="hint"><span id="hint"></span><div class="net" role="status"></div></div></div>
     <aside class="side">
       <div id="selcard"></div>
       <div id="actions"></div>
@@ -179,7 +186,7 @@ claude-header{display:block;background:var(--bg2);border-bottom:1px solid var(--
     </aside>
   </div>
   <div id="find" class="find" role="dialog" aria-labelledby="findt" tabindex="-1" hidden></div>
-  <div id="over" class="over" hidden><div class="ovc"><h2 id="ovt"></h2><p id="ovp"></p><button id="ovb" class="btn big">Back to the party room</button></div></div>
+  <div id="over" class="over" hidden><div class="ovc"><h2 id="ovt"></h2><p id="ovp"></p><button id="ovb" class="btn big">Back to the party room</button><div class="net" role="status"></div></div></div>
 </section>
 <div id="toast" class="toast" hidden role="status"></div>
 
@@ -331,13 +338,15 @@ const apMax=n=>n===1?3:2;// AP a round by party size: a lone hero gets one more
 
 // ===== game state (pure functions over a plain object)
 const uidStr=()=>Math.random().toString(36).slice(2,9);
-function newState(code,by){return{v:2,code,by,phase:'lobby',created:Date.now(),seed:1,floor:1,mode:'explore',round:0,heroes:[],foes:[],loot:[],seen:'',ready:{},log:[],fx:[],rev:0,bag:[],rc:0,found:null,lseed:null}}
+function newState(code,by){return{v:2,code,by,phase:'lobby',created:Date.now(),seed:1,floor:1,mode:'explore',round:0,heroes:[],foes:[],loot:[],seen:'',ready:{},log:[],fx:[],rev:0,bag:[],rc:0,found:null,lseed:null,at:0,f:0,did:[],away:{}}}
 function mkHero(owner,name,cls){const h={id:'h'+uidStr(),owner,name,cls};resetHero(h);return h}
 function resetHero(h){const c=CL[h.cls];Object.assign(h,{lvl:1,hp:c.hp,mhp:c.hp,pow:c.pow,arm:c.arm,mv:c.mv,x:0,y:0,ap:0,mp:0,cd:{},st:{},down:false,items:[],eq:{weapon:null,armor:null,trinket:null}})}
 // Brings any saved state up to the current shape. Pure and idempotent; baked stats and old item names stay as they are
 const okItem=i=>!!i&&typeof i.id==='string'&&SLOTS.includes(i.slot)&&[0,1,2,3].includes(i.rar)&&!!i.st&&typeof i.st==='object';
 function migrate(o){if(!o||typeof o!=='object'||Array.isArray(o))return null;const S=clone(o),arr=k=>{if(!Array.isArray(S[k]))S[k]=[]};
   if(!(S.v>2))S.v=2;['heroes','foes','loot','log','fx','bag'].forEach(arr);S.bag=S.bag.filter(okItem);if(!Number.isInteger(S.rc))S.rc=0;if(!S.ready||typeof S.ready!=='object')S.ready={};
+  // Online only. at: time of the last action, f: lease number of the last write, did: ids of the last actions, away: players the round no longer waits for
+  for(const k of['at','f','rev'])if(!Number.isFinite(S[k]))S[k]=0;S.did=Array.isArray(S.did)?S.did.filter(x=>typeof x==='string').slice(-20):[];if(!S.away||typeof S.away!=='object'||Array.isArray(S.away))S.away={};
   if(!S.found||!Array.isArray(S.found.items)||!S.found.items.every(okItem)||!Array.isArray(S.found.eq)||!Array.isArray(S.found.lost))S.found=null;
   for(const h of S.heroes)if(h&&typeof h==='object'){if(!Array.isArray(h.items))h.items=[];const e=h.eq&&typeof h.eq==='object'?h.eq:{};h.eq={};for(const s of SLOTS)h.eq[s]=okItem(e[s])?e[s]:null}
   // A tab still on the old page can start a new run without clearing gear. Its bonuses are not in the stats then, so drop it without subtracting
@@ -384,7 +393,7 @@ function populate(S){
       while(b>.25&&guard++<14){const k=pk(R,POOL[f]);if(FO[k].c>b+.5)continue;const c=put(rm);if(!c)break;mkFoe(S,k,c,i);b-=FO[k].c}}
   });
 }
-function startRun(S){S.phase='play';S.floor=1;S.seed=S.lseed=(Math.random()*1e9)|0;S.log=[];S.bag=[];S.rc=0;S.heroes.forEach(resetHero);populate(S);log(S,'The party descends into the Hollow Depths. Floor 1.','big');if(S.heroes.length===1)log(S,`Alone, ${S.heroes[0].name} gets ${apMax(1)} AP a round instead of ${apMax(2)}.`,'good');const v=reveal(S);wake(S,v)}
+function startRun(S){S.phase='play';S.floor=1;S.seed=S.lseed=(Math.random()*1e9)|0;S.log=[];S.bag=[];S.rc=0;S.away={};S.heroes.forEach(resetHero);populate(S);log(S,'The party descends into the Hollow Depths. Floor 1.','big');if(S.heroes.length===1)log(S,`Alone, ${S.heroes[0].name} gets ${apMax(1)} AP a round instead of ${apMax(2)}.`,'good');const v=reveal(S);wake(S,v)}
 function toLobby(S){S.phase='lobby';S.foes=[];S.loot=[];S.log=[];S.mode='explore';S.ready={};S.bag=[];S.found=null;S.heroes.forEach(resetHero)}
 
 // Where a hero gets up: the nearest free hex, on the party's side of the foes if there is one. Ties go to the lowest index
@@ -464,8 +473,16 @@ function useSkill(S,uid,hid,id,x,y){const h=own(S,uid,hid),sk=has(SK,id)&&SK[id]
   cleanup(S);return true}
 
 const owners=S=>[...new Set(live(S).map(h=>h.owner))];
-function endTurn(S,uid){if(S.phase!=='play'||S.mode!=='combat'||S.ready[uid]||!owners(S).includes(uid))return false;S.ready[uid]=true;if(owners(S).every(o=>S.ready[o]))enemyPhase(S);return true}
-function forceRound(S,uid){if(S.phase!=='play'||S.mode!=='combat'||!S.ready[uid])return false;log(S,'The round is called early.');enemyPhase(S);return true}
+const IDLE=120000;// ms without any action before a round may be called by someone who has not ended a turn in it
+// The players a round still waits for. Those marked away are passed over until they act again
+const waiting=S=>owners(S).filter(o=>!S.ready[o]&&!S.away[o]);
+function endTurn(S,uid){if(S.phase!=='play'||S.mode!=='combat'||S.ready[uid]||!owners(S).includes(uid))return false;S.ready[uid]=true;if(!waiting(S).length)enemyPhase(S);return true}
+// Ends the round without the others. Open to a player who has ended their turn, and to a member whose heroes have all fallen once nothing has happened for IDLE ms
+// (or everyone left standing is already marked away). now: the caller's clock, as S.at is the last actor's. After such a silence those who did not act are marked away
+function forceRound(S,uid,now){if(S.phase!=='play'||S.mode!=='combat'||!S.heroes.some(h=>h.owner===uid))return false;
+  const out=owners(S).filter(o=>!S.ready[o]),idle=Number.isFinite(now)&&S.at>0&&now-S.at>=IDLE;if(!S.ready[uid]&&(out.includes(uid)||!idle&&waiting(S).length))return false;
+  log(S,'The round is called early.');if(idle){const gone=waiting(S);gone.forEach(o=>S.away[o]=true);if(gone.length)log(S,`${live(S).filter(h=>gone.includes(h.owner)).map(h=>h.name).join(', ')}: away. Rounds no longer wait for them until their player acts.`)}
+  enemyPhase(S);return true}
 function descend(S,uid,hid){const h=own(S,uid,hid);if(!h||S.phase!=='play'||S.mode!=='explore')return false;const st=S.loot.find(l=>l.k==='stairs');if(!st||h.x!==st.x||h.y!==st.y)return false;
   S.floor++;S.heroes.forEach(x=>{x.lvl++;x.mhp+=5;x.pow+=1;if(x.down){x.down=false;x.hp=Math.ceil(x.mhp*.5)}else x.hp=Math.min(x.mhp,x.hp+Math.ceil(x.mhp*.5));x.cd={};x.st={}});
   populate(S);log(S,`Floor ${S.floor}${S.floor===FLOORS?', the last':''}. Every hero reaches level ${h.lvl}.`,'big');wake(S,reveal(S));return true}
@@ -508,7 +525,7 @@ function enemyPhase(S){const m=mapOf(S),V0=vis(S),hf=field(S,live(S).map(h=>I(h.
 
 // one entry point for every change, so solo and online play run the same rules
 // Returns false and leaves the state alone when the action is not allowed. Other clients can send anything, so check everything
-function apply(S,uid,a){if(!a||typeof a!=='object')return false;const fx0=S.fx;S.fx=[];const ok=step(S,uid,a);if(!ok)S.fx=fx0;return ok}
+function apply(S,uid,a){if(!a||typeof a!=='object')return false;const fx0=S.fx;S.fx=[];const ok=step(S,uid,a);if(!ok)S.fx=fx0;else if(S.away)delete S.away[uid];return ok}
 const spot=a=>Number.isInteger(a.x)&&Number.isInteger(a.y)&&inb(a.x,a.y);
 function step(S,uid,a){switch(a.t){
   case'add':if(S.phase!=='lobby'||S.heroes.length>=6||!has(CL,a.cls))return false;S.heroes.push(mkHero(uid,(typeof a.name==='string'?a.name:'').trim().slice(0,16)||CL[a.cls].n,a.cls));return true;
@@ -516,8 +533,9 @@ function step(S,uid,a){switch(a.t){
   case'start':if(S.phase!=='lobby'||!S.heroes.length)return false;startRun(S);return true;
   case'move':return S.phase==='play'&&spot(a)&&doMove(S,uid,a.h,a.x,a.y);
   case'skill':return S.phase==='play'&&spot(a)&&useSkill(S,uid,a.h,a.s,a.x,a.y);
-  case'end':return endTurn(S,uid);
-  case'force':return forceRound(S,uid);
+  // r: the round the player was looking at, so a click that arrives late cannot end the next one
+  case'end':return(a.r==null||a.r===S.round)&&endTurn(S,uid);
+  case'force':return(a.r==null||a.r===S.round)&&forceRound(S,uid,a.now);
   case'descend':return descend(S,uid,a.h);
   case'equip':return equip(S,uid,a.h,a.id);
   case'unequip':return unequip(S,uid,a.h,a.slot);
@@ -556,16 +574,18 @@ const FLOORC=['#4b4263','#463e5e','#51476a','#4d4466'];
 function geo(s){const pad=s*.9;return{s,pad,w:pad*2+s*SQ*(W+.5),h:pad*2+s*(1.5*(H-1)+2),c:(x,y)=>[pad+s*SQ*(x+.5*(y&1))+s*SQ/2,pad+s+s*1.5*y]}}
 function hexPath(g,cx,cy,s){g.beginPath();for(let i=0;i<6;i++){const a=Math.PI/180*(60*i-30);g.lineTo(cx+s*Math.cos(a),cy+s*Math.sin(a))}g.closePath()}
 function sizeCanvas(cv,s){const G=geo(s),dpr=window.devicePixelRatio||1;cv.width=Math.round(G.w*dpr);cv.height=Math.round(G.h*dpr);cv.style.width=G.w+'px';cv.style.height=G.h+'px';return G}
-function draw(cv,G,S,o){
-  const g=cv.getContext('2d'),dpr=cv.width/G.w,s=G.s,m=mapOf(S),all=!!o.all,V=o.vis||new Set();
-  g.setTransform(dpr,0,0,dpr,0,0);g.imageSmoothingEnabled=false;g.fillStyle='#0d0a18';g.fillRect(0,0,G.w,G.h);
+// The map is drawn in layers, so a moving pointer only repaints what is under it: the floor, lit hexes and marks for the pointer, then everything standing on the floor, then floating numbers
+function penOf(cv,G){const g=cv.getContext('2d'),dpr=cv.width/G.w;g.setTransform(dpr,0,0,dpr,0,0);g.imageSmoothingEnabled=false;return g}
+function drawFloor(g,G,S,o){const s=G.s,m=mapOf(S),all=!!o.all,V=o.vis||new Set();g.fillStyle='#0d0a18';g.fillRect(0,0,G.w,G.h);
   for(let y=0;y<H;y++)for(let x=0;x<W;x++){const i=I(x,y);if(!all&&S.seen[i]!=='1'&&!V.has(i))continue;const [cx,cy]=G.c(x,y);
     if(m.t[i]){hexPath(g,cx,cy,s*.98);g.fillStyle=FLOORC[(i*7+x*3+y)%4];g.fill();g.strokeStyle='#3a3152';g.lineWidth=1;g.stroke()}
     else{const edge=nb(x,y).some(([a,b])=>m.t[I(a,b)]);if(!edge)continue;hexPath(g,cx,cy,s);g.fillStyle='#2a2145';g.fill();hexPath(g,cx,cy-s*.25,s*.8);g.fillStyle='#3a2f5e';g.fill()}
-    if(!all&&!V.has(i)){hexPath(g,cx,cy,s);g.fillStyle='rgba(13,10,24,.55)';g.fill()}}
+    if(!all&&!V.has(i)){hexPath(g,cx,cy,s);g.fillStyle='rgba(13,10,24,.55)';g.fill()}}}
+function drawMarks(g,G,o){const s=G.s;
   if(o.hl)for(const [i,col] of o.hl){const [cx,cy]=G.c(i%W,(i/W)|0);hexPath(g,cx,cy,s*.9);g.fillStyle=col;g.fill()}
   if(o.path&&o.path.length>1){g.strokeStyle='rgba(79,209,197,.9)';g.lineWidth=Math.max(2,s*.12);g.setLineDash([s*.25,s*.2]);g.beginPath();o.path.forEach((c,k)=>{const [px,py]=G.c(c%W,(c/W)|0);k?g.lineTo(px,py):g.moveTo(px,py)});g.stroke();g.setLineDash([])}
-  if(o.aoe)for(const i of o.aoe){const [cx,cy]=G.c(i%W,(i/W)|0);hexPath(g,cx,cy,s*.9);g.strokeStyle='#ff4f6d';g.lineWidth=Math.max(2,s*.1);g.stroke()}
+  if(o.aoe)for(const i of o.aoe){const [cx,cy]=G.c(i%W,(i/W)|0);hexPath(g,cx,cy,s*.9);g.strokeStyle='#ff4f6d';g.lineWidth=Math.max(2,s*.1);g.stroke()}}
+function drawUnits(g,G,S,o){const s=G.s,all=!!o.all,V=o.vis||new Set();
   const px=Math.max(2,Math.round(s/6.5)),put=(name,x,y,sc)=>{const p=Math.max(2,Math.round(px*(sc||1))),im=sprite(name,p),[cx,cy]=G.c(x,y);g.drawImage(im,Math.round(cx-im.width/2),Math.round(cy+s*.62-im.height))};
   const shown=(x,y)=>all||V.has(I(x,y))||S.seen[I(x,y)]==='1';
   for(const l of S.loot){if(!shown(l.x,l.y))continue;const [cx,cy]=G.c(l.x,l.y);
@@ -586,73 +606,141 @@ function draw(cv,G,S,o){
     const bw=s*1.2,bx=cx-bw/2,by=cy+s*.66,fr=u.hp/u.mhp;g.fillStyle='#0d0a18';g.fillRect(bx-1,by-1,bw+2,Math.max(4,s*.16)+2);g.fillStyle=foe?'#ff4f6d':'#4fd1c5';g.fillRect(bx,by,bw*fr,Math.max(4,s*.16));
     const st=u.st||{},tags=[st.stun&&'#f4c542',st.root&&'#5ad1e6',st.poison&&'#9be15d',st.vuln&&'#d94fa0',st.guard&&'#c9d3e0'].filter(Boolean);tags.forEach((c,k)=>{g.fillStyle=c;g.fillRect(bx+k*(s*.24),by-s*.22,s*.18,s*.14)})}
   for(const [k,hs] of bodies){const x=k%W,y=(k/W)|0,[cx,cy]=G.c(x,y);if(hs.length>1||occupied(S,x,y))hs.forEach((h,n)=>{const q=Math.max(3,s*.14),X=cx-s*.62,Y=cy-s*.3+n*q*2.9;
-      for(const [c,w] of [['#0d0a18',q*1.5],[ownerColor(S,h.owner),q*.7]]){g.strokeStyle=c;g.lineWidth=w;g.beginPath();g.moveTo(X-q,Y-q);g.lineTo(X+q,Y+q);g.moveTo(X+q,Y-q);g.lineTo(X-q,Y+q);g.stroke()}})}
-  if(o.fx){const now=performance.now();g.textAlign='center';g.font=`700 ${Math.round(Math.max(12,s*.55))}px Inter,sans-serif`;for(const f of o.fx){const t=(now-f.t0)/1300;if(t>1)continue;const [cx,cy]=G.c(f.x,f.y);g.globalAlpha=1-t*t;g.lineWidth=3;g.strokeStyle='#0d0a18';const ty=cy-s*.9-t*s-(f.up||0)*s*.6;g.strokeText(f.s,cx,ty);g.fillStyle=f.c;g.fillText(f.s,cx,ty)}g.globalAlpha=1;g.textAlign='start'}
-}
+      for(const [c,w] of [['#0d0a18',q*1.5],[ownerColor(S,h.owner),q*.7]]){g.strokeStyle=c;g.lineWidth=w;g.beginPath();g.moveTo(X-q,Y-q);g.lineTo(X+q,Y+q);g.moveTo(X+q,Y-q);g.lineTo(X-q,Y+q);g.stroke()}})}}
+function drawFx(g,G,fx){const s=G.s,now=performance.now();g.textAlign='center';g.font=`700 ${Math.round(Math.max(12,s*.55))}px Inter,sans-serif`;for(const f of fx){const t=(now-f.t0)/1300;if(t>1)continue;const [cx,cy]=G.c(f.x,f.y);g.globalAlpha=1-t*t;g.lineWidth=3;g.strokeStyle='#0d0a18';const ty=cy-s*.9-t*s-(f.up||0)*s*.6;g.strokeText(f.s,cx,ty);g.fillStyle=f.c;g.fillText(f.s,cx,ty)}g.globalAlpha=1;g.textAlign='start'}
 function cellAt(cv,G,e){const r=cv.getBoundingClientRect(),X=(e.clientX-r.left)*(G.w/r.width)-G.pad-G.s*SQ/2,Y=(e.clientY-r.top)*(G.h/r.height)-G.pad-G.s;const q=(SQ/3*X-Y/3)/G.s,rr=(2/3*Y)/G.s,c=cround(q,rr,-q-rr),[x,y]=off(c[0],c[1]);return inb(x,y)?I(x,y):-1}
 
 // ===== app state
-let db=null,user=null,me=null,online=false,canWrite=null,stateRef=null,lockRef=null,unsub=null,openUnsub=null,code=null,S=null,busy=false;
-let sel=null,skillSel=null,hover=-1,pickCls='knight',floats=[],G=null,V=new Set(),seenRev=-1;
+// online: null until the platform has answered. busy: the action being saved, if any. sure: S is confirmed by the store, not a copy from an earlier visit
+let db=null,user=null,me=null,online=null,canWrite=null,stateRef=null,lockRef=null,unsub=null,openUnsub=null,code=null,S=null,busy=null,sure=false,moved=0;
+let sel=null,skillSel=null,hover=-1,pickCls='knight',floats=[],G=null;
 const TAB=uidStr();
 const toastT={};
 function toast(m){const t=$('#toast');t.textContent=m;t.hidden=false;clearTimeout(toastT.t);toastT.t=setTimeout(()=>t.hidden=true,3800)}
-const errMsg=e=>e&&e.code==='invalid_argument'?(canWrite=false,'You can watch, but this page is shared with you read-only. Ask its owner to add you as a Contributor to play.'):e&&e.code==='quota_exceeded'?'The party storage is full. Delete old parties or start fresh.':'Could not reach the party. Try again.';
+const READONLY='You can watch, but this page is shared with you read-only. Ask its owner to add you as a Contributor to play.';
+const errMsg=e=>{const c=e&&e.code;if(c==='invalid_argument')canWrite=false;return c==='invalid_argument'?READONLY:c==='quota_exceeded'?'The party storage is full. Delete old parties or start fresh.':c==='busy'?'Other players kept the party busy, so nothing was saved. Try again.':c==='unsure'?'The connection dropped while saving. Check the map before you try again.':soft(e)?'Could not reach the party, so nothing was saved. Try again.':'This page lost its connection to the party. Reload it to go on.'};
 const ODD='This party was saved by a different version of the game. Reload the page and try again.';
 function show(v){for(const id of['home','wait','lobby','game'])$('#'+id).hidden=id!==v}
 const who=()=>S&&S.solo?'solo':me;
 const mine=h=>h&&h.owner===who();
 
-function setState(T){const fresh=!S||S.code!==T.code;if(!fresh&&(T.rev||0)<(S.rev||0))return;const newRev=T.rev!==S?.rev;
+// force: take T even if it is no newer than what is on screen
+function setState(T,force){const fresh=!S||S.code!==T.code||S.created!==T.created,c=fresh?1:ver(T,S);if(c<0&&!force)return;const news=c!==0||force;if(news)moved=performance.now();
+  // did holds the last 20 actions, so a move is only missing from it if too few came after it to push it out
+  const at=fresh?-1:S.did.indexOf(lastDid);if(at>=0&&!T.did.includes(lastDid)&&S.did.length-at+T.rev-S.rev<20){lastDid='';toast('Your last move was lost to a slow connection. Please make it again.')}
   // The End turn question outlives other players' actions within the same round
   const keep=isArmed('end')&&!fresh&&S.mode==='combat'&&T.mode==='combat'&&S.round===T.round&&S.floor===T.floor&&!T.ready[who()];S=T;if(!keep)arm(null);seeFound(fresh);
-  if(newRev&&S.fx&&S.fx.length&&!fresh){const t0=performance.now(),n={};S.fx.forEach((f,k)=>{const c=f.x+','+f.y;n[c]=(n[c]??-1)+1;floats.push({...f,up:n[c],t0:t0+k*120})});anim()}
+  if(news&&S.fx.length&&!fresh&&!document.hidden){const t0=performance.now(),n={};S.fx.forEach((f,k)=>{const c=f.x+','+f.y;n[c]=(n[c]??-1)+1;floats.push({...f,up:n[c],t0:t0+k*120})});redraw()}
   if(S.solo)try{localStorage.setItem('hexdelve-solo',JSON.stringify(S))}catch(e){}
   render()}
-async function act(a){if(!S)return;
-  if(!online||S.solo){arm(null);const T=clone(S);if(apply(T,who(),a)){T.rev=(T.rev||0)+1;setState(T)}else render();return}
-  if(busy)return;busy=true;disarm();document.body.style.cursor='progress';$('#gwait').textContent='…';
-  try{for(let k=0;k<15;k++){const r=await lockRef.acquire({holder:me+'-'+TAB,ttlMs:3000});
-      if(!r.acquired){await sleep(clamp(r.expiresAt?Date.parse(r.expiresAt)-Date.now():400,120,3000)+Math.random()*150);continue}
-      const sn=await stateRef.get();if(!sn.exists){toast('This party no longer exists.');return}
-      const T=loadState(sn.data());if(!T){toast(ODD);return}if(!apply(T,who(),a)){S=T.rev>=(S.rev||0)?T:S;render();return}
-      T.rev=(T.rev||0)+1;T.at=Date.now();await stateRef.set(T);setState(T);return}
-    toast('Another player is acting. Try again in a moment.')}
-  catch(e){toast(errMsg(e))}
-  finally{busy=false;document.body.style.cursor='';$('#gwait').textContent=''}}
+
+// ===== online play
+// The store has leases that run out by themselves, plain last-writer-wins writes and no transactions. So every action goes: take the lease, read, apply, write.
+// A write that was sent in time can still land after the lease ran out, on top of somebody's newer state. Nothing can prevent that, so it is found and undone:
+// each write carries f, the number of the lease it was made under, and did, the ids of the last actions. Whoever has seen a higher f than the store now holds puts the newer state back,
+// and an action whose id is not in the state was not applied, while one that is there is never applied again.
+const LEASE=4000,GIVEUP=15000,DEAD=['invalid_argument','transform_error','quota_exceeded','revoked','not_granted','capability_disabled','capability_removed'];
+const soft=e=>!!e&&!!e.code&&!DEAD.includes(e.code);// worth another try. An error without a code is a bug of ours
+const lim=(f,ms)=>new Promise((ok,no)=>{const t=setTimeout(()=>no({code:'timeout'}),Math.max(1,ms));Promise.resolve().then(f).then(v=>{clearTimeout(t);ok(v)},e=>{clearTimeout(t);no(e)})});
+const ver=(a,b)=>(a.f||0)-(b.f||0)||(a.rev||0)-(b.rev||0);
+const real=sn=>!(sn.metadata&&(sn.metadata.fromCache||sn.metadata.hasPendingWrites));
+let hold=0,easing=null,lastDid='';
+// One line for both: the action being saved, else the state of the connection
+const net={act:'',link:''};function say(k,x){net[k]=x;const s=net.act||net.link;document.querySelectorAll('.net').forEach(e=>{if(e.textContent!==s)e.textContent=s})}
+const free=()=>!busy||(say('act','Still saving. That click was not used.'),false);
+// There is no release, but a renewal may ask for a shorter lease. That hands over to the next player within a second.
+// If it gets no answer it may still arrive and cut a later lease short, so from then on this tab goes by another name
+function ease(lk){const holder=me+'-'+TAB+'-'+hold;easing=lim(()=>lk.acquire({holder,ttlMs:1000}),3000).catch(e=>{if(e&&e.code==='timeout')hold++})}
+// Applies action a with this id to the newest state and saves it. Without an action it only puts back our newer state. Resolves {T,ok}, {gone}, {odd}, or {} when the player has left; throws a coded error when it gives up
+async function change(a,id,tell){const st=stateRef,lk=lockRef,end=performance.now()+GIVEUP,left=()=>end-performance.now(),here=()=>st===stateRef;let ttl=LEASE,nap=300,sent=false,err=null;
+  while(left()>0)try{
+    await easing;if(!here())return{};
+    const t0=performance.now(),r=await lim(()=>lk.acquire({holder:me+'-'+TAB+'-'+hold,ttlMs:ttl}),Math.min(ttl,left()));if(!here())return{};
+    if(!r.acquired){tell('Waiting for another player’s move…');await sleep(clamp(Date.parse(r.expiresAt)-Date.now()||400,150,500)+Math.random()*150);continue}
+    tell('');const sn=await lim(()=>st.get(),Math.min(ttl,left()));if(!here())return{};if(!real(sn))throw{code:'unavailable'};
+    if(!sn.exists){ease(lk);return{gone:true}}
+    const T=loadState(sn.data());if(!T){ease(lk);return{odd:true}}
+    const N=S&&sure&&S.created===T.created&&ver(T,S)<0?clone(S):T;let ok=!a||N.did.includes(id),made=false;
+    if(!ok&&apply(N,who(),a)){ok=made=true;N.did=[...N.did,id].slice(-20);N.at=Date.now()}
+    if(N===T&&!made){ease(lk);return{T,ok}}
+    N.rev=Math.max(N.rev||0,T.rev||0)+1;N.f=Math.max(r.version||0,N.f+1,T.f+1);
+    if(performance.now()-t0>ttl/2){ttl=Math.min(ttl*2,16000);err={code:'timeout'};continue}// too slow to write safely: ask for a longer lease and read again
+    sent=true;await lim(()=>st.set(N),clamp(left(),1000,6000));
+    if(performance.now()-t0<ttl){ease(lk);return{T:N,ok}}// later than that, somebody may have moved in between: go round again and look
+  }catch(e){if(!soft(e))throw e;err=e;tell('Connection trouble, trying again…');if(e.code==='resource_exhausted')nap=Math.max(nap,1500);await sleep(Math.min(nap*(.7+.6*Math.random()),Math.max(0,left())));nap=Math.min(nap*2,4000)}
+  throw{code:sent?'unsure':err?err.code:'busy'}}
+// One more look at the store, when the outcome of a write is not known
+const look=ms=>{const st=stateRef;setTimeout(()=>{if(st&&st===stateRef)again(()=>st.get()).then(sn=>{if(st===stateRef)onParty(sn)}).catch(()=>{})},ms)};
+// Runs change() as the one thing this tab is saving. Other clicks are refused meanwhile, never kept for later
+async function save(a,id,f){const my=busy={};let late=false,cur=!a?'Catching up with the party…':S.phase==='lobby'?'Saving…':'Saving your move…',base=cur;const tell=x=>{cur=x||base;if(busy===my&&(late||x)){late=true;say('act',cur)}},tm=setTimeout(()=>tell(''),200);
+  try{const r=await change(a,id,tell);if(busy===my)return f(r)}
+  finally{clearTimeout(tm);if(busy===my){busy=null;say('act','')}}}
+async function act(a){if(!S)return false;
+  if(S.solo||!online){arm(null);const T=clone(S),ok=apply(T,who(),a);if(ok){T.rev=(T.rev||0)+1;setState(T)}else render();return ok}
+  if(!free())return false;if(canWrite===false){toast(READONLY);return false}
+  disarm();const id=uidStr(),from=S,st=stateRef;
+  try{return await save(a,id,r=>{if(r.gone){vanish();return false}if(r.odd){toast(ODD);return false}
+      if(r.ok)lastDid=id;sure=true;if(r.T!==S)setState(r.T);if(!r.ok&&ver(r.T,from)>0)toast('The party has moved on, so that is no longer possible.');return r.ok})||false}
+  catch(e){if(st!==stateRef)return false;toast(errMsg(e));if(canWrite===false)render();if(e&&e.code==='unsure')look(3000);if(!e||!e.code)console.error(e);return false}}
+
+// Every copy of the party the store sends. Ours still on their way are left to act(), which knows whether they were saved
+let back=null,backT=0,loadT=0,subT=0;
+const twin=(a,b)=>ver(a,b)===0&&a.did[a.did.length-1]===b.did[b.did.length-1];
+function onParty(sn){const cached=!!sn.metadata.fromCache;if(sn.metadata.hasPendingWrites){if(S&&!busy)say('link','Your last move is still being saved…');return}
+  clearTimeout(loadT);if(cached)awaitStore();else say('link','');
+  if(!sn.exists){if(!cached)vanish();return}
+  const T=loadState(sn.data());if(!T){if(S)toast(ODD);else{$('#waitt').textContent='Party '+code.toUpperCase()+' can’t be opened';$('#waitp').textContent=ODD}return}
+  if(S&&S.created===T.created){const c=ver(T,S);if(cached&&c<=0)return;
+    if(twin(T,S)){sure=true;dropBack();return}
+    // Older than what we have seen: a late write landed on top. A member puts the newer state back, the others give them time and then follow the store
+    if(c<0&&sure){back=T;if(!backT)backT=setTimeout(putBack,canWrite!==false&&S.heroes.some(mine)?500+Math.random()*900:5000);return}}
+  dropBack();sure=!cached;setState(T,true)}
+function dropBack(){clearTimeout(backT);backT=0;back=null}
+async function putBack(){backT=0;const T=back,st=stateRef;if(!T||!S)return;if(busy){backT=setTimeout(putBack,400);return}
+  const use=x=>{if(st!==stateRef||!S)return;back=null;setState(x,true)};
+  if(canWrite===false||!S.heroes.some(mine)){use(T);return}
+  try{await save(null,'',r=>{if(r.gone)vanish();else if(r.T)use(r.T)})}catch(e){if(back===T)use(T)}}
+function vanish(){dropBack();S=null;sure=false;arm(null);clearInterval(tickT);$('#waitt').textContent='No party called '+String(code).toUpperCase();$('#waitp').textContent='It may have been deleted. Check the code with whoever started it.';show('wait')}
+// The listener can stay silent while the store is out of reach, so say so after ten seconds
+function awaitStore(){clearTimeout(loadT);loadT=setTimeout(()=>{if(S)say('link','The party can’t be reached. What you see may be out of date.');else $('#waitp').textContent='The party can’t be reached yet. Check the code, or wait a moment.'},10000)}
+function listen(nap){const st=stateRef;awaitStore();unsub=st.onSnapshot(sn=>{nap=2000;if(st===stateRef)onParty(sn)},e=>{if(st!==stateRef)return;clearTimeout(loadT);unsub=null;const again=soft(e),x=again?'Connection trouble, trying again…':'Lost the connection to this party. Reload the page to go on.';
+    say('link',x);if(!S)$('#waitp').textContent=x;if(again)subT=setTimeout(()=>listen(Math.min(nap*2,30000)),nap)})}
+window.addEventListener('offline',()=>{if(code)say('link','You are offline. The party is still there when you are back.')});
+window.addEventListener('online',()=>{if(code){say('link','');awaitStore();look(0)}});
 
 // ===== routing
 function route(){const h=location.hash.slice(1);
-  if(h.startsWith('party-')&&online){openParty(h.slice(6).toLowerCase());return}
+  if(h.startsWith('party-')){if(online)openParty(h.slice(6).toLowerCase());else{closeParty();if(S&&!S.solo)S=null;$('#waitt').textContent=online===null?'Connecting…':'Online play isn’t available in this view';$('#waitp').textContent=online===null?'The party opens as soon as the page is connected.':'Open the shared page on claude.ai to join this party.';show('wait')}return}
   if(S&&S.solo&&h==='solo'){show(S.phase==='lobby'?'lobby':'game');render();return}
   closeParty();if(S&&!S.solo)S=null;show('home');homeInit()}
-function closeParty(){arm(null);if(unsub){unsub();unsub=null}code=null}
-function openParty(c){if(code===c&&unsub)return;closeParty();code=c;S=null;stateRef=db.doc('g/'+c);lockRef=db.doc('lk/'+c);
-  $('#waitt').textContent='Opening party '+c.toUpperCase()+'…';$('#waitp').textContent='';show('wait');
-  const tm=setTimeout(()=>{if(!S)$('#waitp').textContent='The party can’t be reached yet. Check the code, or wait a moment.'},10000);
-  unsub=stateRef.onSnapshot(sn=>{if(!sn.exists){if(!sn.metadata.fromCache){clearTimeout(tm);$('#waitt').textContent='No party called '+c.toUpperCase();$('#waitp').textContent='Check the code with whoever started it.'}return}
-    clearTimeout(tm);const d=sn.data();if(S&&S.code===d.code&&(d.rev||0)<=(S.rev||0))return;const T=loadState(d);if(T)setState(T);else if(S)toast(ODD);else{$('#waitt').textContent='Party '+c.toUpperCase()+' can’t be opened';$('#waitp').textContent=ODD}},
-    ()=>{clearTimeout(tm);$('#waitp').textContent='Lost the connection to this party.'})}
+function closeParty(){arm(null);[loadT,subT].forEach(clearTimeout);dropBack();clearInterval(tickT);if(unsub){unsub();unsub=null}if(busy){busy=null;hold++}code=stateRef=lockRef=null;sure=false;lastDid='';say('act','');say('link','')}
+function closeHome(){if(openUnsub){openUnsub();openUnsub=null}}
+function openParty(c){if(code===c)return;closeParty();closeHome();S=null;show('wait');
+  if(!/^[a-z0-9]{5}$/.test(c)){$('#waitt').textContent='That is not a party code';$('#waitp').textContent='Party codes are five letters or numbers.';return}
+  code=c;stateRef=db.doc('g/'+c);lockRef=db.doc('lk/'+c);$('#waitt').textContent='Opening party '+c.toUpperCase()+'…';$('#waitp').textContent='';listen(2000)}
 const CODEA='abcdefghjkmnpqrstuvwxyz23456789';
 const newCode=()=>Array.from({length:5},()=>CODEA[Math.floor(Math.random()*CODEA.length)]).join('');
-async function createParty(){if(!online){startSolo(true);return}if(canWrite===false){toast(errMsg({code:'invalid_argument'}));return}
-  try{let c=newCode();if((await db.doc('g/'+c).get()).exists)c=newCode();await db.doc('g/'+c).set(newState(c,me));location.hash='party-'+c}catch(e){toast(errMsg(e))}}
+// For calls that are safe to repeat as they are
+async function again(f){for(let n=0;;n++)try{return await lim(f,6000)}catch(e){if(n>1||!soft(e))throw e;await sleep((300<<n)+Math.random()*200)}}
+async function createParty(){if(online===null){toast('Still connecting. Try again in a moment, or play solo meanwhile.');return}if(!online){startSolo(true);return}if(canWrite===false){toast(READONLY);return}
+  const b=$('#newp');b.disabled=true;try{let d,c;for(let k=0;;k++){c=newCode();d=db.doc('g/'+c);if(!(await again(()=>d.get())).exists)break;if(k>4)throw{code:'unavailable'}}const P=newState(c,me);await again(()=>d.set(P));if(!$('#home').hidden)location.hash='party-'+c}
+  catch(e){toast(soft(e)?'Could not start a party. Try again.':errMsg(e))}finally{b.disabled=false}}
 function startSolo(fresh){let T=null;if(!fresh)try{T=loadState(JSON.parse(localStorage.getItem('hexdelve-solo')||'null'))}catch(e){}
-  if(!T)T=newState('solo','solo');T.solo=true;S=T;seeFound(true);location.hash='solo';show(S.phase==='lobby'?'lobby':'game');render()}
+  if(!T)T=newState('solo','solo');T.solo=true;closeParty();closeHome();S=T;seeFound(true);location.hash='solo';show(S.phase==='lobby'?'lobby':'game');render()}
 
 // ===== home
 let pvDone=false;
-function homeInit(){$('#netnote').textContent=online?(canWrite===false?'This page is shared with you read-only, so you can watch parties but not play. Ask its owner to add you as a Contributor.':'Online. Friends with access to this page can join with your code.'):'Online play isn’t available in this view, so parties stay on this device.';
-  $('#openbox').hidden=!online;drawPreview();
-  if(online&&!openUnsub){openUnsub=db.collection('g').where('phase','==','lobby').limit(30).onSnapshot(sn=>{const box=$('#open');box.replaceChildren();
-      const rows=sn.docs.map(d=>d.data()).filter(d=>d&&d.created>Date.now()-864e5*2).sort((a,b)=>b.created-a.created).slice(0,8);
+function homeInit(){$('#netnote').textContent=online===null?'Connecting. You can play solo meanwhile.':online?(canWrite===false?'This page is shared with you read-only, so you can watch parties but not play. Ask its owner to add you as a Contributor.':'Online. Friends with access to this page can join with your code.'):'Online play isn’t available in this view, so parties stay on this device.';
+  $('#openbox').hidden=online===false;drawPreview();
+  if(online&&!openUnsub){openUnsub=db.collection('g').where('phase','==','lobby').orderBy('created','desc').limit(30).onSnapshot(sn=>{const box=$('#open');box.replaceChildren();
+      const rows=sn.docs.map(d=>({...d.data(),code:d.id})).filter(d=>d.created>Date.now()-864e5*2).slice(0,8);
       if(!rows.length){box.append(el('p','note','No open parties right now. Start one and share the code.'));return}
       for(const d of rows){const r=el('div','orow');r.append(el('b','',String(d.code).toUpperCase()),el('span','',`${(d.heroes||[]).length} of 6 heroes · started ${ago(d.created)}`));const b=el('button','btn ghost','Join');b.onclick=()=>location.hash='party-'+d.code;r.append(b);box.append(r)}},
-    ()=>{$('#open').replaceChildren(el('p','note','Open parties can’t be listed right now. Join with a code instead.'))})}}
+    ()=>{openUnsub=null;$('#open').replaceChildren(el('p','note','Open parties can’t be listed right now. Join with a code instead.'))})}}
 const ago=t=>{const m=Math.round((Date.now()-t)/6e4);return m<1?'just now':m<60?m+' min ago':Math.round(m/60)+' h ago'};
 function drawPreview(){const cv=$('#pv'),w=cv.parentElement.clientWidth;if(!w)return;const s=w/(SQ*(W+.5)+1.8),G2=sizeCanvas(cv,s);cv.style.width='100%';cv.style.height='auto';
   if(!pvDone){const P=newState('pv','x');P.seed=20261213;['knight','ranger','mage','cleric','rogue','warlock'].forEach((c,i)=>P.heroes.push(mkHero('p'+(i%3),'',c)));populate(P);P.foes.forEach(f=>f.awake=true);drawPreview.P=P;pvDone=true}
-  draw(cv,G2,drawPreview.P,{all:true})}
+  const g=penOf(cv,G2);drawFloor(g,G2,drawPreview.P,{all:true});drawUnits(g,G2,drawPreview.P,{all:true})}
 
 // ===== lobby
 function renderLobby(){const L=S;$('#lcode').textContent=L.solo?'SOLO':String(L.code).toUpperCase();$('#copyc').hidden=!!L.solo;
@@ -677,19 +765,30 @@ const heroesN=n=>n+(n===1?' hero':' heroes');
 const selHero=()=>S.heroes.find(h=>h.id===sel);
 function ensureSel(){const h=selHero();if(h)return;const m=S.heroes.find(x=>mine(x)&&!x.down)||S.heroes.find(mine)||S.heroes[0];sel=m?m.id:null;skillSel=null}
 function fitMap(){const w=$('#mapw').clientWidth||800,s=clamp(w/(SQ*(W+.5)+1.8),15,34);G=sizeCanvas($('#cv'),s)}
-function overlay(){const h=selHero(),hl=new Map();let path=null,aoe=null;if(!h||S.phase!=='play')return{hl};
-  if(skillSel){const sk=SK[skillSel];for(const [x,y] of cellsWithin(h.x,h.y,skRange(h,sk)))if(validTarget(S,h,skillSel,x,y))hl.set(I(x,y),'rgba(255,79,109,.35)');
-    if(hover>=0){const hx=hover%W,hy=(hover/W)|0;if(validTarget(S,h,skillSel,hx,hy)&&sk.aoe){aoe=cellsWithin(hx,hy,sk.aoe).map(c=>I(c[0],c[1])).filter(i=>mapOf(S).t[i])}}}
-  else if(mine(h)&&!h.down&&canAct(S,who())){const P=paths(S,h);for(let i=0;i<W*H;i++)if(P.d[i]>0&&canEnd(S,i%W,(i/W)|0,h)){hl.set(i,S.mode==='combat'?'rgba(79,209,197,.24)':'rgba(79,209,197,.13)')}
-    if(hover>=0&&P.d[hover]>0){path=[];for(let c=hover;c>=0;c=P.p[c])path.unshift(c)}}
-  return{hl,path,aoe}}
-function redraw(){if(!S||S.phase==='lobby'||!G)return;const o=overlay();draw($('#cv'),G,S,{vis:V,sel,fx:floats,...o})}
-let raf=0;function anim(){if(raf)return;const loop=()=>{const now=performance.now();floats=floats.filter(f=>now-f.t0<1300);redraw();raf=floats.length?requestAnimationFrame(loop):0};raf=requestAnimationFrame(loop)}
+// Remembers one result for as long as every part of its key is the very same value. S is replaced by each change and never edited in place, so nothing here outlives the state it came from
+const memo=(key,fn)=>{let k=null,v;return()=>{const n=key();if(!k||n.some((x,i)=>x!==k[i])){k=null;v=fn();k=n}return v}};
+const view=memo(()=>[S],()=>S.phase==='play'?vis(S):new Set([...S.seen].map((c,i)=>c==='1'?i:-1).filter(i=>i>=0)));
+const reach=memo(()=>[S,sel],()=>paths(S,selHero()));
+const walks=()=>{const h=selHero();return S.phase==='play'&&!skillSel&&mine(h)&&!h.down&&canAct(S,who())};
+const lit=memo(()=>[S,sel,skillSel,who()],()=>{const h=selHero(),hl=new Map();if(!h||S.phase!=='play')return hl;
+  if(skillSel){for(const [x,y] of cellsWithin(h.x,h.y,skRange(h,SK[skillSel])))if(validTarget(S,h,skillSel,x,y))hl.set(I(x,y),'rgba(255,79,109,.35)')}
+  else if(walks()){const P=reach();for(let i=0;i<W*H;i++)if(P.d[i]>0&&canEnd(S,i%W,(i/W)|0,h))hl.set(i,S.mode==='combat'?'rgba(79,209,197,.24)':'rgba(79,209,197,.13)')}
+  return hl});
+const layer=f=>{const c=el('canvas');return()=>{const m=$('#cv'),g=c.getContext('2d');if(c.width!==m.width||c.height!==m.height){c.width=m.width;c.height=m.height}else{g.setTransform(1,0,0,1,0,0);g.clearRect(0,0,c.width,c.height)}f(penOf(c,G));return c}};
+const ground=memo(()=>[S,G],layer(g=>drawFloor(g,G,S,{vis:view()}))),units=memo(()=>[S,sel,who(),G],layer(g=>drawUnits(g,G,S,{vis:view(),sel})));
+// What the pointer adds: the way to the hex under it, or the area a skill would hit
+function marks(){if(hover<0||S.phase!=='play')return{};const h=selHero(),x=hover%W,y=(hover/W)|0;
+  if(skillSel){const sk=SK[skillSel];return h&&sk.aoe&&validTarget(S,h,skillSel,x,y)?{aoe:cellsWithin(x,y,sk.aoe).map(c=>I(c[0],c[1])).filter(i=>mapOf(S).t[i])}:{}}
+  if(!walks())return{};const P=reach(),path=[];if(P.d[hover]>0)for(let c=hover;c>=0;c=P.p[c])path.unshift(c);return{path}}
+function paint(){if(!S||S.phase==='lobby'||!G||$('#game').hidden)return;const g=penOf($('#cv'),G);g.drawImage(ground(),0,0,G.w,G.h);drawMarks(g,G,{hl:lit(),...marks()});g.drawImage(units(),0,0,G.w,G.h);drawFx(g,G,floats)}
+// At most one paint a frame, and none while the tab is hidden
+let raf=0;function redraw(){if(!raf&&!document.hidden)raf=requestAnimationFrame(now=>{raf=0;floats=floats.filter(f=>now-f.t0<1300);paint();if(floats.length)redraw()})}
+document.addEventListener('visibilitychange',redraw);
 
 function render(){if(!S)return;
   if(S.phase==='lobby'){show('lobby');renderLobby();return}
   show('game');$('#where').textContent=S.solo?'Solo run':'Party '+String(S.code).toUpperCase();
-  ensureSel();V=S.phase==='play'?vis(S):new Set([...S.seen].map((c,i)=>c==='1'?i:-1).filter(i=>i>=0));if(!G)fitMap();
+  ensureSel();if(!G)fitMap();
   $('#gfloor').textContent=`Floor ${S.floor} of ${FLOORS}`;const gm=$('#gmode');gm.textContent=S.mode==='combat'?`Combat · round ${S.round}`:'Exploring';gm.className='pill'+(S.mode==='combat'?' c':'');
   $('#gcode').textContent=S.solo?heroesN(S.heroes.length):`Code ${String(S.code).toUpperCase()} · ${heroesN(S.heroes.length)}`;
   renderSide();renderFind();redraw();
@@ -722,7 +821,7 @@ function renderBag(){const h=selHero(),box=$('#bag'),lock=h?gearLock(h):'';box.r
   for(const it of S.bag.slice().reverse()){const c=el('div','item'),no=cant(h,it),bt=el('div','ibtns');c.append(itemInfo(it));
     if(no)c.append(el('div','note',no));else if(h)c.append(compare(it,h.eq[it.slot]));
     const e=smBtn('Equip',false,'eq'+it.id,()=>act({t:'equip',h:h.id,id:it.id}));e.setAttribute('aria-label','Equip '+it.n+(h?' on '+h.name:''));e.disabled=!h||!!lock||!!no;
-    const ar=isArmed('drop:'+it.id),d=smBtn(ar?'Tap again to drop':'Drop',true,'dr'+it.id,()=>{if(!ar){arm('drop:'+it.id);renderSide()}else if(ripe())act({t:'drop',id:it.id})});d.disabled=S.phase!=='play'||S.mode==='combat'||!S.heroes.some(mine);if(!ar)d.setAttribute('aria-label','Drop '+it.n);
+    const ar=isArmed('drop:'+it.id),d=smBtn(ar?'Tap again to drop':'Drop',true,'dr'+it.id,()=>{if(!ar){arm('drop:'+it.id);renderSide()}else if(free()&&ripe())act({t:'drop',id:it.id})});d.disabled=S.phase!=='play'||S.mode==='combat'||!S.heroes.some(mine);if(!ar)d.setAttribute('aria-label','Drop '+it.n);
     bt.append(e,d);c.append(bt);box.append(c)}}
 function renderFind(){const box=$('#find'),h=find&&S.phase==='play'&&S.heroes.find(x=>x.id===find.h);box.hidden=!h;if(!h){box.replaceChildren();return}
   const had=box.contains(document.activeElement),lock=gearLock(h);let left=0;box.replaceChildren();const t=el('h3','',`${h.name} opened a chest`);t.id='findt';box.append(t);
@@ -739,16 +838,26 @@ function renderFind(){const box=$('#find'),h=find&&S.phase==='play'&&S.heroes.fi
 function renderSide(){const fk=document.activeElement&&document.activeElement.dataset.fk;drawSide();renderBag();if(fk)focusOn(fk)||/^end/.test(fk)&&(focusOn('end')||$('#turnbox').focus({preventScroll:true}))}
 function focusOn(fk){const b=[...document.querySelectorAll('.side [data-fk]')].find(x=>x.dataset.fk===fk);if(b)b.focus({preventScroll:true});return!!b}
 // End turn, or the question in its place while one of this player's heroes could still use their AP
-function askEnd(tb){const still=()=>S.heroes.filter(h=>mine(h)&&canStill(S,h)),btn=(t,ghost,fk,fn)=>{const b=el('button','btn'+(ghost?' ghost':''),t);b.type='button';b.dataset.fk=fk;b.onclick=fn;return b},end=()=>{skillSel=null;act({t:'end'})},hs=isArmed('end')?still():[];
-  if(!hs.length){if(isArmed('end'))arm(null);tb.append(btn('End turn',false,'end',()=>{if(busy)return;if(!still().length){end();return}skillSel=null;arm('end');renderSide();redraw();focusOn('endno');tb.scrollIntoView({block:'nearest'})}));return}
+function askEnd(tb){const still=()=>S.heroes.filter(h=>mine(h)&&canStill(S,h)),btn=(t,ghost,fk,fn)=>{const b=el('button','btn'+(ghost?' ghost':''),t);b.type='button';b.dataset.fk=fk;b.onclick=fn;return b},end=()=>{skillSel=null;act({t:'end',r:S.round})},hs=isArmed('end')?still():[];
+  if(!hs.length){if(isArmed('end'))arm(null);tb.append(btn('End turn',false,'end',()=>{if(!free())return;if(!still().length){end();return}skillSel=null;arm('end');renderSide();redraw();focusOn('endno');tb.scrollIntoView({block:'nearest'})}));return}
   const q=el('div','',hs.length>1?`${hs.slice(0,-1).map(h=>`${h.name} (${h.ap} AP)`).join(', ')} and ${hs[hs.length-1].name} (${hs[hs.length-1].ap} AP) can still act. End turn anyway?`:`${hs[0].name} still has ${hs[0].ap} AP. End turn anyway?`),g=el('div','ibtns');
-  q.id='endq';g.setAttribute('role','group');g.setAttribute('aria-labelledby','endq');g.append(btn('End turn',false,'endyes',()=>{if(ripe())end()}),btn('Keep playing',true,'endno',disarm));tb.append(q,g)}
-function drawSide(){const h=selHero(),sc=$('#selcard'),ac=$('#actions'),tb=$('#turnbox');sc.replaceChildren();ac.replaceChildren();tb.replaceChildren();
+  q.id='endq';g.setAttribute('role','group');g.setAttribute('aria-labelledby','endq');g.append(btn('End turn',false,'endyes',()=>{if(free()&&ripe())end()}),btn('Keep playing',true,'endno',disarm));tb.append(q,g)}
+// Who the round waits for. Players are known by their heroes
+function waitList(os){const u=el('ul','wl');for(const o of os){const r=el('li'),i=el('i');i.style.background=ownerColor(S,o);r.append(i,el('span','',live(S).filter(h=>h.owner===o).map(h=>h.name).join(', ')));u.append(r)}return u}
+// Ending the round for the others. The rules let a player do it as soon as their own turn is over. The page waits until nobody has acted for a while, so a tap can't cut a partner off
+const QUIET=20000,quiet=()=>performance.now()-moved,silence=quiet;let tickT=0;
+function callRound(tb,up,away){const b=el('button','btn ghost','End the round now'),n=el('div','note');b.type='button';b.dataset.fk='endnow';
+  b.onclick=()=>{if(free())act({t:'force',r:S.round,now:S.at+silence()})};
+  const upd=()=>{if(!S||!n.isConnected){clearInterval(tickT);return}const w=Math.ceil((away?0:up?QUIET-quiet():Math.max(QUIET-quiet(),IDLE-silence()))/1000);b.disabled=w>0;
+    n.textContent=away?'Their player has gone quiet, so the round does not wait for them.':w>0?`If nobody acts, you can end the round without them in ${w<60?w+' s':`${w/60|0}:${String(w%60).padStart(2,'0')}`}. That keeps a slow partner from being cut off.`:'Nobody has acted for a while. You can end the round without them.'};
+  tb.append(n,b);upd();tickT=setInterval(upd,1000)}
+function drawSide(){clearInterval(tickT);const h=selHero(),sc=$('#selcard'),ac=$('#actions'),tb=$('#turnbox');sc.replaceChildren();ac.replaceChildren();tb.replaceChildren();
   let hint='';
   if(h){const c=el('div','sel');c.append(spriteCanvas(h.cls,5),el('b','',h.name),el('span','note',`Level ${h.lvl} ${CL[h.cls].n} · ${S.solo?'yours':mine(h)?'yours':'ally’s'}`));const hb=el('div');hb.append(bar(h.hp/h.mhp),el('small','note',` ${h.hp}/${h.mhp} HP${h.down?' · fallen':''}`));c.append(hb);sc.append(c);
     const st=el('div','stats');[`Power ${h.pow}`,`Armor ${h.arm+(h.st.guard?2:0)}`,S.mode==='combat'?`AP ${h.ap}/${apMax(S.heroes.length)}`:null,S.mode==='combat'?`Move ${h.mp}/${h.mv}`:`Move ${h.mv}`,h.st.taunt?'Taunting':null,gear(h,'crit')?`Crit ${gear(h,'crit')}%`:null,gear(h,'leech')?`Lifesteal ${gear(h,'leech')}%`:null,...h.items].filter(Boolean).forEach(t=>st.append(el('span','chip',t)));sc.append(st);renderGear(h,sc)}
   if(h&&mine(h)&&S.phase==='play'){
     if(h.down)hint='This hero has fallen. An ally can revive them, or they rise when the fight ends.';
+    else if(S.mode==='combat'&&S.ready[who()])hint='Your turn is over. The dungeon answers once everyone has ended theirs.';
     else if(S.mode==='combat'){
       for(const id of[...CL[h.cls].sk,'revive']){const k=SK[id],b=el('button','sk');b.type='button';b.append(el('b','',k.n),el('span','',k.ap+' AP'),el('small','',(h.cd[id]?`Ready in ${h.cd[id]} round${h.cd[id]>1?'s':''}. `:'')+k.d));b.disabled=!skillOk(S,h,id)||!canAct(S,who());b.setAttribute('aria-pressed',skillSel===id);
         b.onclick=()=>{if(k.tg==='self'){act({t:'skill',h:h.id,s:id,x:h.x,y:h.y});return}skillSel=skillSel===id?null:id;arm(null);renderSide();redraw()};b.dataset.fk='sk'+id;ac.append(b)}
@@ -756,49 +865,49 @@ function drawSide(){const h=selHero(),sc=$('#selcard'),ac=$('#actions'),tb=$('#t
     else{hint='Click any lit hex to walk there. Combat starts the moment foes see you.';const stx=S.loot.find(l=>l.k==='stairs');if(stx&&stx.x===h.x&&stx.y===h.y){const b=el('button','btn big','Descend to floor '+(S.floor+1));b.onclick=()=>act({t:'descend',h:h.id});ac.append(b);hint='The stairs lead down. Everyone comes along.'}}}
   else if(h&&S.phase==='play')hint='That hero belongs to another player.';
   if(!S.heroes.some(mine)&&!S.solo)hint='You’re watching this run. You can add a hero when the party returns to the party room.';
-  if(S.phase==='play'&&S.mode==='combat'&&S.heroes.some(x=>mine(x)&&!x.down)){const os=owners(S),rd=os.filter(o=>S.ready[o]).length;
-    if(S.ready[who()]){tb.append(el('div','',`Waiting for ${os.length-rd} more player${os.length-rd>1?'s':''} to end their turn.`));const f=el('button','btn ghost','End the round now');f.onclick=()=>act({t:'force'});tb.append(f)}
-    else{if(os.length>1)tb.append(el('div','note',`${rd} of ${os.length} players have ended their turn.`));askEnd(tb)}
+  if(S.phase==='play'&&S.mode==='combat'&&S.heroes.some(mine)){const up=owners(S).includes(who()),done=S.ready[who()],os=waiting(S).filter(o=>o!==who()),n=`${os.length} ${up?'more ':''}player${os.length===1?'':'s'}`;
+    if(up&&!done){if(os.length)tb.append(el('div','note',`${n} still to end their turn:`),waitList(os));askEnd(tb)}
+    else{tb.append(el('div','',(up?'':'Your heroes have fallen. ')+(os.length?`Waiting for ${n} to end their turn:`:'Still standing:')),waitList(os.length?os:owners(S)));callRound(tb,up,!os.length)}
     tb.className='turn'}else tb.className='';
   $('#hint').textContent=hint;
-  const pb=$('#party');pb.replaceChildren();for(const x of S.heroes){const r=el('div','prow'+(x.id===sel?' on':'')+(x.down?' dn':''));const d=el('i');d.style.background=ownerColor(S,x.owner);const t=el('div');t.append(el('div','',x.name===CL[x.cls].n?x.name:`${x.name} · ${CL[x.cls].n}`),bar(x.hp/x.mhp));r.append(d,t,el('span','note',S.mode==='combat'&&!x.down?`${x.ap} AP${S.ready[x.owner]?' ✓':''}`:x.down?'fallen':`${x.hp} HP`));r.onclick=()=>{sel=x.id;skillSel=null;arm(null);render()};pb.append(r)}
+  const pb=$('#party');pb.replaceChildren();for(const x of S.heroes){const r=el('div','prow'+(x.id===sel?' on':'')+(x.down?' dn':''));const d=el('i');d.style.background=ownerColor(S,x.owner);const t=el('div');t.append(el('div','',x.name===CL[x.cls].n?x.name:`${x.name} · ${CL[x.cls].n}`),bar(x.hp/x.mhp));r.append(d,t,el('span','note',S.mode==='combat'&&!x.down?S.away[x.owner]?'away':`${x.ap} AP${S.ready[x.owner]?' ✓':''}`:x.down?'fallen':`${x.hp} HP`));r.onclick=()=>{sel=x.id;skillSel=null;arm(null);render()};pb.append(r)}
   const lg=$('#log');lg.replaceChildren();S.log.slice(-18).reverse().forEach(l=>lg.append(el('li',l.k,l.t)))}
 
 // ===== input
 const cv=$('#cv');
 cv.addEventListener('mousemove',e=>{if(!G)return;const c=cellAt(cv,G,e);if(c!==hover){hover=c;redraw()}});
-cv.addEventListener('mouseleave',()=>{hover=-1;redraw()});
+cv.addEventListener('mouseleave',()=>{if(hover>=0){hover=-1;redraw()}});
 cv.addEventListener('click',e=>{if(!S||S.phase!=='play'||!G)return;const c=cellAt(cv,G,e);disarm();if(c<0)return;const x=c%W,y=(c/W)|0,h=selHero();
-  if(skillSel&&h){if(validTarget(S,h,skillSel,x,y)){const s=skillSel;skillSel=null;act({t:'skill',h:h.id,s,x,y})}else{skillSel=null;renderSide();redraw()}return}
+  if(skillSel&&h){if(validTarget(S,h,skillSel,x,y)){if(!free())return;const s=skillSel;skillSel=null;renderSide();redraw();act({t:'skill',h:h.id,s,x,y})}else{skillSel=null;renderSide();redraw()}return}
   // A living hero is picked first. A fallen hero's hex is a place to walk to, and picks the body (then the next one) when it can't be reached
   const pick=o=>{sel=o.id;arm(null);render()},o=heroAt(S,x,y);if(o&&!o.down&&o!==h){pick(o);return}
-  if(h&&mine(h)&&!h.down){const P=paths(S,h);if(P.d[c]>0&&canEnd(S,x,y,h)){act({t:'move',h:h.id,x,y});return}}
+  if(h&&mine(h)&&!h.down){const P=reach();if(P.d[c]>0&&canEnd(S,x,y,h)){act({t:'move',h:h.id,x,y});return}}
   const ds=foeAt(S,x,y)?[]:S.heroes.filter(b=>b.down&&b.x===x&&b.y===y);if(ds.length)pick(ds[(ds.indexOf(h)+1)%ds.length])});
 cv.addEventListener('contextmenu',e=>{if(skillSel){e.preventDefault();skillSel=null;renderSide();redraw()}});
 document.addEventListener('keydown',e=>{if(!S||S.phase!=='play'||e.target.closest('input'))return;const h=selHero();
   if(e.key==='Escape'&&find)closeFind();
   else if(e.key==='Escape'){skillSel=null;arm(null);renderSide();redraw()}
   else if(/^[1-4]$/.test(e.key)&&h&&mine(h)){const id=[...CL[h.cls].sk,'revive'][+e.key-1];if(skillOk(S,h,id)&&canAct(S,who())){if(SK[id].tg==='self')act({t:'skill',h:h.id,s:id,x:h.x,y:h.y});else{skillSel=id;arm(null);renderSide();redraw()}}}});
-new ResizeObserver(()=>{if(S&&S.phase!=='lobby'&&!$('#game').hidden){fitMap();redraw()}}).observe($('#mapw'));
+new ResizeObserver(()=>{if(S&&S.phase!=='lobby'&&!$('#game').hidden){fitMap();paint()}}).observe($('#mapw'));
 new ResizeObserver(()=>{if(!$('#home').hidden)drawPreview()}).observe($('.pvw'));
 $('#newp').onclick=createParty;
 $('#solo').onclick=()=>startSolo(false);
-$('#joinf').addEventListener('submit',e=>{e.preventDefault();const c=$('#joinc').value.trim().toLowerCase();if(!/^[a-z0-9]{5}$/.test(c)){toast('Party codes are five letters or numbers.');return}if(!online){toast('Online play isn’t available in this view.');return}location.hash='party-'+c});
-$('#addf').addEventListener('submit',e=>{e.preventDefault();act({t:'add',cls:pickCls,name:$('#hname').value});$('#hname').value=''});
-$('#startb').onclick=()=>{G=null;act({t:'start'})};
+$('#joinf').addEventListener('submit',e=>{e.preventDefault();const c=$('#joinc').value.trim().toLowerCase();if(!/^[a-z0-9]{5}$/.test(c)){toast('Party codes are five letters or numbers.');return}if(online===false){toast('Online play isn’t available in this view.');return}location.hash='party-'+c});
+$('#addf').addEventListener('submit',e=>{e.preventDefault();const n=$('#hname'),v=n.value;act({t:'add',cls:pickCls,name:v}).then(ok=>{if(ok&&n.value===v)n.value=''})});
+$('#startb').onclick=()=>act({t:'start'});
 $('#leave').onclick=()=>{if(S&&S.solo){S=null}location.hash='';route()};
 $('#waitb').onclick=()=>{location.hash='';route()};
 $('#copyc').onclick=async()=>{try{await navigator.clipboard.writeText(String(S.code).toUpperCase());toast('Code copied.')}catch(e){toast('Copy failed. The code is '+String(S.code).toUpperCase())}};
-$('#ovb').onclick=()=>{G=null;act({t:'lobby'})};
+$('#ovb').onclick=()=>act({t:'lobby'});
 window.addEventListener('hashchange',route);
 
 // ===== start: render offline first, light up online play when the platform answers
 me='solo';route();
-(async()=>{try{if(window.claude&&claude.use){db=await claude.use('db');user=await claude.use('user')}}catch(e){db=null}
-  online=!!db;
-  if(online){try{me=user?await user.id():null}catch(e){me=null}if(!me){try{me=localStorage.getItem('hexdelve-id')}catch(e){}if(!me){me='g'+uidStr();try{localStorage.setItem('hexdelve-id',me)}catch(e){}}}
-    try{canWrite=user?await user.can('data.write'):null}catch(e){canWrite=null}}
-  if(!(S&&S.solo))route();else homeInit()})();
+// The platform can take a minute to answer, or answer null. Solo play works all the while
+(async()=>{let u=null;try{if(window.claude&&claude.use){const q=claude.use('user');db=await claude.use('db');if(db)u=user=await lim(()=>q,20000).catch(()=>null)}}catch(e){db=null}
+  if(db){me=u?await lim(()=>u.id(),20000).catch(()=>null):null;if(!me){try{me=localStorage.getItem('hexdelve-id')}catch(e){}if(!me||me==='solo'){me='g'+uidStr();try{localStorage.setItem('hexdelve-id',me)}catch(e){}}}
+    canWrite=u?await lim(()=>u.can('data.write'),8000).catch(()=>null):null}
+  online=!!db;if(S&&S.solo&&location.hash==='#solo')return;route()})();
 }
 </script>
 </body>

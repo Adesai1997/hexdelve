@@ -8,7 +8,7 @@ def node(js): return json.loads(subprocess.run(['node','-e',"const L=require('./
 DICE="(()=>{let a=20261215;Math.random=()=>{a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}})()"
 # Just enough of the platform for online play: one document store, and player 'me'
 MOCK="""(()=>{const D={},subs={},snap=k=>({exists:!!D[k],data:()=>D[k],metadata:{fromCache:false}});window.__set=(k,v)=>{D[k]=v;(subs[k]||[]).forEach(f=>f(snap(k)))};window.__get=k=>D[k];
-const db={doc:k=>({get:async()=>snap(k),set:async v=>window.__set(k,JSON.parse(JSON.stringify(v))),onSnapshot:f=>{(subs[k]=subs[k]||[]).push(f);setTimeout(()=>f(snap(k)),5);return()=>{subs[k]=subs[k].filter(x=>x!==f)}},acquire:async()=>({acquired:true})}),collection:()=>({where:()=>({limit:()=>({onSnapshot:f=>{f({docs:[]});return()=>{}}})})})};
+const db={doc:k=>({get:async()=>snap(k),set:async v=>window.__set(k,JSON.parse(JSON.stringify(v))),onSnapshot:f=>{(subs[k]=subs[k]||[]).push(f);setTimeout(()=>f(snap(k)),5);return()=>{subs[k]=subs[k].filter(x=>x!==f)}},acquire:async()=>({acquired:true})}),collection:()=>({where:()=>({orderBy:()=>({limit:()=>({onSnapshot:f=>{f({docs:[]});return()=>{}}})})})})};
 window.claude={use:async n=>n==='db'?db:{id:async()=>'me',can:async()=>true}}})()"""
 # A solo save with the knight one step from a chest. geared: every slot worn and a few things in the bag. v1: a save from before loot
 def save(geared=False,v1=False):
@@ -108,6 +108,20 @@ async def stairs(pg):
       const n=L.cellsWithin(s.x,s.y,1).filter(([x,y])=>m.t[I(x,y)]&&L.hd(x,y,s.x,s.y)===1);[S.heroes[0].x,S.heroes[0].y]=n[0];console.log(JSON.stringify({S,s}))""")
     await load(pg,json.dumps(f['S'])); assert await pg.locator('#actions .btn').count()==0; await click_cell(pg,f['s']['x'],f['s']['y']); b=pg.locator('#actions .btn'); assert await b.text_content()=='Descend to floor 2'; await b.click()
     S=await state(pg); assert S['floor']==2 and S['heroes'][0]['lvl']==2 and await pg.text_content('#gfloor')=='Floor 2 of 3'; await pg.screenshot(path='/tmp/hexdelve-s6_floor2.png')
+# The map is drawn from caches. After anything that happens it must look exactly like a page that has just been opened on the same save
+async def caches(pg,fresh):
+    look=lambda p:p.evaluate("()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>r(document.querySelector('#cv').toDataURL()))))"); S=fight(); await load(pg,json.dumps(S)); f=S['foes'][0]; seen=set()
+    async def hover(p,x,y): await p.evaluate("""([x,y])=>{const c=document.querySelector('#cv'),r=c.getBoundingClientRect(),q=Math.sqrt(3),s=r.width/(1.8+q*26.5);c.dispatchEvent(new MouseEvent('mousemove',{clientX:r.left+.9*s+s*q*(x+.5*(y&1))+s*q/2,clientY:r.top+.9*s+s+1.5*s*y,bubbles:true}))}""",[x,y])
+    async def same(what,hero,skill=None,at=None):
+        await load(fresh,json.dumps(await state(pg))); await fresh.locator('.prow').nth(hero).click()
+        if skill: await fresh.click(f'[data-fk=sk{skill}]')
+        for p in(pg,fresh): await hover(p,*(at or(0,0)))
+        await pg.wait_for_timeout(1500); a=await look(pg); assert a==await look(fresh),'the map is out of date after '+what; assert a not in seen,what+' must change the picture'; seen.add(a)
+    c=node("const S=%s,h=S.heroes[0],P=L.paths(S,h),k=P.d.findIndex((d,i)=>d===2&&L.canEnd(S,i%%W,i/W|0,h));console.log(JSON.stringify([k%%W,k/W|0]))"%json.dumps(S))
+    await same('loading',0); await same('pointing at a hex',0,at=c); await pg.click('[data-fk=skstrike]'); await same('picking a skill',0,'strike'); await click_cell(pg,f['x'],f['y']); await same('a strike',0); await click_cell(pg,*c); await same('a walk',0,at=[f['x'],f['y']]); await pg.locator('.prow').nth(1).click(); await same('picking another hero',1)
+    # nothing is painted in a hidden tab, and everything is there when it comes back
+    a=await look(pg); await pg.evaluate("()=>{Object.defineProperty(document,'hidden',{get:()=>window.away,configurable:true});window.away=true}"); await pg.keyboard.press('1'); await pg.wait_for_timeout(100); assert a==await look(pg),'painted while hidden'
+    await pg.evaluate("()=>{window.away=false;document.dispatchEvent(new Event('visibilitychange'))}"); assert a!=await look(pg),'not painted on return'
 # Two players: what the other one does cancels the question, and the answer still goes through the lease
 async def online(pg):
     S=fight(True); get=lambda:pg.evaluate("window.__get('g/abcde')"); put=lambda:pg.evaluate("s=>window.__set('g/abcde',s)",S); await put(); await pg.evaluate("location.hash='party-abcde'"); await pg.wait_for_timeout(200)
@@ -126,7 +140,7 @@ async def main():
             if mock: await pg.add_init_script(mock)
             await pg.goto(PAGE); await pg.wait_for_timeout(200); return pg
         desk=await page(viewport={'width':1280,'height':860}); phone=await page(viewport={'width':375,'height':780},has_touch=True,is_mobile=True)
-        await opening(desk); print('opening ok'); await combat(desk,False); await combat(phone,True); print('combat ok'); await stairs(desk); print('floor 2 ok')
+        await opening(desk); print('opening ok'); await combat(desk,False); await combat(phone,True); print('combat ok'); await stairs(desk); print('floor 2 ok'); await caches(desk,await page(viewport={'width':1280,'height':860})); print('map caches ok')
         for id in('home','lobby'):
             await phone.evaluate("()=>localStorage.clear()"); await phone.goto(PAGE); await phone.wait_for_timeout(150)
             if id=='lobby': await phone.tap('#solo'); await phone.tap('#addb')

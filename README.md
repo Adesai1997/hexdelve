@@ -5,7 +5,7 @@ Turn-based co-op dungeon crawler on a hex grid for up to six heroes, built as a 
 - Live page: https://claude.ai/artifact/Fc9eRu3rFg6gKXhmBBjWqJ (artifact slug `76484d12-9a11-46c8-9a55-2b8939f54a75`)
 - Everything is in `index.html`: rules, rendering, UI and the online layer.
 - Online play uses the artifact's `db` capability (declared: `db`, `user`, `ui: {claims: "all"}`).
-  Game state is one document per party at `g/<code>`; each action takes a short lease on `lk/<code>`, reads, applies and writes.
+  Game state is one document per party at `g/<code>`; each action takes a lease on `lk/<code>`, reads, applies and writes. Every write carries its lease number and the ids of recent actions, so late writes are found and put right and no action counts twice.
 
 ## Gates
 
@@ -13,6 +13,7 @@ Turn-based co-op dungeon crawler on a hex grid for up to six heroes, built as a 
 node tests/sim.js 12          # bot-plays 72 runs; fails on exceptions, two living units on one hex, runs that never end, or an odd win rate
 node tests/loot.js             # loot rules: seeded generation, caps, equip round trips, old saves, hostile actions
 node tests/rules.js            # fallen heroes, resting foes, solo rules, the End turn question, who may end a round
+python3 tests/online.py       # two or three browsers on one mocked party database: leases, late writes, errors, offline, players who leave
 python3 tests/ui_smoke.py     # headless Chromium: lobby, moves, combat, stairs, loot, a mocked online party, 375px; fails on page errors
 ```
 
