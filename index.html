@@ -66,6 +66,7 @@ claude-header{display:block;background:var(--bg2);border-bottom:1px solid var(--
     </div>
   </div>
   <div class="wrap">
+    <div id="minebox" hidden><h2>Your parties</h2><div id="mine" class="open"></div></div>
     <div id="openbox"><h2>Open parties</h2><div id="open" class="open"><p class="note">Looking for parties…</p></div></div>
     <h2>How a run plays</h2>
     <div class="steps">
@@ -88,7 +89,8 @@ claude-header{display:block;background:var(--bg2);border-bottom:1px solid var(--
 .heroes{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
 .hc{background:var(--bg2);border:1px solid var(--line);border-left:5px solid var(--oc);border-radius:12px;padding:10px;display:flex;gap:10px;align-items:center;position:relative}
 .hc canvas{flex:none;image-rendering:pixelated}.hc b{display:block;font-size:15px;overflow-wrap:anywhere}.hc b::before{content:'';float:right;width:24px;height:23px}.hc small{color:var(--mute)}
-.hc .x{position:absolute;top:2px;right:2px;background:none;border:0;color:var(--mute);font-size:20px;width:36px;height:36px;cursor:pointer}
+.hc .x{position:absolute;top:-2px;right:-2px;background:none;border:0;color:var(--mute);font-size:20px;width:44px;height:44px;cursor:pointer}.hc.ask .x,.hc.ask small{color:var(--acc);font-weight:600}
+#mine span{flex:1 1 150px}#lout{margin:0 0 12px;color:var(--gold)}
 .empty{border:2px dashed var(--line);border-radius:12px;padding:16px;color:var(--mute)}
 #addf{display:grid;gap:12px}
 .classes{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:10px}
@@ -110,6 +112,7 @@ claude-header{display:block;background:var(--bg2);border-bottom:1px solid var(--
   <div class="cols">
     <div>
       <h2>The party <span id="lcount" class="note"></span></h2>
+      <p id="lout" class="note" hidden></p>
       <div id="lheroes" class="heroes"></div>
       <h2>Add a hero</h2>
       <form id="addf">
@@ -186,9 +189,11 @@ claude-header{display:block;background:var(--bg2);border-bottom:1px solid var(--
 .find h2{margin:0;color:var(--gold);font-size:20px}
 /* level-up */
 .lvh{display:grid;grid-template-columns:auto minmax(0,1fr);gap:2px 12px;align-items:center}.lvh canvas{grid-row:span 2;image-rendering:pixelated}
-.up{grid-template-columns:minmax(0,1fr)}.up small{font-size:14px}.up:hover{border-color:var(--gold)}.badge{display:inline-block;font-size:12px;font-weight:700;line-height:1.4;padding:1px 7px;border-radius:99px;background:var(--gold);color:#1a0b14;white-space:nowrap}
+.up{grid-template-columns:minmax(0,1fr)}.up small{font-size:14px}.up:hover{border-color:var(--gold)}.quit{margin-top:24px;scroll-margin-bottom:12px;display:grid;gap:8px;font-size:14px}.quit>.btn{justify-self:start;color:var(--mute)}.badge{display:inline-block;font-size:12px;font-weight:700;line-height:1.4;padding:1px 7px;border-radius:99px;background:var(--gold);color:#1a0b14;white-space:nowrap}
 .ups{margin:8px 0 0;font-size:14px}.ups b{color:var(--gold)}
-@media(max-width:900px){.hint{min-height:60px}.find{left:8px;right:8px;bottom:8px;width:auto}.play{grid-template-columns:minmax(0,1fr)}.side{border-left:0}.mapw{max-height:70vh}}
+@media(max-width:900px){.hint{min-height:60px}.find{left:8px;right:8px;bottom:8px;width:auto}.play{grid-template-columns:minmax(0,1fr)}.side{border-left:0}.mapw{max-height:70vh}
+/* An open chest or level-up panel covers the bottom of the screen. The end of the side panel can still be scrolled out from under it */
+.play:has(~.find:not([hidden])) .side{padding-bottom:calc(70vh + 30px)}.play:has(~.find:not([hidden])) .quit{scroll-margin-bottom:calc(70vh + 30px)}}
 </style>
 <section id="game" hidden>
   <div class="hud"><h1 id="gfloor"></h1><span id="gtheme" class="gtheme"></span><span id="gmode" class="pill"></span><span id="gcode" class="note"></span></div>
@@ -214,6 +219,7 @@ claude-header{display:block;background:var(--bg2);border-bottom:1px solid var(--
         <dt>E</dt><dd>Go to the End turn button</dd>
         <dt>Esc</dt><dd>Cancel or close</dd>
         <dt>?</dt><dd>Open or close this list</dd></dl></details>
+      <div id="quit" class="quit"></div>
     </aside>
   </div>
   <div id="find" class="find" role="dialog" aria-labelledby="findt" tabindex="-1" hidden></div>
@@ -508,7 +514,7 @@ function spring(S,u,safe){if(!trapAt(S,u.x,u.y))return 0;S.traps=S.traps.filter(
   if(has(u,'kind')){const d=foeTakes(u,runeDmg(S));u.hp-=d;fx(S,u.x,u.y,'-'+d,'#ff4f6d');log(S,`${foeName(u)} crosses a rune.`,'good');return d}
   // Between fights a rune hurts but never fells
   const d=safe?Math.min(u.hp-1,heroTakes(u,runeDmg(S))):heroTakes(u,runeDmg(S));log(S,`${u.name} steps on a rune and takes ${d} damage.`,'warn');if(d)hurt(S,u,d);return d}
-function startRun(S){S.phase='play';S.floor=1;S.seed=S.lseed=S.useed=(Math.random()*1e9)|0;S.log=[];S.bag=[];S.rc=0;S.away={};S.heroes.forEach(resetHero);populate(S);log(S,'The party descends into the Hollow Depths. Floor 1, the crypt.','big');if(S.heroes.length===1)log(S,`Alone, ${S.heroes[0].name} gets ${apMax(1)} AP a round instead of ${apMax(2)}.`,'good');const v=reveal(S);wake(S,v)}
+function startRun(S){S.phase='play';S.floor=1;S.seed=S.lseed=S.useed=(Math.random()*1e9)|0;S.log=S.log.filter(l=>/^h/.test(l.k));S.bag=[];S.rc=0;S.away={};S.heroes.forEach(resetHero);populate(S);log(S,'The party descends into the Hollow Depths. Floor 1, the crypt.','big');if(S.heroes.length===1)log(S,`Alone, ${S.heroes[0].name} gets ${apMax(1)} AP a round instead of ${apMax(2)}.`,'good');const v=reveal(S);wake(S,v)}
 function toLobby(S){S.phase='lobby';S.foes=[];S.loot=[];S.log=[];S.mode='explore';S.ready={};S.bag=[];S.found=null;S.traps=[];S.heroes.forEach(resetHero)}
 
 // Where a hero gets up: the nearest free hex, on the party's side of the foes if there is one. Ties go to the lowest index
@@ -699,10 +705,15 @@ function enemyPhase(S){log(S,`Enemy turn, round ${S.round}.`,'warn');ailing(S);i
 // one entry point for every change, so solo and online play run the same rules
 // Returns false and leaves the state alone when the action is not allowed. Other clients can send anything, so check everything
 function apply(S,uid,a){if(!a||typeof a!=='object')return false;const fx0=S.fx;S.fx=[];const ok=step(S,uid,a);if(!ok)S.fx=fx0;else if(S.away)delete S.away[uid];return ok}
+// A hero in the party room can be removed by their own player, and by the one who started the party. by: that player's id, as they made the party. With no such id, or one that belongs to nobody, only the first holds
+const mayRemove=(S,uid,h)=>h.owner===uid||!!uid&&S.by===uid;
 const spot=a=>Number.isInteger(a.x)&&Number.isInteger(a.y)&&inb(a.x,a.y);
 function step(S,uid,a){switch(a.t){
   case'add':if(S.phase!=='lobby'||S.heroes.length>=6||!has(CL,a.cls))return false;S.heroes.push(mkHero(uid,heroName(a.name,a.cls),a.cls));return true;
-  case'rm':{if(S.phase!=='lobby')return false;const i=S.heroes.findIndex(h=>h.id===a.id&&h.owner===uid);if(i<0)return false;S.heroes.splice(i,1);return true}
+  case'rm':{if(S.phase!=='lobby')return false;const i=S.heroes.findIndex(h=>h.id===a.id&&mayRemove(S,uid,h));if(i<0)return false;const h=S.heroes.splice(i,1)[0];
+    // The line is how the page of the hero's player knows that it was somebody else. It carries the hero's id, which starts with an h as no other kind of line does, and outlives the start of a run
+    if(h.owner!==uid)log(S,`${h.name} was taken out of the party.`,h.id);return true}
+  case'leave':if(S.phase!=='lobby'||!S.heroes.some(h=>h.owner===uid))return false;S.heroes=S.heroes.filter(h=>h.owner!==uid);return true;
   case'start':if(S.phase!=='lobby'||!S.heroes.length)return false;startRun(S);return true;
   case'move':return S.phase==='play'&&spot(a)&&doMove(S,uid,a.h,a.x,a.y);
   case'skill':return S.phase==='play'&&spot(a)&&useSkill(S,uid,a.h,a.s,a.x,a.y);
@@ -714,7 +725,7 @@ function step(S,uid,a){switch(a.t){
   case'unequip':return unequip(S,uid,a.h,a.slot);
   case'drop':return dropItem(S,uid,a.id);
   case'pick':return pickUp(S,uid,a.h,a.id);
-  case'lobby':if(S.phase==='play')return false;toLobby(S);return true}
+  case'lobby':if(S.phase==='play'&&!S.solo)return false;toLobby(S);return true}
   return false}
 
 // ===== pixel sprites (auto-outlined)
@@ -845,14 +856,22 @@ const newLines=(a,b)=>{for(let k=0;;k++)if(a.slice(k).every((l,i)=>b[i]&&b[i].t=
 const who=()=>S&&S.solo?'solo':me;
 const mine=h=>h&&h.owner===who();
 
+let out=0;const told=new Set();// out: how many of this player's heroes somebody else has taken out of the party on screen, until they add one again. told: the ids of all those already counted
+const outTxt=()=>`Your ${out>1?out+' heroes were':'hero was'} taken out of the party by the player who started it.`;
 let kept=null,warned=false;// kept: the solo run, when it could not be saved
+// Which of this player's heroes are in T, compared with S, and with the list in storage, which knows those they had when they last closed the page. Returns true if some were taken out.
+// The line with the hero's id is proof enough, also in a copy from an earlier visit. Only a confirmed copy can show that no hero is left there
+function roster(T,fresh){const my=T.heroes.filter(h=>h.owner===me).map(h=>h.id),had=new Set([...ours().filter(p=>p.c===code).flatMap(p=>p.h),...fresh?[]:S.heroes.filter(mine).map(h=>h.id)]),gone=[...had].filter(i=>!my.includes(i)&&!told.has(i)&&T.log.some(l=>l.k===i));
+  if(fresh||my.some(i=>!S.heroes.some(h=>h.id===i)))out=0;if(gone.length){gone.forEach(i=>told.add(i));out+=gone.length;speak('',[outTxt()])}if(my.length||sure)remember(code,my);return gone.length>0}
 // force: take T even if it is no newer than what is on screen. stored: T comes from storage, so it is not new to this player and needs no saving
 function setState(T,force,stored){const fresh=!S||S.code!==T.code||S.created!==T.created,c=fresh?1:ver(T,S);if(c<0&&!force)return;const news=c!==0||force;if(news)moved=performance.now();
   // did holds the last 20 actions, so a move is only missing from it if too few came after it to push it out
   const at=fresh?-1:S.did.indexOf(lastDid);if(at>=0&&!T.did.includes(lastDid)&&S.did.length-at+T.rev-S.rev<20){lastDid='';toast('Your last move was lost to a slow connection. Please make it again.')}
   // The End turn question outlives other players' actions within the same round
   const keep=isArmed('end')&&!fresh&&S.mode==='combat'&&T.mode==='combat'&&S.round===T.round&&S.floor===T.floor&&!T.ready[who()];
-  if(c>0&&!fresh)speak('',T.phase==='lobby'?T.heroes.length!==S.heroes.length?[`${T.heroes.length} of 6 heroes in the party.`]:[]:newLines(S.log,T.log));S=T;if(stored)inStore=T.created;if(!keep)arm(null);seeFound(fresh||stored);
+  if(c>0&&!fresh)speak('',T.phase==='lobby'?T.heroes.length!==S.heroes.length?[`${T.heroes.length} of 6 heroes in the party.`]:[]:newLines(S.log,T.log));
+  if(code)roster(T,fresh);
+  if(T.phase==='lobby')skillSel=null;S=T;if(stored)inStore=T.created;if(!keep)arm(null);seeFound(fresh||stored);
   if(news&&S.fx.length&&!fresh&&!stored&&!document.hidden){const t0=performance.now(),n={};S.fx.forEach((f,k)=>{const c=f.x+','+f.y;n[c]=(n[c]??-1)+1;floats.push({...f,up:n[c],t0:t0+k*120})});redraw()}
   if(S.solo&&!stored)try{localStorage.setItem('hexdelve-solo',JSON.stringify(S));kept=null;inStore=S.created}catch(e){if(!warned)toast('This browser can’t save your run. It is lost when you close or reload the page.',8000);warned=true;kept=S}
   render()}
@@ -906,7 +925,7 @@ async function change(a,id,tell){const st=stateRef,lk=lockRef,end=performance.no
 // One more look at the store, when the outcome of a write is not known or the store has been silent. While the page says that something is wrong, it goes on looking
 let lookT=0;const look=ms=>{const st=stateRef;clearTimeout(lookT);lookT=setTimeout(()=>{if(st&&st===stateRef)again(()=>st.get()).then(sn=>{if(st===stateRef)onParty(sn)}).catch(e=>{if(st===stateRef&&soft(e)&&(net.link||!S))look(30000)})},ms)};
 // Runs change() as the one thing this tab is saving. Other clicks are refused meanwhile, never kept for later
-async function save(a,id,f){const my=busy={};let late=false,cur=!a?'Catching up with the party…':S.phase==='lobby'?'Saving…':'Saving your move…',base=cur;const tell=x=>{cur=x||base;if(busy===my&&(late||x)){late=true;say('act',cur)}},tm=setTimeout(()=>tell(''),200);
+async function save(a,id,f){const my=busy={};let late=false,cur=!a?'Catching up with the party…':a.t==='leave'?LEAVING:S.phase==='lobby'?'Saving…':'Saving your move…',base=cur;const tell=x=>{cur=x||base;if(busy===my&&(late||x)){late=true;say('act',cur)}},tm=setTimeout(()=>tell(''),200);
   try{const r=await change(a,id,tell);if(busy===my)return f(r)}
   finally{clearTimeout(tm);if(busy===my){busy=null;say('act','')}}}
 async function act(a){if(!S)return false;
@@ -917,6 +936,17 @@ async function act(a){if(!S)return false;
       if(r.ok)lastDid=id;sure=true;if(r.T!==S)setState(r.T);if(!r.ok&&ver(r.T,from)>0)toast('The party has moved on, so that is no longer possible.');return r.ok})||false}
   catch(e){if(st!==stateRef)return false;toast(errMsg(e));if(canWrite===false)render();if(e&&e.code==='unsure')look(3000);if(!e||!e.code)console.error(e);return false}}
 
+// Out of the party room, together with one's own heroes. What is still being saved goes first, or a hero just added would stay behind.
+// Whatever comes of it, the player gets away. A normal leave can take two seconds, so only a press after that means: go at once. leaving.wait: the save before it is not over
+const LEAVING='Leaving the party…';let leaving=null;
+async function leave(){const st=stateRef,c=code,own=()=>!!S&&S.heroes.some(mine),go=x=>{leaving=null;if(!x)remember(c,[]);location.hash='';route();if(x)toast(`You left, but your heroes ${x} in party ${c.toUpperCase()}.`,6000)};
+  if(!st){S=null;location.hash='';route();return}
+  if(leaving){if(performance.now()-leaving.t>2500)go(leaving.wait||own()?'may still be':'');return}
+  const my=leaving={t:performance.now(),wait:!!busy},after=my.wait;disarm();say('act',LEAVING);while(busy&&leaving===my)await sleep(50);if(leaving!==my)return;my.wait=false;
+  if(!S||S.phase!=='lobby'||canWrite===false||!after&&!own()){go(own()?'are still':'');return}
+  say('act',LEAVING);let x;try{x=await save({t:'leave'},uidStr(),r=>r.ok||r.gone||r.T&&!r.T.heroes.some(mine)?'':'are still')}catch(e){x=e&&e.code==='unsure'?'may still be':'are still';if(!e||!e.code)console.error(e)}
+  if(leaving===my)go(x)}
+
 // Every copy of the party the store sends. Ours still on their way are left to act(), which knows whether they were saved
 let back=null,backT=0,loadT=0,subT=0;
 const twin=(a,b)=>ver(a,b)===0&&a.did[a.did.length-1]===b.did[b.did.length-1];
@@ -925,7 +955,7 @@ function onParty(sn){const cached=!!sn.metadata.fromCache;if(sn.metadata.hasPend
   if(!sn.exists){if(!cached)vanish();return}
   const T=loadState(sn.data());if(!T){if(S)toast(ODD);else{$('#waitt').textContent='Party '+code.toUpperCase()+' can’t be opened';$('#waitp').textContent=ODD}return}
   if(S&&S.created===T.created){const c=ver(T,S);if(cached&&c<=0)return;
-    if(twin(T,S)){sure=true;dropBack();return}
+    if(twin(T,S)){const first=!sure;sure=true;dropBack();if(first&&roster(T))render();return}// what came from an earlier visit is now confirmed. All else is as it was
     // Older than what we have seen: a late write landed on top. A member puts the newer state back, the others give them time and then follow the store
     if(c<0&&sure){back=T;if(!backT)backT=setTimeout(putBack,canWrite!==false&&S.heroes.some(mine)?500+Math.random()*900:5000);return}}
   dropBack();sure=!cached;setState(T,true)}
@@ -934,7 +964,7 @@ async function putBack(){backT=0;const T=back,st=stateRef;if(!T||!S)return;if(bu
   const use=x=>{if(st!==stateRef||!S)return;back=null;setState(x,true)};
   if(canWrite===false||!S.heroes.some(mine)){use(T);return}
   try{await save(null,'',r=>{if(r.gone)vanish();else if(r.T)use(r.T)})}catch(e){if(back===T)use(T)}}
-function vanish(){dropBack();S=null;sure=false;arm(null);clearInterval(tickT);$('#waitt').textContent='No party called '+String(code).toUpperCase();$('#waitp').textContent='It may have been deleted. Check the code with whoever started it.';show('wait')}
+function vanish(){if(code)remember(code,[]);dropBack();S=null;sure=false;arm(null);clearInterval(tickT);$('#waitt').textContent='No party called '+String(code).toUpperCase();$('#waitp').textContent='It may have been deleted. Check the code with whoever started it.';show('wait')}
 // The listener can stay silent while the store is out of reach, so say so after ten seconds. It only speaks up when something has changed, so ask as well, or the line would stay
 function awaitStore(){clearTimeout(loadT);loadT=setTimeout(()=>{if(S)say('link','The party can’t be reached. What you see may be out of date.');else $('#waitp').textContent='The party can’t be reached yet. Check the code, or wait a moment.';look(0)},10000)}
 function listen(nap){const st=stateRef;awaitStore();unsub=st.onSnapshot(sn=>{if(real(sn))nap=2000;if(st===stateRef)onParty(sn)},e=>{if(st!==stateRef)return;clearTimeout(loadT);unsub=null;const again=soft(e),x=again?'Connection trouble, trying again…':'Lost the connection to this party. Reload the page to go on.';
@@ -947,8 +977,8 @@ function route(){const h=location.hash.slice(1);
   if(h.startsWith('party-')){if(online)openParty(h.slice(6).toLowerCase());else{closeParty();if(S&&!S.solo)S=null;$('#waitt').textContent=online===null?'Connecting…':'Online play isn’t available in this view';$('#waitp').textContent=online===null?'The party opens as soon as the page is connected.':'Open the shared page on claude.ai to join this party.';show('wait')}return}
   if(S&&S.solo&&h==='solo'){behind();show(S.phase==='lobby'?'lobby':'game');render();return}
   if(h==='solo'){startSolo(false);return}// a reload: go on with the saved run, or start a new party if there is none
-  closeParty();if(S&&!S.solo)S=null;show('home');homeInit()}
-function closeParty(){arm(null);[loadT,subT].forEach(clearTimeout);dropBack();clearInterval(tickT);if(unsub){unsub();unsub=null}if(busy){busy=null;hold++}code=stateRef=lockRef=null;sure=false;lastDid='';say('act','');say('link','')}
+  if(code&&S&&(S.phase==='won'||S.phase==='lost'))remember(code,[]);closeParty();if(S&&!S.solo)S=null;show('home');homeInit()}
+function closeParty(){arm(null);out=0;leaving=null;[loadT,subT].forEach(clearTimeout);dropBack();clearInterval(tickT);if(unsub){unsub();unsub=null}if(busy){busy=null;hold++}code=stateRef=lockRef=null;sure=false;lastDid='';say('act','');say('link','')}
 function closeHome(){clearTimeout(openT);if(openUnsub){openUnsub();openUnsub=null}}
 function openParty(c){if(code===c)return;closeParty();closeHome();S=null;show('wait');
   if(!/^[a-z0-9]{5}$/.test(c)){$('#waitt').textContent='That is not a party code';$('#waitp').textContent='Party codes are five letters or numbers.';return}
@@ -964,17 +994,28 @@ async function createParty(){if(online===null){toast('Still connecting. Try agai
 function startSolo(fresh){let T=null;if(!fresh){try{T=loadState(JSON.parse(localStorage.getItem('hexdelve-solo')||'null'));if(T)inStore=T.created}catch(e){}if(kept&&!(T&&T.created===kept.created&&T.rev>=kept.rev))T=kept}
   if(!T){T=newState('solo','solo');if(!fresh)blank=T}T.solo=true;closeParty();closeHome();S=T;seeFound(true);location.hash='solo';show(S.phase==='lobby'?'lobby':'game');render()}
 
+// ===== the way back: parties in which this player has a hero, the last one first. Kept in this browser and only for convenience, so every access may fail
+// c: code, id: the player, t: when they last saw it, h: ids of their heroes there
+const MINE='hexdelve-parties';
+function parties(){try{const a=JSON.parse(localStorage.getItem(MINE));return a.filter(p=>isObj(p)&&typeof p.c==='string'&&/^[a-z0-9]{5}$/.test(p.c)&&typeof p.id==='string'&&Math.abs(Date.now()-p.t)<14*864e5&&Array.isArray(p.h)&&p.h.length)}catch(e){return[]}}
+const ours=()=>parties().filter(p=>p.id===me);
+// h empty: forget the party
+function remember(c,h){const a=parties(),b=a.filter(p=>p.id!==me||p.c!==c);let n=0;if(h.length)b.unshift({c,id:me,t:Date.now(),h});else if(a.length===b.length)return;
+  try{localStorage.setItem(MINE,JSON.stringify(b.filter(p=>p.id!==me||n++<3)))}catch(e){}}
+function drawMine(){const a=online?ours():[];$('#minebox').hidden=!a.length;$('#mine').replaceChildren(...a.map(p=>{const r=el('div','orow'),b=el('button','btn ghost','Go back to '+p.c.toUpperCase());b.onclick=()=>location.hash='party-'+p.c;r.append(el('span','',`${heroesN(p.h.length)} of yours · last there ${ago(p.t)}`),b);return r}))}
+window.addEventListener('storage',e=>{if(e.key===MINE&&!$('#home').hidden)refocus(drawMine,'#solo')});
+
 // ===== home
 let pvDone=false,openT=0;
 const noList=()=>{clearTimeout(openT);$('#open').replaceChildren(el('p','note','Open parties can’t be listed right now. Join with a code instead.'))};
-function homeInit(){$('#netnote').textContent=online===null?'Connecting. You can play solo meanwhile.':online?(canWrite===false?'This page is shared with you read-only, so you can watch parties but not play. Ask its owner to add you as a Contributor.':'Online. Friends with access to this page can join with your code.'):'Online play isn’t available in this view, so parties stay on this device.';
-  $('#openbox').hidden=online===false;drawPreview();
+function homeInit(){$('#where').textContent='Co-op dungeon crawl';$('#netnote').textContent=online===null?'Connecting. You can play solo meanwhile.':online?(canWrite===false?'This page is shared with you read-only, so you can watch parties but not play. Ask its owner to add you as a Contributor.':'Online. Friends with access to this page can join with your code.'):'Online play isn’t available in this view, so parties stay on this device.';
+  $('#openbox').hidden=online===false;drawMine();drawPreview();
   if(online&&!openUnsub){openT=setTimeout(noList,10000);openUnsub=db.collection('g').where('phase','==','lobby').orderBy('created','desc').limit(30).onSnapshot(sn=>{if(!sn.docs.length&&!real(sn))return;clearTimeout(openT);const box=$('#open');box.replaceChildren();
       const rows=sn.docs.map(d=>({...d.data(),code:d.id})).filter(d=>d.created>Date.now()-864e5*2).slice(0,8);
       if(!rows.length){box.append(el('p','note','No open parties right now. Start one and share the code.'));return}
       for(const d of rows){const r=el('div','orow');r.append(el('b','',String(d.code).toUpperCase()),el('span','',`${(d.heroes||[]).length} of 6 heroes · started ${ago(d.created)}`));const b=el('button','btn ghost','Join');b.onclick=()=>location.hash='party-'+d.code;r.append(b);box.append(r)}},
     ()=>{openUnsub=null;noList()})}}
-const ago=t=>{const m=Math.round((Date.now()-t)/6e4);return m<1?'just now':m<60?m+' min ago':Math.round(m/60)+' h ago'};
+const ago=t=>{const m=Math.round((Date.now()-t)/6e4);return m<1?'just now':m<60?m+' min ago':m<2880?Math.round(m/60)+' h ago':Math.round(m/1440)+' days ago'};
 function drawPreview(){const cv=$('#pv'),w=cv.parentElement.clientWidth;if(!w)return;const s=w/(SQ*(W+.5)+1.8),G2=sizeCanvas(cv,s);cv.style.width='100%';cv.style.height='auto';
   if(!pvDone){const P=newState('pv','x');P.seed=20261213;['knight','ranger','mage','cleric','rogue','warlock'].forEach((c,i)=>P.heroes.push(mkHero('p'+(i%3),'',c)));populate(P);P.foes.forEach(f=>f.awake=true);drawPreview.P=P;pvDone=true}
   const g=penOf(cv,G2);drawFloor(g,G2,drawPreview.P,{all:true});drawUnits(g,G2,drawPreview.P,{all:true})}
@@ -985,9 +1026,11 @@ function renderLobby(){const L=S;$('#lcode').textContent=L.solo?'SOLO':String(L.
   $('#where').textContent=L.solo?'Solo party':'Party '+String(L.code).toUpperCase();
   $('#lcount').textContent=`${L.heroes.length} of 6`;
   const box=$('#lheroes'),fk=document.activeElement.dataset.fk;box.replaceChildren();
+  $('#lout').hidden=!out;$('#lout').textContent=out?outTxt()+' You can add heroes again.':'';
   if(!L.heroes.length)box.append(el('div','empty','No heroes yet. Add one below.'));
-  for(const h of L.heroes){const c=el('div','hc');c.style.setProperty('--oc',ownerColor(L,h.owner));c.append(spriteCanvas(h.cls,4));const t=el('div');t.append(el('b','',h.name),el('small','',CL[h.cls].n+(L.solo?'':mine(h)?' · you':' · ally')));c.append(t);
-    if(mine(h)){const x=el('button','x','×');x.dataset.fk='rm'+h.id;x.setAttribute('aria-label','Remove '+h.name);x.onclick=()=>act({t:'rm',id:h.id});c.append(x)}box.append(c)}
+  for(const h of L.heroes){const k='out:'+h.id,ask=isArmed(k),c=el('div','hc'+(ask?' ask':''));c.style.setProperty('--oc',ownerColor(L,h.owner));c.append(spriteCanvas(h.cls,4));const t=el('div');t.append(el('b','',h.name),el('small','',ask?'Tap × again to remove':CL[h.cls].n+(L.solo?'':mine(h)?' · you':' · ally')));c.append(t);
+    // Somebody else's hero takes a second tap
+    if(mayRemove(L,who(),h)){const x=el('button','x','×');x.dataset.fk='rm'+h.id;x.setAttribute('aria-label',(ask?'Tap again to remove ':'Remove ')+h.name);x.onclick=()=>{if(mine(h))act({t:'rm',id:h.id});else if(!ask){arm(k);renderLobby()}else if(free()&&ripe())act({t:'rm',id:h.id})};c.append(x)}box.append(c)}
   const rb=fk&&[...box.querySelectorAll('[data-fk]')].find(x=>x.dataset.fk===fk);if(rb)rb.focus({preventScroll:true});
   const cb=$('#classes');if(!cb.childElementCount)for(const k in CL){const c=CL[k],b=el('button','cls');b.type='button';b.dataset.k=k;b.append(spriteCanvas(k,4),el('b','',c.n),el('span','',`${c.role} · ${c.hp} HP · move ${c.mv}`),el('em','',c.sk.map(s=>SK[s].n).join(' · ')));b.onclick=()=>{pickCls=k;renderLobby()};cb.append(b)}
   cb.querySelectorAll('.cls').forEach(b=>b.setAttribute('aria-pressed',b.dataset.k===pickCls));
@@ -1062,9 +1105,9 @@ const cardTxt=()=>[$('#foet').textContent+'.',...[...$('#foeb').children].map(e=
 let armed=null,armT=0,find=null;// find: the chest this player just opened, copied from S.found until dismissed
 const foundKey=()=>S.found?S.seed+':'+S.found.n:'';let lastFound='';
 function seeFound(fresh){seePick(fresh);const k=foundKey();if(k!==lastFound){lastFound=k;const h=S.found&&S.heroes.find(x=>x.id===S.found.h);if(!k)find=null;else if(!fresh&&mine(h)){find={...S.found,isNew:true}}}if(fresh||S.phase!=='play'||find&&find.tried&&!find.items.some(i=>S.bag.some(b=>b.id===i.id)))find=null}
-// Two buttons need a second, separate tap: 'drop:<item id>', within four seconds, and 'end'. Anything else that happens disarms them
-function arm(k){clearTimeout(armT);armed=k?{k,t:performance.now()}:null;if(k&&k!=='end')armT=setTimeout(disarm,4000)}
-function disarm(){if(armed){arm(null);if(S&&S.phase!=='lobby')renderSide()}}
+// Some buttons need a second, separate tap: 'drop:<item id>' and 'out:<hero id>', within four seconds, and 'end' and 'quit', which ask a question. Anything else that happens disarms them
+function arm(k){clearTimeout(armT);armed=k?{k,t:performance.now()}:null;if(k&&k!=='end'&&k!=='quit')armT=setTimeout(disarm,4000)}
+function disarm(){if(armed){arm(null);if(S)S.phase==='lobby'?renderLobby():renderSide()}}
 const isArmed=k=>!!armed&&armed.k===k,ripe=()=>!!armed&&!busy&&performance.now()-armed.t>400;// a double tap is one tap
 function closeFind(){find=null;refocus(()=>{renderFind();renderPick()},'#cv')}
 const classList=it=>WF[it.w].cls.map(c=>CL[c].n.toLowerCase()+'s').join(' and ');
@@ -1120,13 +1163,19 @@ function renderUps(h,box){if(h.up.length){const d=el('div','ups');d.append(el('b
   if(S.mode!=='explore'){box.append(el('div','eff',`Has ${t} to choose once the fight is over.`));return}
   const b=smBtn(`Level up: choose ${t}`,false,'lvl',()=>openPick(h));b.style.marginTop='8px';box.append(b)}
 
-function renderSide(){const fk=document.activeElement&&document.activeElement.dataset.fk;refocus(()=>{drawSide();renderBag();renderCard();if(fk)focusOn(fk)||/^end/.test(fk)&&(focusOn('end')||$('#turnbox').focus({preventScroll:true}))},'#cv')}
+function renderSide(){const fk=document.activeElement&&document.activeElement.dataset.fk;refocus(()=>{drawSide();renderBag();renderCard();if(fk)focusOn(fk)||/^end/.test(fk)&&(focusOn('end')||$('#turnbox').focus({preventScroll:true}))||/^quit/.test(fk)&&focusOn('quit')},'#cv')}
 function focusOn(fk){const b=[...document.querySelectorAll('.side [data-fk]')].find(x=>x.dataset.fk===fk);if(b)b.focus({preventScroll:true});return!!b}
 // End turn, or the question in its place while one of this player's heroes could still use their AP
-function askEnd(tb){const still=()=>S.heroes.filter(h=>mine(h)&&canStill(S,h)),btn=(t,ghost,fk,fn)=>{const b=el('button','btn'+(ghost?' ghost':''),t);b.type='button';b.dataset.fk=fk;b.onclick=fn;return b},end=()=>{skillSel=null;act({t:'end',r:S.round})},hs=isArmed('end')?still():[];
-  if(!hs.length){if(isArmed('end'))arm(null);tb.append(btn('End turn',false,'end',()=>{if(!free())return;if(!still().length){end();return}skillSel=null;arm('end');renderSide();redraw();focusOn('endno');tb.scrollIntoView({block:'nearest'})}));return}
-  const q=el('div','',hs.length>1?`${hs.slice(0,-1).map(h=>`${h.name} (${h.ap} AP)`).join(', ')} and ${hs[hs.length-1].name} (${hs[hs.length-1].ap} AP) can still act. End turn anyway?`:`${hs[0].name} still has ${hs[0].ap} AP. End turn anyway?`),g=el('div','ibtns');
-  q.id='endq';g.setAttribute('role','group');g.setAttribute('aria-labelledby','endq');g.append(btn('End turn',false,'endyes',()=>{if(free()&&ripe())end()}),btn('Keep playing',true,'endno',disarm));tb.append(q,g)}
+function askEnd(tb){const still=()=>S.heroes.filter(h=>mine(h)&&canStill(S,h)),end=()=>{skillSel=null;act({t:'end',r:S.round})},hs=isArmed('end')?still():[];
+  if(!hs.length){if(isArmed('end'))arm(null);tb.append(askBtn('End turn',false,'end',()=>{if(!free())return;if(!still().length){end();return}skillSel=null;arm('end');renderSide();redraw();focusOn('endno');tb.scrollIntoView({block:'nearest'})}));return}
+  question(tb,'end',hs.length>1?`${hs.slice(0,-1).map(h=>`${h.name} (${h.ap} AP)`).join(', ')} and ${hs[hs.length-1].name} (${hs[hs.length-1].ap} AP) can still act. End turn anyway?`:`${hs[0].name} still has ${hs[0].ap} AP. End turn anyway?`,'End turn',end)}
+const askBtn=(t,ghost,fk,fn)=>{const b=el('button','btn'+(ghost?' ghost':''),t);b.type='button';b.dataset.fk=fk;b.onclick=fn;return b};
+// What button k asks once it is armed. f: what happens on a yes
+function question(box,k,txt,yes,f){const q=el('div','',txt),g=el('div','ibtns');q.id=k+'q';g.setAttribute('role','group');g.setAttribute('aria-labelledby',q.id);g.append(askBtn(yes,false,k+'yes',()=>{if(free()&&ripe())f()}),askBtn('Keep playing',true,k+'no',disarm));box.append(q,g)}
+// The way out of a solo run. A run with others can't be given up for them
+function askQuit(){const b=$('#quit');b.replaceChildren();if(!S.solo||S.phase!=='play')return;
+  if(isArmed('quit'))question(b,'quit','Give up this run? Your heroes go back to the party room at level 1, without their gear.','Give up',()=>act({t:'lobby'}));
+  else b.append(askBtn('Give up this run',true,'quit',()=>{arm('quit');renderSide();focusOn('quitno');b.scrollIntoView({block:'nearest'})}))}
 // Who the round waits for. Players are known by their heroes
 function waitList(os){const u=el('ul','wl');for(const o of os){const r=el('li'),i=el('i');i.style.background=ownerColor(S,o);r.append(i,el('span','',live(S).filter(h=>h.owner===o).map(h=>h.name).join(', ')));u.append(r)}return u}
 // Ending the round for the others. The rules let a player do it as soon as their own turn is over. The page waits until nobody has acted for a while, so a tap can't cut a partner off
@@ -1149,7 +1198,7 @@ function drawSide(){clearInterval(tickT);const h=selHero(),sc=$('#selcard'),ac=$
       hint=skillSel?`Pick a lit hex for ${SK[skillSel].n}. Any other hex cancels.`:'Pick a lit hex to move, a foe to look at it, or a skill.'}
     else{hint='Tap or click a lit hex to walk there. Combat starts the moment foes see you.';const stx=S.loot.find(l=>l.k==='stairs');if(stx&&stx.x===h.x&&stx.y===h.y){const b=el('button','btn big','Descend to floor '+(S.floor+1));b.onclick=()=>act({t:'descend',h:h.id});ac.append(b);hint='The stairs lead down. Everyone comes along.'}}}
   else if(h&&S.phase==='play')hint='That hero belongs to another player.';
-  if(!S.heroes.some(mine)&&!S.solo)hint='You’re watching this run. You can add a hero when the party returns to the party room.';
+  if(!S.heroes.some(mine)&&!S.solo)hint=(out?outTxt()+' ':'')+'You’re watching this run. You can add a hero when the party returns to the party room.';
   if(S.phase==='play'&&S.mode==='combat'&&S.heroes.some(mine)){const up=owners(S).includes(who()),done=S.ready[who()],os=waiting(S).filter(o=>o!==who()),n=`${os.length} ${up?'more ':''}player${os.length===1?'':'s'}`;
     if(up&&!done){if(os.length)tb.append(el('div','note',`${n} still to end their turn:`),waitList(os));askEnd(tb)}
     else{tb.append(el('div','',(up?'':'Your heroes have fallen. ')+(os.length?`Waiting for ${n} to end their turn:`:'Still standing:')),waitList(os.length?os:owners(S)));callRound(tb,up,!os.length)}
@@ -1158,7 +1207,7 @@ function drawSide(){clearInterval(tickT);const h=selHero(),sc=$('#selcard'),ac=$
   $('#hint').textContent=hint;
   const pb=$('#party');pb.replaceChildren();for(const x of S.heroes){const r=el('button','prow'+(x.id===sel?' on':'')+(x.down?' dn':''));r.type='button';r.dataset.fk='p'+x.id;r.setAttribute('aria-pressed',x.id===sel);const d=el('i');d.style.background=ownerColor(S,x.owner);const t=el('div');t.append(el('div','',x.name===CL[x.cls].n?x.name:`${x.name} · ${CL[x.cls].n}`),bar(x.hp/x.mhp));if(x.pick.length&&S.phase==='play')t.append(el('span','badge',1+x.due>1?`${1+x.due} upgrades to choose`:'Upgrade to choose'));r.append(d,t,el('span','note',S.mode==='combat'&&!x.down?S.away[x.owner]?'away':`${x.ap} AP${S.ready[x.owner]?' ✓':''}`:x.down?'fallen':`${x.hp} HP`));r.setAttribute('aria-label',[heroTxt(x),S.mode==='combat'&&!x.down&&r.lastChild.textContent.replace(' ✓',', turn over'),...[...t.querySelectorAll('.badge')].map(b=>b.textContent)].filter(Boolean).join(', '));
     r.onclick=()=>{sel=x.id;skillSel=null;arm(null);render()};pb.append(r)}
-  const lg=$('#log');lg.replaceChildren();S.log.slice(-18).reverse().forEach(l=>lg.append(el('li',l.k,l.t)))}
+  const lg=$('#log');lg.replaceChildren();S.log.slice(-18).reverse().forEach(l=>lg.append(el('li',l.k,l.t)));askQuit()}
 
 // ===== input
 const cv=$('#cv');
@@ -1259,7 +1308,7 @@ $('#solo').onclick=()=>startSolo(false);
 $('#joinf').addEventListener('submit',e=>{e.preventDefault();const c=$('#joinc').value.trim().toLowerCase();if(!/^[a-z0-9]{5}$/.test(c)){toast('Party codes are five letters or numbers.');return}if(online===false){toast('Online play isn’t available in this view.');return}location.hash='party-'+c});
 $('#addf').addEventListener('submit',e=>{e.preventDefault();const n=$('#hname'),v=n.value;act({t:'add',cls:pickCls,name:v}).then(ok=>{if(ok&&n.value===v)n.value=''})});
 $('#startb').onclick=()=>act({t:'start'});
-$('#leave').onclick=()=>{if(S&&S.solo){S=null}location.hash='';route()};
+$('#leave').onclick=leave;
 $('#waitb').onclick=()=>{location.hash='';route()};
 $('#copyc').onclick=async()=>{try{await navigator.clipboard.writeText(String(S.code).toUpperCase());toast('Code copied.')}catch(e){toast('Copy failed. The code is '+String(S.code).toUpperCase())}};
 $('#ovb').onclick=()=>act({t:'lobby'});

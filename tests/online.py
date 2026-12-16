@@ -118,6 +118,7 @@ st=Mine()
 def moves(st,pg): pg.on('framenavigated',lambda f:[st.unsub(pg,x['id']) for x in list(st.subs) if x['page']==pg] if f.url.split('#')[0]!=getattr(pg,'at','') else setattr(pg,'at',f.url.split('#')[0]))
 async def second(pg,who):# one more tab in the same browser, so the same player
     p=await pg.context.new_page(); p.who=who; p.set_default_timeout(15000); p.on('pageerror',lambda e:errs.append(f'{who}: {e}')); return p
+async def anew(pg): p=await second(pg,pg.who); await pg.close(); await p.set_viewport_size(pg.viewport_size); return p# the page closed, and later opened again
 async def browser_page(who,size=(1280,860),can=True,**cfg):
     st=NOW.get(); ctx=await B.new_context(viewport={'width':size[0],'height':size[1]},has_touch=size[0]<500,is_mobile=size[0]<500); pg=await ctx.new_page(); pg.who=who; pg.set_default_timeout(15000)
     pg.on('pageerror',lambda e:errs.append(f'{who}: {e}')); pg.on('console',lambda m:errs.append(f'{who}: console {m.text}') if m.type=='error' and 'Failed to load resource' not in m.text else None)
@@ -346,7 +347,119 @@ async def patience():
     async def _in(f,x): return x in await f()
     await asyncio.gather(wifi(),dying(),listing())
 
-CASES={'flow':flow,'together':together,'leases':leases,'late write':lambda:late(False),'late write, writer gone':lambda:late(True),'errors':errors,'silence':silence,'mute':mute,'offline':offline,'access':access,'waiting':waiting,'two tabs':tabs,'asleep':asleep,'patience':patience}
+# ---------------- the party room: leaving it, being taken out of it, and the way back
+async def room(c,heroes,*pgs,by='ann',**o):# a party room started by ann
+    s=await node("const S=L.newState(%s,'ann');for(const [k,n,o] of %s)L.apply(S,o,{t:'add',cls:k,name:n});S.rev=5;console.log(JSON.stringify(S))"%(json.dumps(c),json.dumps(heroes))); s.update(by=by,**o); s={k:v for k,v in s.items() if v is not None}; st.put('g/'+c,s); await join(c,*pgs); return s
+names=lambda c:[h['name'] for h in D(c)['heroes']]
+home=lambda pg:until(lambda:pg.locator('#home').is_visible(),f'{pg.who} never got home')
+async def backs(pg): return await pg.evaluate("()=>document.querySelector('#minebox').hidden?[]:[...document.querySelectorAll('#mine button')].map(b=>b.textContent)")
+async def quiet(pg): assert await pg.evaluate("()=>{const t=document.querySelector('#toast');return t.hidden||t.textContent}") is True,'nothing to say'
+async def goodbye():
+    a,b=await browser_page('ann'),await browser_page('bob',(375,667)); await room('bye22',TWO+[['rogue','Sly','bob']],a,b)
+    await b.tap('#leave'); await home(b); await quiet(b); d=await converged('bye22',a); assert names('bye22')==['Brann'] and d['rev']==6 and await backs(b)==[] and await a.locator('#lout').is_hidden(),'both heroes go along, in one go'
+    # nothing of one's own there: nothing to save
+    await join('bye22',b); await b.tap('#leave'); await home(b); assert D('bye22')['rev']==6
+    # what cannot be saved keeps nobody
+    async def again(): await join('bye22',b); await b.tap('#addb'); await until(lambda:len(D('bye22')['heroes'])==2,'bob adds a hero'); await idle(b)
+    await again(); st.fault('bob','set','throw',code='quota_exceeded'); await b.tap('#leave'); await toast(b,'You left, but your heroes are still in party BYE22.'); await home(b); await b.screenshot(path='/tmp/hexdelve-o5_left_mobile.png'); assert len(D('bye22')['heroes'])==2 and await backs(b)==['Go back to BYE22'] and await b.text_content('#where')=='Co-op dungeon crawl','the way back stays open'
+    # another player has the lease for a moment. Who presses again meanwhile does not leave the heroes behind, and is told what is going on
+    await quiet_soon(b); await join('bye22',b); st.leases['lk/bye22']=('ghost',time.time()+1.6); await b.tap('#leave'); assert 'Leaving the party' in await net(b); await asyncio.sleep(1); assert await b.locator('#lobby').is_visible() and await net(b)!=''; await b.tap('#leave'); await home(b); await quiet(b); assert names('bye22')==['Brann'],'an impatient press must not abandon the hero'
+    # what is still being saved comes first: a hero just added goes along, one just removed is gone, and a run just begun keeps them
+    await join('bye22',b); st.fault('bob','set','slow',wait=1); await b.tap('#addb'); await b.tap('#leave'); assert await b.locator('#lobby').is_visible(); await home(b); await quiet(b); await asyncio.sleep(.5); assert names('bye22')==['Brann'] and await backs(b)==[],'a hero just added must not stay behind'
+    await again(); st.fault('bob','set','slow',wait=.6); await b.tap('.hc .x'); await b.tap('#leave'); await home(b); await quiet(b); assert names('bye22')==['Brann']
+    await again(); idle_=json.loads(json.dumps(D('bye22'))); st.fault('bob','set','slow',wait=.6); await b.tap('#startb'); await b.tap('#leave'); await toast(b,'are still in party BYE22'); await home(b); assert D('bye22')['phase']=='play' and len(D('bye22')['heroes'])==2 and await backs(b)==['Go back to BYE22']; st.put('g/bye22',dict(idle_,rev=D('bye22')['rev']+1,f=D('bye22')['f'])); await converged('bye22',a)
+    # no answer at all: a press after two and a half seconds goes at once. Before that, presses count as one. The same while the hero is still being added, and not on screen yet
+    for adding in(False,True):
+        await join('bye22',b); await idle(b)
+        if adding: await b.tap('#leave'); await home(b); await join('bye22',b)
+        st.fault('bob','get','hang',times=99)
+        if adding: await b.tap('#addb')
+        t=time.time(); await b.evaluate("()=>{const l=document.querySelector('#leave');l.click();l.click()}"); await asyncio.sleep(1.2); await b.tap('#leave'); assert await b.locator('#lobby').is_visible() and await net(b)!=''; await asyncio.sleep(max(0,t+2.7-time.time())); await b.tap('#leave'); await home(b); assert time.time()-t<6; await toast(b,'may still be in party BYE22'); await until(lambda:_is(net(b),''),'the line goes'); st.faults.clear(); await quiet_soon(b)
+    await again()
+    # leaves at the very moment the run starts: the heroes are in it, so they stay
+    await join('bye22',b); run=await node("const S=%s;L.apply(S,'ann',{t:'start'});S.rev++;S.fx=[];console.log(JSON.stringify(S))"%json.dumps(D('bye22'))); st.fault('bob','acquire','slow',wait=1); await b.tap('#leave'); st.put('g/bye22',run); await toast(b,'are still in party BYE22'); await home(b); assert len(D('bye22')['heroes'])==2
+    # a run in progress: the way home and a closed page change nothing
+    await join('bye22',b); r=D('bye22')['rev']; assert await b.locator('#quit').text_content()=='' and not await b.evaluate("()=>T.act({t:'lobby'})") and not await b.evaluate("()=>T.act({t:'leave'})"),'a run with others can’t be given up'; await b.tap('.brand'); await home(b); await quiet_soon(b); assert D('bye22')['rev']==r and len(D('bye22')['heroes'])==2 and await backs(b)==['Go back to BYE22']
+    await b.context.close(); s=dict(D('bye22'),phase='lobby',rev=r+1); st.put('g/bye22',s); await converged('bye22',a); await a.close(); await asyncio.sleep(.3); assert D('bye22')==s
+async def quiet_soon(pg): await pg.evaluate("()=>{document.querySelector('#toast').hidden=true}"); await asyncio.sleep(.2); await quiet(pg)
+async def taken():
+    a,b,c=await browser_page('ann',(375,667)),await browser_page('bob'),await browser_page('cat'); await a.goto(URL); await until(lambda:a.evaluate("()=>document.querySelector('#netnote').textContent.startsWith('Online')"),'never online'); await a.tap('#newp'); await a.wait_for_selector('#lobby:not([hidden])'); p=(await a.text_content('#lcode')).lower(); assert D(p)['by']=='ann'
+    await join(p,b,c); gone='taken out of the party by the player who started it'
+    async def add(pg,n,k='knight'): await pg.click(f'.cls[data-k={k}]'); await pg.fill('#hname',n); await pg.click('#addb'); await until(lambda:n in names(p),n+' is added'); await idle(pg)
+    for pg,n in((b,'<b>Bo</b>'),(b,'Sly'),(c,'Tove'),(a,'Brann')): await add(pg,n)
+    await converged(p,a,b,c); x=lambda pg,n:pg.locator('.hc',has_text=n).locator('.x'); assert [await pg.locator('.hc .x').count() for pg in(a,b,c)]==[4,2,1]; assert await a.evaluate("()=>[...document.querySelectorAll('.hc .x')].every(b=>b.getBoundingClientRect().height>=44&&b.getBoundingClientRect().width>=44)"),'small touch targets'
+    # two taps, not a double tap, and within four seconds
+    await a.evaluate("()=>{const t=performance.now();performance.now=()=>t}"); bo=x(a,'Bo'); r=D(p)['rev']; await bo.tap(); assert await bo.get_attribute('aria-label')=='Tap again to remove <b>Bo</b>' and 'Tap × again' in await a.locator('.hc.ask').text_content(); await a.screenshot(path='/tmp/hexdelve-o6_remove_mobile.png',full_page=True); await bo.tap(); await asyncio.sleep(.3); assert D(p)['rev']==r and len(names(p))==4,'a double tap must not remove'
+    await a.evaluate("()=>{const t=performance.now()+450;performance.now=()=>t}"); await bo.tap(); await until(lambda:len(names(p))==3,'the second tap'); await a.evaluate("()=>{delete performance.now}"); await idle(a); await converged(p,a,b,c)
+    line=b.locator('#lout'); assert await line.text_content()==f'Your hero was {gone}. You can add heroes again.' and await line.is_visible(); assert gone in await b.evaluate("()=>new Promise(r=>setTimeout(()=>r(document.querySelector('#saylog').textContent),200))"); await b.screenshot(path='/tmp/hexdelve-o7_removed_desktop.png')
+    for pg in(a,c): assert await pg.locator('#lout').is_hidden()
+    await x(a,'Sly').tap(); await asyncio.sleep(4.2); assert await a.locator('.hc.ask').count()==0 and 'Sly' in names(p); await x(a,'Sly').tap(); await asyncio.sleep(.45); await x(a,'Sly').tap(); await until(lambda:'Sly' not in names(p),'Sly'); await converged(p,a,b,c); assert 'Your 2 heroes were' in await line.text_content()
+    await add(b,'Bob'); assert await line.is_hidden(); await x(a,'Brann').tap(); await until(lambda:'Brann' not in names(p),'one’s own hero goes at once'); await converged(p,a,b,c)
+    # one's own removal is no news, in this tab or another
+    d=await second(b,'bob'); await join(p,d); await add(d,'Dora','mage'); await converged(p,b,d); await x(b,'Dora').click(); await until(lambda:'Dora' not in names(p),'Dora'); await converged(p,b,d)
+    for pg in(b,d): assert await pg.locator('#lout').is_hidden()
+    # taken out in two tabs, and added again in one: the line goes in both
+    e=await second(b,'bob'); await join(p,e); await x(a,'Bob').tap(); await asyncio.sleep(.45); await x(a,'Bob').tap(); await until(lambda:'Bob' not in names(p),'Bob'); await converged(p,b,e)
+    for pg in(b,e): assert await pg.locator('#lout').is_visible()
+    await add(e,'Bob'); await converged(p,b,e)
+    for pg in(b,e): assert await pg.locator('#lout').is_hidden(),'the line must go in both tabs'
+    await e.close()
+    # only the player who started the party: not for the asking
+    r=D(p)['rev']; i=next(h['id'] for h in D(p)['heroes'] if h['owner']=='cat'); assert not await b.evaluate("id=>T.act({t:'rm',id})",i); assert D(p)['rev']==r
+    # taken out while away: told on coming back, once. Also when the run has begun meanwhile
+    async def kick(n): await x(a,n).tap(); await asyncio.sleep(.45); await x(a,n).tap(); await until(lambda:n not in names(p),n)
+    await d.close(); b=await anew(b); line=b.locator('#lout'); await kick('Bob'); await b.goto(URL); await until(lambda:_is(backs(b),['Go back to '+p.upper()]),'the list'); await b.click('#mine button'); await until(line.is_visible,'told on coming back'); assert f'Your hero was {gone}' in await line.text_content(); await b.reload(); await until(lambda:b.locator('#lobby').is_visible(),'again'); await converged(p,b); assert await line.is_hidden()
+    await add(b,'Back'); b=await anew(b); await kick('Back'); await a.tap('#startb'); await until(lambda:D(p)['phase']=='play','started'); await join(p,b); assert gone in await b.text_content('#hint') and 'You’re watching this run' in await b.text_content('#hint'); await b.screenshot(path='/tmp/hexdelve-o8_removed_run.png')
+    # a party whose maker is not known: to each their own
+    await room('nobdy',TWO,a,b,by=None); assert 'by' not in D('nobdy') and [await pg.locator('.hc .x').count() for pg in(a,b)]==[1,1]; i=D('nobdy')['heroes'][1]['id']; assert not await a.evaluate("id=>T.act({t:'rm',id})",i) and len(names('nobdy'))==2
+    for pg in(a,b,c): await pg.context.close()
+async def _is(f,x): return await f==x
+# The first copy comes from an earlier visit and the store then confirms it, unchanged, a second and a half later
+async def confirmed():
+    b=await browser_page('bob'); lout=b.locator('#lout'); R=TWO+[['rogue','Sly','bob']]; own=NOW.get(); list_=lambda:b.evaluate("()=>JSON.parse(localStorage.getItem('hexdelve-parties')||'[]').map(p=>p.c+p.h.length)")
+    async def visit(c): st.cache['bob','g/'+c]=json.loads(json.dumps(st.snap('g/'+c))); own.lag=lambda:1.5; await b.evaluate("h=>{location.hash=h}",'party-'+c); await until(lambda:b.evaluate("c=>!!T.S()&&T.S().code===c",c),'the copy'); del own.lag
+    async def ann(c,js): st.put('g/'+c,await node("const S=%s;%s;S.rev++;S.did=['zz'];S.fx=[];console.log(JSON.stringify(S))"%(json.dumps(D(c)),js)))
+    async def away(c,by='ann'): await room(c,R,b,by=by); await b.click('.brand'); await home(b); assert await list_()==[c+'2']
+    # taken out while away: one line, at once or on the confirmation, and the list follows
+    await away('conf1'); await ann('conf1',"for(const n of['Tove','Sly'])L.apply(S,'ann',{t:'rm',id:S.heroes.find(h=>h.name===n).id})"); await visit('conf1'); await until(lambda:_is(list_(),[]),'the list is put right'); assert await lout.is_visible() and 'Your 2 heroes were' in await lout.text_content(),'one line for two heroes'; await b.click('.brand'); await home(b); assert await backs(b)==[]
+    # gone with a leave that was not seen to land: no line, but the list is put right as well
+    await away('conf2'); await ann('conf2',"L.apply(S,'bob',{t:'leave'})"); await visit('conf2'); assert await list_()==['conf22'],'an old copy alone proves nothing'; await until(lambda:_is(list_(),[]),'the list is put right'); assert await lout.is_hidden(); await b.click('.brand'); await home(b)
+    # the confirmation itself disturbs nothing: not the second tap, nor the focus
+    await away('conf3','bob'); await visit('conf3'); x=b.locator('.hc',has_text='Brann').locator('.x'); await x.click(); await b.evaluate("()=>{window.mark=document.querySelector('.hc.ask .x');mark.focus()}"); n=len(st.calls); await asyncio.sleep(1.9); assert await b.evaluate("()=>mark.isConnected&&document.activeElement===mark"),'the question and the focus must stay'; await x.click(); await until(lambda:names('conf3')==['Tove','Sly'],'the second tap counts'); await b.context.close()
+async def wayback():
+    b=await browser_page('bob',(375,667)); R=[['cleric','Tove','bob'],['knight','Brann','ann']]; keep=lambda f:b.evaluate("f=>localStorage.setItem('hexdelve-parties',f)",f if isinstance(f,str) else json.dumps(f)); kept=lambda:b.evaluate("()=>JSON.parse(localStorage.getItem('hexdelve-parties')||'[]')")
+    online=lambda p:until(lambda:p.evaluate("()=>document.querySelector('#netnote').textContent.startsWith('Online')"),'never online')
+    async def start(): nonlocal b; b=await anew(b); await b.goto(URL); await online(b)
+    await start(); assert await b.locator('#minebox').is_hidden(); await room('back1',R,b); await b.tap('.brand'); await home(b); assert await backs(b)==['Go back to BACK1'] and 'of yours · last there just now' in await b.text_content('#mine')
+    # after closing the page. The store is not asked about it
+    await start(); n=len(st.calls); assert await backs(b)==['Go back to BACK1'] and await b.evaluate("()=>document.querySelector('#mine button').getBoundingClientRect().height>=44"); await b.evaluate("()=>document.querySelector('#minebox').scrollIntoView({block:'center'})"); await b.screenshot(path='/tmp/hexdelve-o9_back_mobile.png'); await asyncio.sleep(.3); assert len(st.calls)==n and [x['path'] for x in st.subs if x['page']==b]==['g']
+    await b.set_viewport_size({'width':1280,'height':800}); await b.screenshot(path='/tmp/hexdelve-o9_back_desktop.png'); await b.set_viewport_size({'width':375,'height':667}); assert await b.evaluate("()=>document.documentElement.scrollWidth-innerWidth")<=0
+    await b.tap('#mine button'); await until(lambda:b.locator('#lobby').is_visible(),'the party opens'); assert await b.text_content('#lcode')=='BACK1'
+    # one without a hero of mine is not kept, nor one whose last hero I have removed
+    await room('other',[['knight','Brann','ann']],b); await start(); assert await backs(b)==['Go back to BACK1']; await join('back1',b); await b.tap('.hc .x'); await until(lambda:names('back1')==['Brann'],'removed'); await idle(b); await b.tap('.brand'); await home(b); assert await backs(b)==[]
+    # the last three, the newest first
+    for c in('part1','part2','part3','part4','part2'): await room(c,R,b)
+    await start(); assert await backs(b)==['Go back to '+c for c in('PART2','PART4','PART3')]
+    # a party that is no more, and a run that is over
+    st.put('g/part4',None); await b.tap('#mine .orow:nth-child(2) button'); await until(lambda:b.evaluate("()=>!document.querySelector('#wait').hidden&&document.querySelector('#waitt').textContent.startsWith('No party')"),'no such party'); await b.tap('#waitb'); await home(b); assert await backs(b)==['Go back to PART2','Go back to PART3']
+    await party('part3',b,heroes=R); await b.tap('.brand'); await home(b); assert (await backs(b))[0]=='Go back to PART3','a run that goes on'; st.put('g/part3',dict(D('part3'),phase='lost',rev=99)); await join('part3',b); await until(lambda:b.locator('#over').is_visible(),'over'); assert len(await kept())==2; await b.evaluate("()=>{location.hash=''}"); await home(b); assert await backs(b)==['Go back to PART2']
+    # two weeks, another player in the same browser, and anything odd in storage
+    now=await b.evaluate('Date.now()'); day=864e5; e=lambda c,**o:{'c':c,'id':'bob','t':now,'h':['h1'],**o}
+    for what,want in(([e('okay1',t=now-13.9*day),e('late1',t=now-14.1*day),e('hers1',id='ann'),e('okay2')],['OKAY1','OKAY2']),('{bad',[]),('null',[]),('7',[]),([None,7,e('<b>x'),e(['okay1']),e('okay3',t='x'),e('okay4',h=[]),e('okay5',h=None),e('okay6',id=None)],[])):
+        await keep(what); await start(); assert await backs(b)==['Go back to '+c for c in want],what
+    await keep([e('hers1',id='ann'),e('okay2')]); await room('part5',R,b); assert [p['c'] for p in await kept()]==['part5','hers1','okay2'],'what belongs to somebody else stays'
+    await keep([e('okay1',t=now-3*day)]); await start(); assert '3 days ago' in await b.text_content('#mine')
+    # narrow screens: the text keeps to two lines and the button goes below it
+    await keep([e('wwwww',t=now-13*day,h=['h1','h2','h3']),e('mmmmm')]); await start()
+    for w in(320,375):
+        await b.set_viewport_size({'width':w,'height':667}); d=await b.evaluate("()=>[document.documentElement.scrollWidth-innerWidth,...[...document.querySelectorAll('#mine .orow')].map(r=>{const t=r.querySelector('span'),b=r.querySelector('button').getBoundingClientRect(),q=t.getBoundingClientRect();return[Math.round(q.height/parseFloat(getComputedStyle(t).lineHeight)),b.top>=q.bottom,b.right<=innerWidth]})]"); assert d[0]<=0 and all(n<=2 and below and inside for n,below,inside in d[1:]),f'{w}: {d}'; await b.locator('#minebox').screenshot(path=f'/tmp/hexdelve-o10_list_{w}.png')
+    # another tab changes the list
+    d=await second(b,'bob'); await d.goto(URL); await online(d); assert len(await backs(d))==2; await keep([]); await until(lambda:_is(backs(d),[]),'the other tab follows')
+    # without online play, before it is there, and without storage
+    for k in('null','never'): u=await browser_page('bob',use=k); await u.add_init_script("localStorage.setItem('hexdelve-parties',JSON.stringify([{c:'okay1',id:'solo',t:Date.now(),h:['h1']},{c:'okay1',id:'bob',t:Date.now(),h:['h1']}]))"); await u.goto(URL); await asyncio.sleep(.3); assert await backs(u)==[]; await u.context.close()
+    u=await browser_page('bob'); await u.add_init_script("Object.defineProperty(window,'localStorage',{get(){throw new DOMException('no','SecurityError')}})"); await u.goto(URL); await online(u); await room('part6',R,u); await u.click('.brand'); await home(u); assert await backs(u)==[]; await join('part6',u); await u.click('#leave'); await home(u); await until(lambda:names('part6')==['Brann'],'leaving works all the same'); await u.context.close(); await b.context.close()
+
+CASES={'flow':flow,'together':together,'leases':leases,'late write':lambda:late(False),'late write, writer gone':lambda:late(True),'errors':errors,'silence':silence,'mute':mute,'offline':offline,'access':access,'waiting':waiting,'two tabs':tabs,'asleep':asleep,'patience':patience,'leaving':goodbye,'taken out':taken,'confirmed':confirmed,'way back':wayback}
 async def main():
     global B; t0=time.time(); pick=sys.argv[1:] or list(CASES); bad=[]; gate=asyncio.Semaphore(3)
     async def one(n):
