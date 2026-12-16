@@ -53,6 +53,8 @@ Cloud sessions do not share a home folder, so the notes and the profile live her
 - Only a new floor or a map that has just opened may scroll the page. Everything else scrolls the map box (bring, toView).
 - Headless Chromium hides scrollbars. Layout loops show only with ignore_default_args=['--hide-scrollbars'].
 - behind() runs before every solo action and may swap S for the newer run in storage. blank, kept and inStore tell it which run may be replaced.
+- A log line whose k starts with h is a removed hero's id, not a colour. startRun keeps those lines, and roster() uses them to tell the player. No other log kind may start with h.
+- S.solo is set by startSolo alone. It is what allows giving up a run, so party data must never bring it in (migrate drops it).
 - Read the clock for the ledger. Do not estimate times.
 
 ## Git rules (Alan's standing rules, from his git-sync skill)

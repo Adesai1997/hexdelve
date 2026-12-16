@@ -38,11 +38,12 @@ Items 15 and 16 are taste or scope calls: wait for Alan's word. The rest are qua
 
 ## Found on the night of 2026-12-15 (proposals, not asked for by Alan)
 Clear defects found that night were fixed at once (0e3482f, 812fdd7). These are new features, balance or taste: wait for Alan's word.
-20. A solo run can't be given up. There is no restart or leave control, so the only way out is to win or lose.
-21. A player who leaves the lobby leaves their heroes behind, and nobody else can remove them. They can fill the six places.
-22. After closing the tab, a player needs the party code to get back into a running online party. The page could remember it.
+20. DONE 2026-12-16 (89b5a9c, online parts tested on a mocked database only). A solo run can't be given up. There is no restart or leave control, so the only way out is to win or lose.
+21. DONE 2026-12-16 (89b5a9c, online parts tested on a mocked database only). A player who leaves the lobby leaves their heroes behind, and nobody else can remove them. They can fill the six places.
+22. DONE 2026-12-16 (89b5a9c, online parts tested on a mocked database only). After closing the tab, a player needs the party code to get back into a running online party. The page could remember it.
 23. Where online play is unavailable, "Start a new party" replaces a saved solo run without asking.
 24. A tap with an area skill fires at once, without a preview of the area. On a mouse, hovering shows it.
 25. Foes can wait for ever if the heroes only end their turns: one that stands next to a hero may hold out for a wounded one behind, and a weak foe that won't cross a rune can block those behind it. Attacking always ends the fight. Fixing it changes balance.
 26. A foe standing unseen on explored floor leaves a gap in the lit hexes, which gives it away.
 27. On very slow connections (over a second per call) with three players acting at once, about a quarter to a third of the clicks end in "nothing was saved, try again". Waiting longer before giving up would help.
+28. Once the player who started a party is gone for good, nobody can remove the heroes others left behind there. Starting a new party is the way round it.
