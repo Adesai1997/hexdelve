@@ -11,6 +11,7 @@ function fight(floor,heroes,foes){const S=L.newState('t','p0');heroes.forEach(([
 const fall=h=>Object.assign(h,{down:true,hp:0,ap:0,mp:0}),at=h=>[h.x,h.y];
 const row=(y,a,b)=>Array.from({length:b-a+1},(_,i)=>[a+i,y]),hall=row(8,2,12),yard=[4,5,6,7,8,9].flatMap(y=>row(y,4,12));
 const act=(S,a)=>L.apply(S,'p0',a),skill=(S,h,s,x,y)=>act(S,{t:'skill',h,s,x,y});
+const bend=()=>{const S=fight([...row(8,2,6),[6,7],[7,6],[7,5],[8,4],[8,3]],[['knight',3,8],['rogue',7,5]],[['goblin',2,8,{hp:1}],['goblin',8,3,{awake:false,g:2}]]);fall(S.heroes[1]);S.seen=S.seen.split('').map((c,i)=>i===I(8,3)?'0':c).join('');return S};
 const apart=S=>{const k=[...S.heroes.filter(h=>!h.down),...S.foes].map(u=>I(u.x,u.y));assert.strictEqual(new Set(k).size,k.length,'two living units share a hex')};
 
 test('a living hero may stop on a body, and is the one found there',()=>{const S=fight(hall,[['knight',4,8],['rogue',6,8],['mage',5,8]],[['goblin',12,8]]),[k,r,g]=S.heroes;fall(r);
@@ -36,13 +37,54 @@ test('Prayer, the end of a fight and a shrine raise a pile of bodies on separate
   A=pile();A.loot=[{k:'shrine',x:8,y:6}];assert(act(A,{t:'move',h:'h0',x:8,y:6}));assert(A.heroes.every(h=>!h.down));apart(A)});
 test('a hero who gets up on a new hex opens the chest there and wakes what they see',()=>{
   let S=fight(hall,[['knight',5,8],['rogue',6,8],['mage',6,8]],[['goblin',12,8]]);fall(S.heroes[1]);S.loot=[{k:'chest',x:7,y:8}];assert(skill(S,'h0','revive',6,8));assert(S.loot[0].used&&S.found&&S.found.h==='h1');apart(S);
-  // Two rooms and a bend: only the fallen hero's hex looks at the sleeper
-  S=fight([...row(8,2,6),...row(8,2,2),[6,7],[7,6],[7,5],[8,4],[8,3]],[['knight',3,8],['rogue',7,5]],[['goblin',2,8,{hp:1}],['goblin',8,3,{awake:false,g:2}]]);fall(S.heroes[1]);S.seen='0'.repeat(W*H);S.seen=S.seen.split('').map((c,i)=>i===I(2,8)?'1':c).join('');
-  assert(skill(S,'h0','strike',2,8));assert(!S.heroes[1].down);assert(S.foes[0].awake,'the sleeper is seen');assert.strictEqual(S.mode,'combat');assert.strictEqual(S.heroes[1].ap,2);assert.strictEqual(S.seen[I(8,3)],'1')});
+  // Two rooms and a bend: only the fallen hero's hex looks at the sleeper. A shrine in the middle of a fight lifts them right there
+  S=bend();S.loot=[{k:'shrine',x:4,y:8}];assert(act(S,{t:'move',h:'h0',x:4,y:8}));assert(!S.heroes[1].down);same(at(S.heroes[1]),[7,5]);assert(S.foes[1].awake,'the sleeper is seen');assert.strictEqual(S.mode,'combat');assert.strictEqual(S.seen[I(8,3)],'1')});
 test('descending lifts everyone onto their own hex',()=>{const S=fight(yard,[['knight',7,6],['rogue',7,6],['mage',7,6]]);S.mode='explore';fall(S.heroes[1]);fall(S.heroes[2]);S.loot=[{k:'stairs',x:7,y:6}];assert(act(S,{t:'descend',h:'h0'}));assert(S.heroes.every(h=>!h.down&&h.hp>0));apart(S)});
 
 test('foes rest as a group: guards stay up while one of them sees a hero, or beside the boss',()=>{const far=row(8,2,24),o={hp:60,mhp:60};let S=fight(far,[['knight',3,8]],[['goblin',22,8],['goblin',24,8]]);act(S,{t:'end'});assert.strictEqual(S.mode,'explore','all out of sight: the fight ends');
   S=fight(far,[['knight',3,8]],[['goblin',5,8],['goblin',24,8]]);act(S,{t:'end'});assert(S.foes.every(f=>f.awake));S=fight(far,[['knight',3,8]],[['warden',24,8,o],['goblin',22,8]]);act(S,{t:'end'});assert(S.foes.every(f=>f.awake))});
+
+// A fight the party has run from: the rogue lies at 4,8 among goblins and the others are over 12 steps away. more: changes to the state before the round ends
+const FOES=[['goblin',3,8],['goblin',5,8]],flee=(floor,heroes,foes,more)=>{const S=fight(floor,heroes,foes||FOES);fall(S.heroes[0]);if(more)more(S);const T=plain(S);assert(act(S,{t:'end'}));assert(act(T,{t:'end'}));same(S,T,'every client agrees');apart(S);return S};
+const lane=row(8,2,24),calm=S=>{assert.strictEqual(S.mode,'explore');assert(S.heroes.every(h=>!h.down&&h.hp>0),'everyone stands');assert(S.foes.every(f=>!f.awake),'nobody is woken')},carried=S=>S.log.filter(l=>/carried/.test(l.t));
+test('running from a fight: the party carries its fallen along instead of leaving them to get up among the foes',()=>{
+  let S=flee(lane,[['rogue',4,8],['knight',20,8]]);calm(S);same(at(S.heroes[0]),[19,8],'beside the knight, ties go to the lowest index');assert.strictEqual(S.heroes[0].hp,Math.ceil(S.heroes[0].mhp*.25));same(at(S.heroes[1]),[20,8]);same(carried(S).map(l=>l.t),['The party carried H0 along, away from the sleeping foes.']);assert(!S.log.some(l=>/Combat begins/.test(l.t)&&S.log.indexOf(l)>1));
+  assert(act(S,{t:'move',h:'h0',x:21,y:8}),'they can walk on');calm(S);
+  S=flee(lane,[['rogue',4,8],['knight',20,8],['mage',4,8],['cleric',5,8]],FOES,S=>{fall(S.heroes[2]);fall(S.heroes[3])});calm(S);same(S.heroes.map(at),[[19,8],[20,8],[21,8],[18,8]]);same(carried(S).map(l=>l.t),['The party carried H0, H2 and H3 along, away from the sleeping foes.'])});
+test('where the carried are set down: not in sight of a sleeper, on a rune, or on a chest, a shrine or the stairs, unless nothing else is left',()=>{const R=[['rogue',4,8],['knight',20,8]],put=f=>at(flee(lane,R,FOES,f).heroes[0]);
+  same(put(S=>S.traps=[I(19,8)]),[21,8]);same(put(S=>S.traps=[I(19,8),I(21,8)]),[18,8]);for(const k of['chest','shrine','stairs'])same(put(S=>S.loot=[{k,x:19,y:8},{k,x:21,y:8}]),[18,8],k);same(put(S=>S.loot=[{k:'chest',x:19,y:8,used:true}]),[19,8],'an empty chest is in nobody’s way');
+  // No way out but onto the chest: better than among the foes
+  let S=flee([...row(8,2,5),...row(8,20,21)],R,FOES,S=>S.loot=[{k:'chest',x:21,y:8}]);calm(S);same(at(S.heroes[0]),[21,8]);assert(S.loot[0].used);
+  // Another group sleeps up a side passage. Of the hexes near the knight only 20,8 looks at it
+  for(const[end,want]of[[22,22],[21,19]]){S=flee([...row(8,2,end),[19,7],[19,6],[18,5],[18,4]],[['rogue',4,8],['knight',21,8]],[...FOES,['brute',18,4,{awake:false,g:2}]]);calm(S);same(at(S.heroes[0]),[want,8])}
+  // Sleepers in niches along the way see every hex near the knight. A hidden one up to 12 steps off is worth the walk, one at 13 is not: then the nearest will do, and the fight starts again
+  const niches=xs=>flee([...row(8,2,24),[24,7],...xs.map(x=>[x,7])],[['rogue',4,8],['knight',24,7]],[...FOES,...xs.map((x,i)=>['brute',x,7,{awake:false,g:2+i}])]);
+  S=niches([15,18,22]);calm(S);same(at(S.heroes[0]),[13,8]);assert.strictEqual(carried(S).length,1);S=niches([14,18,22]);same(at(S.heroes[0]),[24,8]);assert(!S.heroes[0].down&&S.mode==='combat');same(carried(S),[],'not brought to safety, so the log does not claim it');
+  // Floor nobody has seen yet is no place for them
+  same(put(S=>S.seen=S.seen.split('').map((c,i)=>i===I(19,8)?'0':c).join('')),[21,8])});
+test('any hero still standing can be the one who carries, and with no room near them the fallen get up where they lie',()=>{
+  // 24,8 is an island of one hex. Whoever stands there has no room, the other one has
+  for(const[a,b]of[[24,20],[20,24]]){const S=flee([...row(8,2,5),...row(8,18,20),[24,8]],[['rogue',4,8],['knight',a,8],['mage',b,8]]);calm(S);same(at(S.heroes[0]),[19,8]);assert.strictEqual(carried(S).length,1)}
+  // Nothing but the island: no hex to be carried to. As before, they get up among the foes and the fight goes on
+  let S=flee([...row(8,2,5),[24,8]],[['rogue',4,8],['knight',24,8]]);assert(!S.heroes[0].down&&S.heroes[0].hp>0);same(at(S.heroes[0]),[4,8]);assert.strictEqual(S.mode,'combat');same(carried(S),[],'nobody moved');
+  // Room for one: only the one who made it is named
+  S=flee([...row(8,2,5),...row(8,23,24)],[['rogue',4,8],['knight',24,8],['mage',2,8]],FOES,S=>fall(S.heroes[2]));same(S.heroes.map(at),[[23,8],[24,8],[2,8]]);assert(S.heroes.every(h=>!h.down));same(carried(S).map(l=>l.t),['The party carried H0 along, away from the sleeping foes.'])});
+test('a crowd: five carried at once stand on five hexes near the last one up',()=>{const S=flee([...row(8,2,18),...[6,7,8,9,10].flatMap(y=>row(y,19,23))],['rogue','knight','mage','cleric','ranger','warlock'].map((c,i)=>[c,i===1?21:4,8]),FOES,S=>S.heroes.forEach((h,i)=>{if(i!==1)fall(h)}));calm(S);S.heroes.forEach((h,i)=>{if(i!==1)assert.strictEqual(L.hd(h.x,h.y,21,8),1)});assert.strictEqual(carried(S).length,1);
+  const T=flee(lane,['rogue','knight','mage','cleric','ranger','warlock'].map((c,i)=>[c,i===1?24:4,8]),FOES,S=>S.heroes.forEach((h,i)=>{if(i!==1)fall(h)}));calm(T);same(T.heroes.map(h=>h.x).sort(),[19,20,21,22,23,24],'in single file')});
+test('running away on real floors: nobody is woken, nothing is opened, and no rune is stood on',()=>{const {check}=require('./bot.js')(L);let n=0;for(let s=1;s<=240;s++){const S=L.newState('t','p0'),size=2+s%5;for(let i=0;i<size;i++)L.apply(S,'p0',{t:'add',cls:Object.keys(L.CL)[(s+i)%6],name:'H'+i});assert(L.apply(S,'p0',{t:'start'}));S.seed=S.lseed=S.useed=s*31;S.floor=1+s%3;L.populate(S);
+    // All but the last hero lie dead in a far room, the last one is back at the start
+    const m=L.mapOf(S),a=S.heroes[size-1],way=L.field(S,[I(a.x,a.y)]),v=new Set(L.seenFrom(m,a.x,a.y,L.sight(a))),f=S.foes.find(f=>S.foes.every(b=>b.g!==f.g||b.kind!=='warden'&&way[I(b.x,b.y)]>12));if(!f||S.foes.some(o=>v.has(I(o.x,o.y))))continue;S.heroes.slice(0,-1).forEach((h,i)=>{[h.x,h.y]=m.rooms[f.g].cells[i];fall(h)});
+    S.seen=S.seen.split('').map((_,k)=>way[k]>=0&&way[k]<=way[I(f.x,f.y)]?'1':'0').join('');S.foes.forEach(o=>o.awake=o.g===f.g);S.mode='combat';S.round=1;const loot=plain(S.loot),T=plain(S);assert(act(S,{t:'end'})&&act(T,{t:'end'}));same(S,T);check(S,{t:'end'});calm(S);same(S.loot,loot);assert.strictEqual(carried(S).length,1);S.heroes.forEach(h=>{assert(!L.trapAt(S,h.x,h.y));assert(L.hd(h.x,h.y,a.x,a.y)<=2)});n++}
+  console.log(`    ${n} floors`);assert(n>150)});
+test('nobody is carried when no foe would see them get up',()=>{
+  // All foes dead. A second group asleep out of sight
+  let S=fight(lane,[['rogue',4,8],['knight',6,8]],[['goblin',7,8,{hp:1}],['goblin',24,8,{awake:false,g:2}]]);fall(S.heroes[0]);assert(skill(S,'h1','strike',7,8));calm(S);same(at(S.heroes[0]),[4,8]);same(carried(S),[]);
+  // The foes followed and dozed off elsewhere, so the body lies out of their sight. One hero is carried, the other gets up where they fell
+  S=flee([...lane,...row(3,2,6),[7,4],[7,5],[8,6],[8,7]],[['rogue',4,8],['knight',24,8],['mage',2,3]],FOES,S=>fall(S.heroes[2]));calm(S);same(at(S.heroes[2]),[2,3]);same(at(S.heroes[0]),[23,8]);same(carried(S).map(l=>l.t),['The party carried H0 along, away from the sleeping foes.']);
+  // The fight is won, but the body lies in sight of another group
+  S=bend();assert(skill(S,'h0','strike',2,8));calm(S);assert.strictEqual(L.hd(...at(S.heroes[1]),3,8),1);assert.strictEqual(carried(S).length,1);
+  // While a fight goes on, Revive and Mend lift a hero where they lie, foes or not
+  S=fight(lane,[['rogue',4,8],['cleric',5,8]],[['goblin',9,8],['goblin',3,8,{awake:false,g:2}]]);fall(S.heroes[0]);assert(skill(S,'h1','revive',4,8));same(at(S.heroes[0]),[4,8]);assert(S.foes[1].awake);same(carried(S),[])});
 
 test('End turn question: asks only when a hero can still do something',()=>{const ask=(S,i)=>L.canStill(S,S.heroes[i||0]);
   let S=fight(yard,[['knight',5,6]],[['goblin',12,9]]);assert(ask(S),'AP and movement left');S.heroes[0].mp=0;assert(!ask(S),'nothing in reach');S.heroes[0].ap=0;S.heroes[0].mp=3;assert(!ask(S),'no AP');

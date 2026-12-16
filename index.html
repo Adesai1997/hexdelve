@@ -418,13 +418,16 @@ const apMax=n=>n===1?3:2;// AP a round by party size: a lone hero gets one more
 
 // ===== game state (pure functions over a plain object)
 const uidStr=()=>Math.random().toString(36).slice(2,9);
-function newState(code,by){return{v:2,code,by,phase:'lobby',created:Date.now(),seed:1,floor:1,mode:'explore',round:0,heroes:[],foes:[],loot:[],seen:'',ready:{},log:[],fx:[],rev:0,bag:[],rc:0,found:null,traps:[],vault:-1,haven:-1,tf:'',lseed:null,useed:null,at:0,f:0,did:[],away:{}}}
+// Save version. Raise this number whenever a field is added or changes meaning, and add saves from the shipped version with tests/make_saves.js
+const SAVEV=3;
+function newState(code,by){return{v:SAVEV,code,by,phase:'lobby',created:Date.now(),seed:1,floor:1,mode:'explore',round:0,heroes:[],foes:[],loot:[],seen:'',ready:{},log:[],fx:[],rev:0,bag:[],rc:0,found:null,traps:[],vault:-1,haven:-1,tf:'',lseed:null,useed:null,at:0,f:0,did:[],away:{}}}
 function mkHero(owner,name,cls){const h={id:'h'+uidStr(),owner,name,cls};resetHero(h);return h}
 function resetHero(h){const c=CL[h.cls];Object.assign(h,{lvl:1,hp:c.hp,mhp:c.hp,pow:c.pow,arm:c.arm,mv:c.mv,x:0,y:0,ap:0,mp:0,cd:{},st:{},down:false,up:[],pick:[],due:0,items:[],eq:{weapon:null,armor:null,trinket:null}})}
 // Brings any saved state up to the current shape. Pure and idempotent; baked stats and old item names stay as they are
+// Never go by v here: a tab on an older page keeps the v it finds and writes on without the newer fields, so look at the fields themselves
 const okItem=i=>!!i&&typeof i.id==='string'&&SLOTS.includes(i.slot)&&[0,1,2,3].includes(i.rar)&&!!i.st&&typeof i.st==='object';
 function migrate(o){if(!o||typeof o!=='object'||Array.isArray(o))return null;const S=clone(o),arr=k=>{if(!Array.isArray(S[k]))S[k]=[]};
-  if(!(S.v>2))S.v=2;['heroes','foes','loot','log','fx','bag'].forEach(arr);S.bag=S.bag.filter(okItem);if(!Number.isInteger(S.rc))S.rc=0;if(!S.ready||typeof S.ready!=='object')S.ready={};
+  if(!(S.v>SAVEV))S.v=SAVEV;['heroes','foes','loot','log','fx','bag'].forEach(arr);S.bag=S.bag.filter(okItem);if(!Number.isInteger(S.rc))S.rc=0;if(!S.ready||typeof S.ready!=='object')S.ready={};
   // Online only. at: time of the last action, f: lease number of the last write, did: ids of the last actions, away: players the round no longer waits for
   for(const k of['at','f','rev'])if(!Number.isFinite(S[k]))S[k]=0;S.did=Array.isArray(S.did)?S.did.filter(x=>typeof x==='string').slice(-20):[];if(!S.away||typeof S.away!=='object'||Array.isArray(S.away))S.away={};
   // traps, vault and haven belong to the floor named in tf. A tab on an older page goes on to the next floor without changing them
@@ -434,6 +437,7 @@ function migrate(o){if(!o||typeof o!=='object'||Array.isArray(o))return null;con
   for(const h of S.heroes)if(h&&typeof h==='object'){if(!Array.isArray(h.items))h.items=[];const e=h.eq&&typeof h.eq==='object'?h.eq:{};h.eq={};for(const s of SLOTS)h.eq[s]=okItem(e[s])?e[s]:null;
     // up: upgrades taken. pick: those on offer, if any. due: choices still in line behind it. A tab on an older page starts a run without clearing them: more choices than levels gives that away
     const ids=k=>Array.isArray(h[k])?h[k].filter((u,i,a)=>typeof u==='string'&&upHas(h,u)&&(k==='up'||a.indexOf(u)===i)):[];h.up=ids('up');h.pick=ids('pick').slice(0,3);h.due=Number.isInteger(h.due)&&h.due>0?Math.min(h.due,9):0;if(h.up.length+h.due+(h.pick.length?1:0)>h.lvl-1){h.up=[];h.pick=[];h.due=0}}
+  for(const k of['lseed','useed'])if(!Number.isFinite(S[k]))S[k]=null;// the run that gear and upgrades belong to
   // The same for upgrades, under a seed of their own, as the pages that know about gear do not know about them
   if(S.phase==='play'&&S.useed!==S.seed){if(Number.isFinite(S.useed))S.heroes.forEach(h=>{if(h&&typeof h==='object'){h.up=[];h.pick=[];h.due=0}});S.useed=S.seed}
   // A tab still on the old page can start a new run without clearing gear. Its bonuses are not in the stats then, so drop it without subtracting
@@ -462,7 +466,7 @@ function vis(S){const m=mapOf(S),v=new Set();for(const h of S.heroes){if(h.down)
 function reveal(S){const v=vis(S),a=S.seen.split('');v.forEach(i=>a[i]='1');S.seen=a.join('');return v}
 function wake(S,v){const g=new Set();S.foes.forEach(f=>{if(!f.awake&&v.has(I(f.x,f.y)))g.add(f.g)});let w=false;const up=[];S.foes.forEach(f=>{if(!f.awake&&g.has(f.g)){f.awake=true;w=true;if(elite(f)&&v.has(I(f.x,f.y)))up.push(f)}});if(w&&S.mode==='explore')startCombat(S);if(w&&g.has(S.vault))log(S,'A treasure vault. Two chests, and guards to match.','loot');up.forEach(f=>log(S,`${foeName(f)}, an elite: ${elite(f).d}`,'warn'));return w}
 function startCombat(S){S.mode='combat';S.round=1;S.ready={};S.heroes.forEach(h=>{h.ap=h.down?0:apMax(S.heroes.length);h.mp=h.down?0:h.mv;h.cd={}});log(S,'Foes spotted. Combat begins.','warn')}
-function endCombat(S){S.mode='explore';S.ready={};S.heroes.forEach(h=>{if(!h.down)h.hp=Math.min(h.mhp,h.hp+Math.ceil(h.mhp*.3));h.cd={};h.st={}});log(S,'The chamber falls silent. The party catches its breath.','good');rise(S,S.heroes.filter(h=>h.down),h=>h.mhp*.25)}
+function endCombat(S){S.mode='explore';S.ready={};S.heroes.forEach(h=>{if(!h.down)h.hp=Math.min(h.mhp,h.hp+Math.ceil(h.mhp*.3));h.cd={};h.st={}});log(S,'The chamber falls silent. The party catches its breath.','good');rise(S,S.heroes.filter(h=>h.down),h=>h.mhp*.25,true)}
 
 function mkFoe(S,kind,c,g,awake,el){const b=FO[kind],sc=scale(S.heroes.length),fl=1+.3*(S.floor-1),e=has(EL,el)?EL[el]:null,hp=Math.round(b.hp*sc.hp*fl*(e?ELHP:1));S.foes.push({id:'f'+uidStr(),kind,x:c[0],y:c[1],hp,mhp:hp,dmg:Math.round((b.dmg+(e?ELDMG:0)+S.floor-1)*sc.dmg),arm:(b.arm||0)+(e&&e.arm||0),awake:!!awake,g,st:{},...(e?{el}:{})})}
 function populate(S){
@@ -499,8 +503,19 @@ function toLobby(S){S.phase='lobby';S.foes=[];S.loot=[];S.log=[];S.mode='explore
 // Where a hero gets up: the nearest free hex, on the party's side of the foes if there is one. Ties go to the lowest index
 function freeHex(S,h){const foes=new Set(S.foes.filter(f=>f.hp>0).map(f=>I(f.x,f.y))),d=field(S,[I(h.x,h.y)]),side=field(S,live(S).map(o=>I(o.x,o.y)),foes);let best=-1,bs=1e9;
   for(let k=0;k<W*H;k++)if(d[k]>=0&&!occupied(S,k%W,(k/W)|0)){const s=d[k]+(side[k]<0?1e4:0)+(S.traps.includes(k)?1e5:0);if(s<bs){bs=s;best=k}}return best}
-// The one way back up. hp: health each hero wakes with. Everyone stands first, then new hexes are picked up, seen and woken as after a walk
-function rise(S,hs,hp){const moved=[];for(const h of hs){if(occupied(S,h.x,h.y)){const k=freeHex(S,h);if(k<0)continue;h.x=k%W;h.y=(k/W)|0;moved.push(h)}h.down=false;h.hp=clamp(Math.ceil(hp(h)),1,h.mhp)}
+// Would a hero on hex k see a living foe, and so wake it?
+const stirs=(S,h,k)=>{const v=seenFrom(mapOf(S),k%W,(k/W)|0,sight(h));return S.foes.some(f=>f.hp>0&&v.includes(I(f.x,f.y)))};
+// Where a hero is set down by those who carried them: a free hex near any of them (by: their hexes), over known floor and never past a foe. What counts, in this order:
+// out of sight of every foe, but only within 12 steps, as nobody is carried across the map to hide; not on a rune; not on a chest, a shrine or the stairs; the fewest steps; the lowest index
+function setDown(S,h,by){const no=new Set(S.foes.filter(f=>f.hp>0).map(f=>I(f.x,f.y)));for(let k=0;k<W*H;k++)if(S.seen[k]!=='1')no.add(k);const d=field(S,by,no);let best=-1,bs=1e9;
+  for(let k=0;k<W*H;k++)if(d[k]>=0&&!occupied(S,k%W,(k/W)|0)){let s=d[k]+(S.traps.includes(k)?1e5:0)+(S.loot.some(l=>!l.used&&I(l.x,l.y)===k)?1e4:0);if(s<bs&&(d[k]>12||stirs(S,h,k)))s+=1e6;if(s<bs){bs=s;best=k}}return best}
+// The one way back up. hp: health each hero wakes with. over: the fight has just ended, so those who would get up in sight of a sleeping foe are carried along
+// Everyone stands first, then new hexes are picked up, seen and woken as after a walk
+function rise(S,hs,hp,over){const moved=[],left=[],by=live(S).map(h=>I(h.x,h.y)),stand=(h,k)=>{if(k!==I(h.x,h.y)){h.x=k%W;h.y=(k/W)|0;moved.push(h)}h.down=false;h.hp=clamp(Math.ceil(hp(h)),1,h.mhp)},spot=h=>occupied(S,h.x,h.y)?freeHex(S,h):I(h.x,h.y);
+  for(const h of hs){const k=spot(h);if(k<0)continue;if(over&&stirs(S,h,k))left.push(h);else stand(h,k)}
+  // With no free known floor near the party they get up where they fell, and whoever is still in sight of a foe wakes it: they were not brought to safety, so the log does not say so
+  const safe=left.filter(h=>{let k=setDown(S,h,by);if(k<0)k=spot(h);if(k<0)return false;stand(h,k);return!stirs(S,h,k)});
+  if(safe.length)log(S,`The party carried ${listN(safe.map(h=>h.name))} along, away from the sleeping foes.`,'good');
   if(!hs.length)return;moved.forEach(h=>pickup(S,h));wake(S,reveal(S))}
 function heal(S,t,n){if(t.down){rise(S,[t],()=>n);log(S,`${t.name} is back on their feet.`,'good')}else t.hp=Math.min(t.mhp,t.hp+n);fx(S,t.x,t.y,'+'+n,'#4fd1c5')}
 // Every in-run roll (loot, crits) gets its own seeded generator from the state, so each client agrees

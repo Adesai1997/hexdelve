@@ -35,7 +35,7 @@ async def loot(pg):
         # an old save with legacy items opens, plays, and the first find is worn at once
         f=save(v1=True); await load(pg,json.dumps(f['S'])); assert 'Whetstone' in await pg.text_content('#selcard')
         await click_cell(pg,f['c']['x'],f['c']['y']); assert not await pg.locator('#find').is_hidden(),'chest dialog missing'
-        await pg.screenshot(path=f'/tmp/hexdelve-loot1_{tag}.png'); assert (await state(pg))['v']==2
+        await pg.screenshot(path=f'/tmp/hexdelve-loot1_{tag}.png'); assert (await state(pg))['v']==3
         await pg.keyboard.press('Escape'); assert await pg.locator('#find').is_hidden(),'Escape must close the dialog'
         # full slots: compare, equip from the dialog or bag, drop takes two taps, take off
         f=save(geared=True); await load(pg,json.dumps(f['S'])); await click_cell(pg,f['c']['x'],f['c']['y'])

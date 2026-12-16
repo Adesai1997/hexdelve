@@ -15,6 +15,7 @@ node tests/loot.js             # loot rules: seeded generation, caps, equip roun
 node tests/rules.js            # fallen heroes, resting foes, solo rules, End turn question, who may end a round, elites, intents, damage previews
 node tests/upgrades.js         # level-up choices: offers, effects, queue across floors, old saves
 node tests/floors.js           # themes, poison and fire, vaults, havens, runes, and maps that never change for a seed
+node tests/saves.js            # real saves of every shipped version load unchanged and play on; fails when a saved state changes shape without a new save version
 python3 tests/online.py       # two or three browsers on one mocked party database: leases, late writes, errors, offline, players who leave
 python3 tests/ui_smoke.py     # headless Chromium: lobby, moves, combat, stairs, loot, foe card, level-ups, keyboard only play, a mocked online party, 375px; fails on page errors
 ```
@@ -23,3 +24,8 @@ python3 tests/ui_smoke.py     # headless Chromium: lobby, moves, combat, stairs,
 
 The pure rules sit between the `// ===== utilities` and `// ===== pixel sprites` markers. `tests/logic.js` loads that slice,
 so keep rules free of DOM access and keep both markers.
+
+## Changing the saved state
+
+`tests/bot.js` is the bot that `sim.js`, `saves.js` and `make_saves.js` share. When a field is added to the state, a hero, a foe or an item, or changes meaning:
+run `node tests/make_saves.js <live revision>`, raise `SAVEV` in index.html, give the field a default in `migrate()`, then update `SHAPE` in `tests/saves.js`.

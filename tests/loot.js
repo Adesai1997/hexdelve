@@ -57,7 +57,7 @@ test('two clones that replay the same actions stay equal',()=>{let acts=0,eq=0,c
     assert(JSON.stringify(A).length<60000)}console.log(`    ${acts} actions, ${eq} equips, ${crit} with crits`);assert(acts>400&&eq>20&&crit>5)});
 
 const v1=()=>{const S=plain(game(['knight','mage'],77));S.v=1;S.heroes.forEach(h=>delete h.eq);delete S.bag;delete S.rc;delete S.found;delete S.lseed;S.heroes[0].items=['Whetstone'];S.heroes[0].pow+=1;S.floor=2;S.heroes[0].hp=17;return S};
-test('migrate: a v1 run keeps its stats, is idempotent and plays on',()=>{const o=v1(),b=JSON.stringify(o),M=L.migrate(o);assert.strictEqual(JSON.stringify(o),b,'input changed');assert.strictEqual(M.v,2);same(M.bag,[]);assert.strictEqual(M.rc,0);
+test('migrate: a v1 run keeps its stats, is idempotent and plays on',()=>{const o=v1(),b=JSON.stringify(o),M=L.migrate(o);assert.strictEqual(JSON.stringify(o),b,'input changed');assert.strictEqual(M.v,L.newState().v);same(M.bag,[]);assert.strictEqual(M.rc,0);
   M.heroes.forEach((h,i)=>{same(stats(h),stats(o.heroes[i]));same(h.eq,{weapon:null,armor:null,trinket:null})});same(M.heroes[0].items,['Whetstone']);same(L.migrate(M),M);assert(L.okState(M));
   const c=L.mapOf(M).rooms[0].cells[6];M.loot=[{k:'chest',x:c[0],y:c[1]}];assert(L.apply(M,'p0',{t:'move',h:'h0',x:c[0],y:c[1]}));assert(M.found);same(L.migrate(M),M);
   const K=L.migrate(v1());foe(K,c[0],c[1]);K.foes[0].hp=5;[K.heroes[0].x,K.heroes[0].y]=L.cellsWithin(c[0],c[1],1).find(([x,y])=>L.mapOf(K).t[I(x,y)]&&L.canEnd(K,x,y,K.heroes[0]));assert(L.apply(K,'p0',{t:'skill',h:'h0',s:'strike',x:c[0],y:c[1]}));assert.strictEqual(K.mode,'explore');
@@ -66,7 +66,7 @@ test('a run started by a tab on the old page loses stale gear but keeps its stat
   const it=L.genItem(L.rng(5),2,{slot:'weapon',cls:'knight',id:'i9'}),A=L.migrate(S);same(A,S);A.heroes[0].eq.weapon=it;A.bag=[it];A.seed=A.seed+1;// old code changes the seed only
   const b=stats(A.heroes[0]),M=L.migrate(A);same(stats(M.heroes[0]),b);same(M.heroes[0].eq,{weapon:null,armor:null,trinket:null});same(M.bag,[]);same(L.migrate(M),M)});
 test('odd or newer states never crash the loader',()=>{for(const o of[null,undefined,7,'x',[],{},{v:1},{v:9,phase:'rift'},{...v1(),heroes:[null]},{...v1(),heroes:'no'},{...v1(),seen:''},{...v1(),floor:'2'},{...v1(),foes:[{kind:'__proto__'}]},{...v1(),heroes:[{cls:'constructor'}]}])assert.strictEqual(L.loadState(o),null);
-  const n=L.loadState({...v1(),v:3,extra:{a:1}});assert(n&&n.v===3&&n.extra.a===1);const x=v1();x.bag=[null,{id:1},item('ok','armor',{arm:1})];x.heroes[0].eq={weapon:'sword'};const y=L.loadState(x);assert.strictEqual(y.bag.length,1);assert.strictEqual(y.heroes[0].eq.weapon,null)});
+  const n=L.loadState({...v1(),v:99,extra:{a:1}});assert(n&&n.v===99&&n.extra.a===1);const x=v1();x.bag=[null,{id:1},item('ok','armor',{arm:1})];x.heroes[0].eq={weapon:'sword'};const y=L.loadState(x);assert.strictEqual(y.bag.length,1);assert.strictEqual(y.heroes[0].eq.weapon,null)});
 
 test('hostile actions are refused and change nothing',()=>{const S=game(['knight','rogue'],5);S.bag=[item('a','armor',{arm:1}),item('w','weapon',{pow:1},{w:'dagger'})];const bad=['__proto__','constructor','toString','',null,undefined,0,{},[],'nope'];
   for(const a of[null,undefined,5,'equip',{},{t:'__proto__'},{t:'equip'},{t:'unequip'},{t:'drop'}])refuse(S,'p0',a);
