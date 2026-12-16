@@ -1,0 +1,77 @@
+// Odd data from other members, and texts against rules. Usage: node tests/odd.js   (exits non-zero on the first failure)
+const assert=require('assert'),fs=require('fs'),path=require('path');const L=require('./logic.js');const {W,H,I}=L;
+const plain=o=>JSON.parse(JSON.stringify(o)),same=(a,b,m)=>assert.deepStrictEqual(plain(a),plain(b),m);
+const test=(n,f)=>{f();console.log('ok  '+n)},DIR=path.join(__dirname,'saves');
+const SAVES=fs.readdirSync(DIR).filter(f=>f.endsWith('.json')).sort().flatMap(f=>Object.values(JSON.parse(fs.readFileSync(path.join(DIR,f),'utf8')).states));
+const play=SAVES.filter(S=>S.phase==='play'),lobby=SAVES.find(S=>S.phase==='lobby');
+const named=n=>{const S=L.newState('t','a');assert(L.apply(S,'a',{t:'add',cls:'mage',name:n}));return S.heroes[0].name},loaded=n=>{const S=plain(lobby);S.heroes[0].name=n;return L.loadState(S).heroes[0].name};
+const both=(n,want)=>{assert.strictEqual(named(n),want,'added');assert.strictEqual(loaded(n),want==='Mage'?L.CL[lobby.heroes[0].cls].n:want,'loaded')};
+
+test('a party can’t pass for a solo game, and a solo save still loads',()=>{for(const S of SAVES){const x=plain(S);x.solo=true;const T=L.loadState(x);assert(T&&!('solo' in T));same(T,L.loadState(plain(S)))}
+  // The page: whatever loads a state either leaves solo off or is startSolo, which puts it back on
+  const src=fs.readFileSync(path.join(__dirname,'..','index.html'),'utf8').split('// ===== app state')[1];assert.strictEqual(src.split('loadState(').length-1,3,'a new caller of loadState: does it need solo?');assert(/function startSolo[\s\S]{0,300}loadState\([\s\S]{0,200}T\.solo=true/.test(src))});
+test('seeds without a map are refused, those a run can have never are',()=>{for(const s of[1e300,-1e300,2**60,.5,1e9+.5,null,'5',{},[]]){const x=plain(play[0]);x.seed=x.lseed=x.useed=s;assert.strictEqual(L.loadState(x),null,String(s));const y=plain(lobby);y.seed=s;const T=L.loadState(y);assert(T&&L.apply(T,T.heroes[0].owner,{t:'start'}),'a party room has no use for the old seed')}
+  const R=L.rng(4);for(let i=0;i<600;i++){const s=i<3?[0,1,999999999][i]:(R()*1e9)|0,x=plain(play[i%play.length]);x.seed=x.lseed=x.useed=s;assert(L.loadState(x),s);if(i<60)assert(L.mapOf(x),s)}});
+test('floors and levels a run can’t reach are refused',()=>{const load=(f,l)=>{const x=plain(play[0]);x.floor=f;x.heroes[0].lvl=l;return!!L.loadState(x)};assert(load(1,1)&&load(L.FLOORS,99));for(const[f,l]of[[L.FLOORS+1,1],[0,1],[1,100],[1,0]])assert(!load(f,l),`floor ${f}, level ${l}`)});
+test('names: at most 16 letters, never half an emoji, and no character that turns the text around it',()=>{
+  both('x'.repeat(5000),'x'.repeat(16));both('W'.repeat(16),'W'.repeat(16));both('  Ana  ','Ana');for(const n of['',' ','‮','⁦ ⁩',null,7,{},['a']])both(n,'Mage');
+  both('‮evil','evil');both('a‪b‫c‬d‭e⁦f⁧g⁨h⁩i‎j‏k','abcdefghijk');both('‮'.repeat(20)+'Ana','Ana');
+  // Hebrew, Arabic, Persian with its joiner, accents, emoji made of several
+  for(const n of['דוד המלך','יְרוּשָׁלַיִם','محمد علي','می‌خواهم','Zoë','é','👩‍🚀 Ada','👨‍👩‍👧‍👦','❤️‍🔥','👍🏽','🇳🇱','李小龍','x'.repeat(15)+'é'])both(n,n);
+  // The cut falls inside an emoji, or between one and its joiner
+  both('x'.repeat(15)+'😀','x'.repeat(15));both('x'.repeat(14)+'😀y','x'.repeat(14)+'😀');both('x'.repeat(13)+'👩‍🚀',('x'.repeat(13)+'👩'));both('x'.repeat(12)+'👩‍🚀','x'.repeat(12)+'👩');both('x'.repeat(15)+' yz','x'.repeat(15));
+  const whole=s=>!/[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/.test(s);for(let k=0;k<17;k++)assert(whole(named('x'.repeat(k)+'👩‍🚀👨‍👩‍👧‍👦😀'.repeat(3))));
+  // Once loaded it stays as it is, and names that were there before are left alone
+  for(const n of['x'.repeat(15)+' yz','a‮','x'.repeat(15)+'\ud83d'])assert.strictEqual(loaded(loaded(n)),loaded(n));assert.strictEqual(loaded('x'.repeat(15)+'\ud83d'),'x'.repeat(15)+'\ud83d')});
+test('other texts in a state are cut and cleaned the same way',()=>{const S=plain(play.find(S=>S.bag&&S.bag.length)),it=S.bag[0],long='‮'+'y'.repeat(5000);it.n=it.base=long;it.w=it.w&&long;S.heroes[0].eq.trinket={...it,slot:'trinket'};S.log.push({t:long,k:''});S.code=long;S.heroes[0].items=[long,7,null];const T=L.loadState(S);
+  for(const t of[T.bag[0].n,T.bag[0].base,T.heroes[0].eq.trinket.n,T.log[T.log.length-1].t,T.code,...T.heroes[0].items])assert(/^y+$/.test(t)&&t.length<=500,t.length);
+  // Names of real items are never cut
+  let most=0;for(let s=1;s<20000;s++){const n=L.genItem(L.rng(s*7717),1+s%10,{min:s%4}).n;most=Math.max(most,n.length)}assert(most<80,most)});
+
+// Everything the page works out from a state without changing it. Returns the texts
+function look(S){const t=[],say=x=>{assert.strictEqual(typeof x,'string');t.push(x)},num=(...a)=>a.forEach(x=>assert(Number.isFinite(x),'shown as a number: '+x));say(S.code);S.log.forEach(l=>say(l.t));
+  const gearTxt=it=>{if(!it)return;say(it.n);say(L.itemTxt(it));say(L.itemKind(it));num(it.ilvl,L.worth(it))};
+  for(const h of S.heroes){say(h.name);h.items.forEach(say);num(h.hp,h.mhp,h.lvl,h.ap,h.mp,h.mv,h.pow,h.arm,h.due,...Object.values(h.cd),L.gear(h,'crit'),L.gear(h,'leech'));L.SLOTS.forEach(s=>gearTxt(h.eq[s]));L.effects(h).forEach(say);h.up.forEach(u=>say(L.upGain(u)));h.pick.forEach(u=>say(L.upTxt(h,u)));assert('p'+h.id+h.owner)}
+  S.bag.forEach(it=>{gearTxt(it);S.heroes.forEach(h=>L.canUse(h,it))});if(S.found){say(S.seed+':'+S.found.n);S.found.items.forEach(gearTxt)}L.owners(S);S.fx.forEach(f=>{say(f.s)});if(S.phase==='lobby')return t;
+  num(S.floor,S.round,L.runeDmg(S),L.scale(S.heroes.length).hp);say(L.THEME[L.themeOf(S.floor)]);assert(L.mapOf(S),'a map');const V=L.vis(S);assert(V.size||!L.live(S).length);
+  for(const h of S.heroes){const P=L.paths(S,h);for(let i=0;i<W*H;i++)if(P.d[i]>0)L.canEnd(S,i%W,(i/W)|0,h);L.canStill(S,h);num(L.heroTakes(h,L.runeDmg(S)));
+    for(const id of[...L.CL[h.cls].sk,'revive']){const sk=L.skOf(h,id);say(L.skTxt(h,id));L.skillOk(S,h,id);L.useful(S,h,id);for(const [x,y] of L.cellsWithin(h.x,h.y,L.skRange(h,sk)))if(L.validTarget(S,h,id,x,y)&&sk.aoe)L.cellsWithin(x,y,sk.aoe)}}
+  for(const f of S.foes){say(L.foeName(f));num(f.hp,f.mhp,f.dmg,f.arm,L.foeMv(f));L.effects(f).forEach(say);say(L.intentTxt(S,f));L.threat(S,f);for(const h of S.heroes)for(const id of L.CL[h.cls].sk)say(L.previewTxt(S,h,id,f))}
+  return t}
+const fine=t=>t.forEach(x=>assert(!/undefined|NaN|\[object|Infinity/.test(x)&&x.length<1200,x.slice(0,120)));
+test('real saves show no odd text',()=>SAVES.forEach(S=>fine(look(L.loadState(S)))));
+// One or two values anywhere in a real save are swapped for something else, dropped, or repeated a few thousand times. Then the save is refused, or the page can work with it
+const LONG='W'.repeat(5000),BAD=()=>[null,true,false,0,-1,.5,1e300,-1e300,2**40,99,1e5,'',LONG,'5','knight','__proto__','toString',[],{},{toString:1},{length:1e9},[null],['knight'],[[]],{a:{toString:1}}];
+function nodes(o,at=[],out=[]){if(o&&typeof o==='object')for(const k of Object.keys(o)){out.push([o,k,at.concat(k).join('.')]);nodes(o[k],at.concat(k),out)}return out}
+test('a save changed at random is refused, or everything can still be shown',()=>{const N=+process.env.ODD||6000,R=L.rng(+process.env.SEED||11),pk=a=>a[Math.floor(R()*a.length)];let ok=0,slow=0,worst='';
+  for(let n=0;n<N;n++){const S=plain(pk(SAVES)),did=[];L.migrate(S);const x=R()<.5?L.migrate(S):S;
+    for(let k=0;k<1+(R()<.3);k++){const all=nodes(x),kinds=[...new Set(all.map(a=>a[2].replace(/\.\d+/g,'.#')))],kind=pk(kinds),[o,key,at]=pk(all.filter(a=>a[2].replace(/\.\d+/g,'.#')===kind)),v=o[key];
+      if(R()<.12){delete o[key];did.push('no '+at)}else if(Array.isArray(v)&&v.length&&R()<.5){const c=R()<.5?3000:7;o[key]=Array.from({length:c},(_,i)=>plain(v[i%v.length]??null));did.push(`${at} x${c}`)}else{const b=pk(BAD());o[key]=b;did.push(`${at} = ${JSON.stringify(b).slice(0,40)}`)}}
+    const t=performance.now();try{const T=L.loadState(x);if(T){ok++;same(L.migrate(T),T,'loading twice');fine(look(T))}}catch(e){throw new Error(did.join(', ')+': '+e.stack)}
+    const ms=performance.now()-t;if(ms>slow){slow=ms;worst=did.join(', ')}}
+  console.log(`    ${N} odd saves, ${ok} of them shown, the slowest in ${Math.round(slow)} ms (${worst})`);assert(ok>N*.3&&slow<4000,worst)});
+
+// Texts against rules: every skill is used as it is and with each upgrade, and what happens is compared with its words
+// The first hero stands in the middle of a room, hurt, with a fallen one and two foes nearby
+function room(cls,up){const S=L.newState('t','a');for(const c of[cls,'knight'])L.apply(S,'a',{t:'add',cls:c});L.apply(S,'a',{t:'start'});S.seed=S.lseed=S.useed=9;L.populate(S);const m=L.mapOf(S),c=m.rooms.find(r=>r.r===3&&r.cells.length>30).cells;S.loot=[];S.traps=[];S.mode='combat';S.round=1;S.seen='1'.repeat(W*H);
+  S.heroes.forEach((h,i)=>{[h.x,h.y]=c[i];h.mhp=999;h.hp=500;h.ap=3;h.mp=0});const h=S.heroes[0],k=S.heroes[1];if(up){h.lvl=2;h.up=[up];for(const x of L.FLAT)h[x]+=(L.UP[up].st||{})[x]||0}k.down=true;k.hp=0;h.st={poison:9,pd:0,burn:9,bd:0};
+  S.foes=[2,9].map((i,n)=>({id:'f'+n,kind:'goblin',x:c[i][0],y:c[i][1],hp:900,mhp:900,dmg:3,arm:0,awake:true,g:1,st:{}}));return S}
+test('skill texts say what the skills do, with every upgrade',()=>{let n=0;for(const cls in L.CL)for(const up of['',...Object.keys(L.UP).filter(u=>!L.UP[u].cls||L.UP[u].cls===cls)])for(const id of[...L.CL[cls].sk,'revive']){
+  const S=room(cls,up),[h,k]=S.heroes,[f]=S.foes,sk=L.skOf(h,id),txt=L.skTxt(h,id),at=`${id}${up&&' with '+up}: ${txt}`,num=re=>{const m=txt.match(re);return m?+m[1]:0},says=(re,is)=>assert.strictEqual(re.test(txt),!!is,at+' '+re);n++;
+  const on=sk.tg==='self'||id==='mend'?h:sk.tg==='down'?k:f,free=L.cellsWithin(h.x,h.y,9).filter(([x,y])=>L.validTarget(S,h,id,x,y)),go=(S,o)=>L.apply(S,'a',{t:'skill',h:S.heroes[0].id,s:id,x:o.x,y:o.y});
+  if(sk.tp){const far=Math.max(...free.map(([x,y])=>L.hd(x,y,h.x,h.y)));assert(far<=num(/up to (\d+)/)&&free.every(([x,y])=>!L.occupied(S,x,y)),at);continue}
+  // What it does to heroes
+  const A=plain(S);assert(go(A,on),at);const[a,b]=A.heroes;if(up!=='leech')says(/heals you/i,a.hp>500);if(sk.heal)assert.strictEqual(a.hp-500,num(/for (\d+)/),at);
+  const B=plain(S);if(id==='mend')assert(go(B,k),at);const up2=(id==='mend'?B:A).heroes[1];says(/fallen/,!up2.down);if(id==='revive')assert.strictEqual(up2.hp,Math.ceil(up2.mhp*num(/(\d+)% health/)/100),at);else if(sk.heal)assert.strictEqual(up2.hp,num(/for (\d+)/),at);
+  says(/cures poison and fire/,!a.st.poison&&!a.st.burn);says(/armor/,sk.guard);if(sk.guard)assert.strictEqual(L.heroTakes(h,50)-L.heroTakes(a,50),num(/\+(\d+) armor/),at);
+  // What it does to a foe, and for how long
+  const g=A.foes[0],crit=A.fx.some(x=>x.s==='crit'&&x.x===f.x&&x.y===f.y),hit=(f.hp-g.hp)/(crit?2:1);assert.strictEqual(hit,sk.dmg?num(/for (\d+)/):0,at);says(/half the damage/,sk.leech);if(sk.aoe&&sk.tg==='hex'){const m=num(/on (\d+) hexes/);assert.strictEqual(L.cellsWithin(13,9,sk.aoe).length,m,at)}
+  const reach=Math.max(...L.cellsWithin(13,9,12).filter(([x,y])=>L.hd(13,9,x,y)<=(sk.ally||sk.tg==='self'&&sk.aoe?sk.aoe:L.skRange(h,sk))).map(([x,y])=>L.hd(13,9,x,y)));if(sk.tg!=='self'||sk.aoe)assert(/adjacent/.test(txt)?reach===1:new RegExp(`(within|at range) ${reach}\\b`).test(txt),at);
+  const T=plain(A),last={stun:0,root:0,vuln:0,poison:0};T.heroes.forEach(x=>{x.down=false;x.hp=x.mhp=1e6;x.st={}});if(T.foes[0].st)for(let r=0;r<7;r++){const q=T.foes[0],s=plain(q.st),was=q.hp;for(const x in last)if(s[x])last[x]++;if(s.vuln)assert.strictEqual(L.foeTakes(q,10),15);
+    assert(L.apply(T,'a',{t:'end'}),at);if(was-T.foes[0].hp)assert.strictEqual(was-T.foes[0].hp,num(/: (\d+) damage a turn/),at)}
+  for(const[x,re]of[['stun',/stuns it for (\d+) turn/],['root',/roots [\w ]+ for (\d+) turn/],['vuln',/50% more damage.* for (\d+) turn/],['poison',/damage a turn for (\d+) turn/]])assert.strictEqual(num(re),last[x],`${at} ${x}`)
+  // Cooldown: the rounds until it can be used again
+  const C=plain(A);let w=0;C.heroes.forEach(x=>{x.down=false;x.hp=x.mhp=1e6;x.st={}});while(C.heroes[0].cd[id]&&w<9){assert(L.apply(C,'a',{t:'end'}));w++}assert.strictEqual(w,/Once a round/.test(txt)?1:num(/Cooldown (\d+) rounds/),at)}
+  assert(n>150,n)});
+test('doom raises hits, not poison, and says so',()=>{const S=room('warlock'),f=S.foes[0];f.st={vuln:2,poison:2,pd:4};const hp=f.hp;L.apply(S,'a',{t:'end'});assert.strictEqual(hp-S.foes[0].hp,4);assert.strictEqual(L.foeTakes(S.foes[0],10),15);assert(/from hits, but not from poison/.test(L.skTxt(S.heroes[0],'doom'))&&/from hits/.test(L.effects(S.foes[0]).join()))});
+console.log('PASS: odd data and texts');

@@ -9,7 +9,7 @@ const SHAPE={v:3,
   hero:'id owner name cls lvl hp mhp pow arm mv x y ap mp cd st down up pick due items eq',
   foe:'id kind x y hp mhp dmg arm awake g st el?',
   loot:'k x y used?',item:'id slot base rar ilvl n af st w?',found:'n h items eq lost',eq:'weapon armor trinket',line:'t k',fx:'x y s c',
-  'hero status':'guard? taunt? poison? pd? burn? bd?','foe status':'stun? root? vuln? poison? pd?'};// ?: not always there. solo is put on by the page, not by the rules
+  'hero status':'guard? taunt? poison? pd? burn? bd?','foe status':'stun? root? vuln? poison? pd?'};// ?: not always there. solo is put on by the page, and taken off on load
 const keys=o=>Object.keys(o),HELP=`
   The shape of a saved state has changed. Games people left open have the old one, so:
   1. node tests/make_saves.js <the revision that is live now>, if tests/saves has no file for it yet
@@ -32,8 +32,8 @@ const HERO=['id','owner','name','cls','lvl','hp','mhp','pow','arm','mv','x','y',
 test(`${saves.length} saves of ${files.length} versions load with everything they had`,()=>{assert(files.length>=7&&saves.length>=49);for(const{id,S}of saves){const was=JSON.stringify(S),T=L.loadState(S);assert(T,id+': does not load');assert.strictEqual(JSON.stringify(S),was,id+': the input was changed');
     assert.strictEqual(T.v,SHAPE.v,id);same(L.migrate(T),T,id+': migrating twice is not the same as once');shapes(T,id);
     for(const k of STATE)assert(k in S,`${id}: no ${k}`);for(const h of S.heroes)for(const k of HERO)assert(k in h,`${id}: no ${k}`);
-    // Nothing that was there may differ. Only v moves on, and heroes may gain fields
-    for(const k of keys(S))if(k!=='v'&&k!=='heroes')same(T[k],S[k],`${id}: ${k}`);assert.strictEqual(T.heroes.length,S.heroes.length);S.heroes.forEach((h,i)=>{for(const k of keys(h))same(T.heroes[i][k],h[k],`${id}: ${h.name}, ${k}`)})}
+    // Nothing that was there may differ. Only v moves on, solo is left to the page, and heroes may gain fields
+    assert(!('solo' in T),id);for(const k of keys(S))if(!['v','solo','heroes'].includes(k))same(T[k],S[k],`${id}: ${k}`);assert.strictEqual(T.heroes.length,S.heroes.length);S.heroes.forEach((h,i)=>{for(const k of keys(h))same(T.heroes[i][k],h[k],`${id}: ${h.name}, ${k}`)})}
   const n=f=>saves.filter(({S})=>f(S)).length;console.log(`    ${n(S=>S.heroes.some(h=>h.items.length))} with old items, ${n(S=>S.mode==='combat'&&S.phase==='play'&&S.heroes.some(h=>h.down))} with fallen heroes in a fight, ${n(S=>S.foes.some(f=>f.el))} with elites, ${n(S=>S.heroes.some(h=>h.pick&&h.pick.length))} with open choices`)});
 test('each of them plays on, by the same rules as a new game',()=>{let acts=0,ends=0;saves.forEach(({id,S},i)=>{const T=L.loadState(S),uids=[...new Set(S.heroes.map(h=>h.owner))],did=a=>assert(L.apply(T,uids[0],{t:a}),`${id}: ${a} was refused`);B.seedAll(99+i);
     const step=(S,a)=>{n++;B.check(S,a);shapes(S,id)};let n=0;B.check(T,'loading');

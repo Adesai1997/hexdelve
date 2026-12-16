@@ -164,6 +164,6 @@ test('the damage on the card is the damage dealt',()=>{const R=L.rng(99);let n=0
     assert.strictEqual(d,c?p.max:p.d,say);assert.strictEqual(!g,p.kills==='yes'||c&&p.kills==='crit',say);assert(say.includes(d+' '));if(g)assert.strictEqual(g.hp,f.hp-d);if(c){crit++;assert(p.crit===20)}if(!g)kill++;if(p.flank)fl++}
   console.log(`    ${n} hits, ${crit} crits, ${kill} kills, ${fl} flanked`);assert(n>800&&crit>50&&kill>100&&fl>20)});
 test('cards in words: asleep, effects, blast warning',()=>{const S=fight(hall,[['knight',5,8]],[['brute',6,8,{...boom,st:{stun:1,root:2,poison:3,pd:4,vuln:1}}],['goblin',12,8,{awake:false,g:2}]]);assert.strictEqual(L.intentTxt(S,S.foes[1]),'Asleep. It has not noticed you.');same(L.threat(S,S.foes[1]),{go:[],hit:[]});
-  same(L.effects(S.foes[0]),['Stunned: loses its next turn.','Rooted: can’t move for 2 turns.','Poisoned: 4 damage a turn, 3 turns left.','Doomed: takes 50% more damage, 1 turn left.']);assert.strictEqual(L.effects({st:{guard:1,taunt:1}}).length,2);
+  same(L.effects(S.foes[0]),['Stunned: loses its next turn.','Rooted: can’t move for 2 turns.','Poisoned: 4 damage a turn, 3 turns left.','Doomed: takes 50% more damage from hits, 1 turn left.']);assert.strictEqual(L.effects({st:{guard:1,taunt:1}}).length,2);
   assert.strictEqual(L.previewTxt(S,S.heroes[0],'strike',S.foes[0]),'Strike: 11 damage (doom +50%). That kills it. Its burst would hit H0 for 4.')});
 console.log('PASS: fallen heroes, resting foes, lone heroes, players who leave and the End turn question, elites, intents and damage previews');

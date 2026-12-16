@@ -17,8 +17,9 @@ node tests/rules.js            # fallen heroes, resting foes, solo rules, End tu
 node tests/upgrades.js         # level-up choices: offers, effects, queue across floors, old saves
 node tests/floors.js           # themes, poison and fire, vaults, havens, runes, and maps that never change for a seed
 node tests/saves.js            # real saves of every shipped version load unchanged and play on; fails when a saved state changes shape without a new save version
+node tests/odd.js              # odd or hostile party data, thousands of mutated saves, names with odd characters, and skill texts against what the skills do
 python3 tests/online.py       # two or three browsers on one mocked party database: leases, late writes, errors, offline, players who leave
-python3 tests/ui_smoke.py     # headless Chromium: lobby, moves, combat, stairs, loot, foe card, level-ups, keyboard only play, a mocked online party, 375px, repainting at five pixel ratios; fails on page errors. Name sections to run only those
+python3 tests/ui_smoke.py     # headless Chromium: lobby, moves, combat, stairs, loot, foe card, level-ups, keyboard only play, a mocked online party, 375px, the map following the hero, scrollbars, resuming a saved run, repainting at five pixel ratios; fails on page errors. Name sections to run only those
 ```
 
 New suites in `tests/` are picked up by `all.js`. Helper files there must be added to its `HELPERS`.

@@ -36,6 +36,8 @@ async def click_cell(pg,x,y):
     await pg.locator('#cv').scroll_into_view_if_needed(); b=await pg.locator('#cv').bounding_box(); q=math.sqrt(3); s=b['width']/(1.8+q*26.5)
     px,py=.9*s+s*q*(x+.5*(y&1))+s*q/2,.9*s+s+1.5*s*y
     await pg.evaluate("([x,y])=>{const c=document.querySelector('#cv'),r=c.getBoundingClientRect();c.dispatchEvent(new MouseEvent('click',{clientX:r.left+x,clientY:r.top+y,bubbles:true}))}",[px,py]); await settle(pg)
+# Is hex x,y on screen, inside the map box and clear of the hint line?
+async def seen(pg,x,y): return await pg.evaluate("([x,y])=>{const c=document.querySelector('#cv').getBoundingClientRect(),m=document.querySelector('#mapw').getBoundingClientRect(),h=document.querySelector('.hint').getBoundingClientRect(),q=Math.sqrt(3),s=c.width/(1.8+q*26.5);const X=c.left+.9*s+s*q*(x+.5*(y&1))+s*q/2,Y=c.top+.9*s+s+1.5*s*y;return X>=m.left&&X<=m.right&&Y>=m.top&&Y<=h.top&&Y>=0&&Y<=innerHeight}",[x,y])
 async def state(pg): return await pg.evaluate("()=>JSON.parse(localStorage.getItem('hexdelve-solo'))")
 async def wide(pg): return await pg.evaluate("()=>document.documentElement.scrollWidth-innerWidth")
 async def loot(pg,narrow):
@@ -253,7 +255,7 @@ async def keys(pg,phone):
     f=await node("const S=%s,h=S.heroes[0],P=L.paths(S,h);let b=0;P.d.forEach((d,i)=>{if(d>P.d[b]&&d<4&&L.canEnd(S,i%%W,i/W|0,h)){const T=JSON.parse(JSON.stringify(S));L.apply(T,'solo',{t:'move',h:h.id,x:i%%W,y:i/W|0});if(T.mode==='explore')b=i}});const v=L.vis(S),u=S.foes.find(f=>S.seen[I(f.x,f.y)]!=='1');console.log(JSON.stringify({c:[b%%W,b/W|0],d:P.d[b],u:[u.x,u.y]}))"%json.dumps(S))
     y0=await pg.evaluate('scrollY'); await to(*f['u']); assert await said()=='Unseen.' and await pg.locator('#foe').is_hidden(),'an unseen hex must give nothing away'
     if phone: # the cursor stays in sight on a small screen
-        s=await pg.evaluate("([x,y])=>{const c=document.querySelector('#cv').getBoundingClientRect(),m=document.querySelector('#mapw').getBoundingClientRect(),h=document.querySelector('.hint').getBoundingClientRect(),q=Math.sqrt(3),s=c.width/(1.8+q*26.5);const X=c.left+.9*s+s*q*(x+.5*(y&1))+s*q/2,Y=c.top+.9*s+s+1.5*s*y;return X>=m.left&&X<=m.right&&Y>=m.top&&Y<=h.top&&Y>=0&&Y<=innerHeight}",f['u']); assert s,'the cursor is out of sight'
+        assert await seen(pg,*f['u']),'the cursor is out of sight'
         assert await wide(pg)<=0
     else: assert await pg.evaluate('scrollY')==y0,'arrows must not scroll the page'
     await pg.screenshot(path=f'/tmp/hexdelve-k1_{"mobile" if phone else "desktop"}.png'); await K.press('Home'); cur=[h['x'],h['y']]
@@ -277,7 +279,7 @@ async def keys(pg,phone):
     await tab('[data-fk=skbash]'); await K.press('Enter'); assert await at()=='cv' and 'Shield bash picked. Goblin' in await said(); await K.press('Escape'); await K.press('n'); t=await said(); assert t=='Tove, cleric, 30 of 30 HP, chosen.',t
     await K.press('2'); t=await said(); assert t.startswith('Mend picked. Sly, rogue, fallen.'),t; await K.press('n'); assert 'Sly' not in await said(),'N goes on to the next target'; await K.press('Escape')
     # party rows and the key list
-    await tab('.prow'); assert await pg.evaluate("()=>document.activeElement.getAttribute('aria-label')")=='Brann, knight, 38 of 38 HP, 1 AP'; i=await at(); await K.press('Enter'); assert await at()==i and await pg.locator('.prow').first.get_attribute('aria-pressed')=='true','the focus stays on the row'
+    await tab('.prow'); assert await pg.evaluate("()=>document.activeElement.getAttribute('aria-label')")=='Brann, knight, 38 of 38 HP, 1 AP'; i=await at(); await K.press('Enter'); assert await at()==i and await pg.locator('.prow').first.get_attribute('aria-pressed')=='true' and await pg.evaluate("()=>{const r=document.activeElement.getBoundingClientRect();return r.top>=0&&r.bottom<=innerHeight}"),'the focus stays on the row, and the row on screen'
     await K.press('?'); assert await pg.locator('#keys dl').is_visible() and await pg.evaluate("()=>document.activeElement.parentNode.id")=='keys' and await wide(pg)<=0; await pg.screenshot(path=f'/tmp/hexdelve-k3_{"mobile" if phone else "desktop"}.png'); await K.press('?'); assert await pg.locator('#keys dl').is_hidden() and await at()=='cv'
     # end the turn
     await K.press('e'); assert await at()=='end'; await K.press('Enter'); assert await at()=='endno'; await pg.wait_for_timeout(450); await K.press('Shift+Tab'); await K.press('Enter'); assert (await state(pg))['round']==2; t=await said('log'); assert 'Round 2. Your move.' in t and 'uses Strike' not in t and len(t)<380,t
@@ -323,16 +325,109 @@ async def narrow(phone):
         await phone.evaluate("()=>localStorage.clear()"); await phone.goto(PAGE); await settle(phone)
         if id=='lobby': await phone.tap('#solo'); await phone.tap('#addb')
         assert await phone.locator('#'+id).is_visible() and await wide(phone)<=0,id+' scrolls sideways at 375px'; await phone.screenshot(path=f'/tmp/hexdelve-s7_{id}_mobile.png',full_page=True)
-DESK=dict(viewport={'width':1280,'height':860}); PHONE=dict(viewport={'width':375,'height':780},has_touch=True,is_mobile=True); SMALL=dict(viewport={'width':375,'height':780})
+# The map box shows the chosen hero by itself, and leaves the map alone while the player looks around. Two heroes at either end of a floor without foes, one of them beside the stairs, and a floor 2 that starts at the other end
+async def ends(other=False):
+    return await node("""const other=%s,S=L.newState('solo','solo');S.solo=true;for(const c of['knight','mage'])L.apply(S,'solo',{t:'add',cls:c,name:c});L.apply(S,'solo',{t:'start'});
+      for(let k=1;;k++){S.seed=S.lseed=S.useed=k;S.floor=2;L.populate(S);const r=L.getMap(k,2).rooms[0];S.floor=1;L.populate(S);const m=L.mapOf(S),s=S.loot.find(l=>l.k==='stairs'),a=m.rooms[0];if(s.x<19||r.x>6||a.x>6)continue;S.foes=[];S.traps=[];S.loot=[s];S.mode='explore';S.round=0;S.seen='1'.repeat(W*H);S.log=[];
+        const T=JSON.parse(JSON.stringify(S));L.apply(T,'solo',{t:'descend',h:S.heroes[0].id});if(T.mode!=='explore')continue;const n=L.cellsWithin(s.x,s.y,1).find(([x,y])=>m.t[I(x,y)]&&L.hd(x,y,s.x,s.y)===1),A=S.heroes[1],f=a.cells[0];[S.heroes[0].x,S.heroes[0].y]=n;[A.x,A.y]=f;
+        S.heroes[0].eq.armor=L.genItem(L.rng(5),1,{id:'w',slot:'armor',min:1});if(other){delete S.solo;S.code='abcde';S.rev=1;S.heroes.forEach((h,i)=>h.owner=i?'you':'me')}
+        console.log(JSON.stringify({S,s:[s.x,s.y],a:n,b:f,floor2:T}));break}"""%str(other).lower())
+box=lambda pg:pg.evaluate("()=>{const m=document.querySelector('#mapw');return[m.scrollLeft,m.scrollTop]}")
+async def pan(pg,x,y=0): await pg.evaluate("([x,y])=>document.querySelector('#mapw').scrollTo(x,y)",[x,y]); await settle(pg)
+async def camera(pg,wide_):
+    F=await ends(); at=lambda S,i=0:(S['heroes'][i]['x'],S['heroes'][i]['y'])
+    for p in(pg,wide_):
+        w=p.viewport_size['width']; await load(p,json.dumps(F['S'])); assert await seen(p,*F['a']),f'the hero is out of sight after a reload at width {w}'; assert await wide(p)<=0
+        for k,c in((2,F['b']),(1,F['a'])):# the map shows who is picked in the list, and the page stays where it is, or ends sooner when the panel got shorter
+            await p.evaluate("k=>document.querySelector(`.prow:nth-child(${k})`).scrollIntoView({block:'center'})",k); y=await p.evaluate('scrollY'); await p.tap(f'.prow:nth-child({k})'); await settle(p); assert y>0 and await p.evaluate('y=>scrollY-Math.min(y,document.documentElement.scrollHeight-innerHeight)',y)==0,f'picking a hero must not scroll the page at width {w}'
+            await p.evaluate("scrollTo(0,0)"); assert await seen(p,*c),f'picked in the list, but out of sight at width {w}'
+        await pan(p,0); here=await box(p); await p.evaluate("()=>document.querySelector('[data-fk=offarmor]').click()"); await settle(p); assert (await state(p))['heroes'][0]['eq']['armor'] is None and await box(p)==here,'gear must not move the map'
+        await click_cell(p,*F['s']); assert at(await state(p))==tuple(F['s']) and await seen(p,*F['s']),f'out of sight after a step at width {w}'
+        await pan(p,9999); await p.tap('#actions .btn'); await settle(p); S=await state(p); assert S['floor']==2 and await seen(p,*at(S)),f'out of sight on the new floor at width {w}'; y,s=await p.evaluate("y=>{const c=document.querySelector('#cv').getBoundingClientRect(),s=c.width/(1.8+Math.sqrt(3)*26.5);return[c.top+1.9*s+1.5*s*y,s]}",at(S)[1]); assert y+s<(await p.locator('#lvl').bounding_box())['y'],f'the level-up panel covers the hero at width {w}'; await p.screenshot(path=f'/tmp/hexdelve-c1_floor2_{w}.png')
+        await p.tap('[data-fk=later]'); await settle(p); await p.screenshot(path=f'/tmp/hexdelve-c2_floor2_{w}.png')
+    # The second half of a double tap does not walk on, though the map has moved under the finger. The step goes to a hex at the right edge of the box, and the one seven further right, which the map then puts there, could be walked to as well
+    D=await node("""const S=%s,h=S.heroes[0];let c=null;for(let k=1;!c;k++){S.seed=S.lseed=S.useed=k;L.populate(S);S.foes=[];S.traps=[];S.mode='explore';S.seen='1'.repeat(W*H);const P=L.paths(S,h),ok=i=>P.d[i]>0&&L.canEnd(S,i%%W,i/W|0,h);c=[...Array(W*H).keys()].find(i=>i%%W>13&&i%%W<19&&i/W>4&&i/W<11&&ok(i)&&ok(i+7))}console.log(JSON.stringify({S,c:[c%%W,c/W|0]}))"""%json.dumps(F['S']))
+    await load(pg,json.dumps(D['S'])); xy=await pg.evaluate("([x,y])=>{const c=document.querySelector('#cv'),m=document.querySelector('#mapw'),q=Math.sqrt(3),s=c.getBoundingClientRect().width/(1.8+q*26.5),X=.9*s+s*q*(x+.5*(y&1))+s*q/2;m.scrollTo(X-m.clientWidth+5,0);const r=c.getBoundingClientRect();return[r.left+X,r.top+.9*s+s+1.5*s*y]}",D['c']); await settle(pg); was=await box(pg)
+    for _ in'12': await pg.evaluate("([x,y])=>document.querySelector('#cv').dispatchEvent(new MouseEvent('click',{clientX:x,clientY:y,bubbles:true}))",xy)
+    await settle(pg); assert await box(pg)!=was and at(await state(pg))==tuple(D['c']),'a double tap must not walk twice'
+    # The same by finger, on a hex at the top edge of the screen while the page is scrolled down a little
+    p=wide_; n=0; E=await node("const S=%s;S.seed=S.lseed=S.useed=2;L.populate(S);S.foes=[];S.traps=[];S.loot=[];S.mode='explore';S.seen='1'.repeat(W*H);console.log(JSON.stringify(S))"%json.dumps(F['S']))
+    for s,top in((220,60),(260,60)):
+        await load(p,json.dumps(E)); await p.evaluate("([s,t])=>{scrollTo(0,s);document.querySelector('#mapw').scrollTop=t}",[s,top]); await p.wait_for_timeout(420)# or the jump on opening still holds taps back
+        cs=await p.evaluate("()=>{const c=document.querySelector('#cv'),r=c.getBoundingClientRect(),q=Math.sqrt(3),s=r.width/(1.8+q*26.5),o=[];for(let y=0;y<18;y++)for(let x=0;x<26;x++){const X=r.left+.9*s+s*q*(x+.5*(y&1))+s*q/2,Y=r.top+.9*s+s+1.5*s*y;if(Y>4&&Y<28&&document.elementFromPoint(X,Y)===c)o.push([x,y,X-4,Y])}return o}")
+        c=await node("const S=%s,h=S.heroes[0],P=L.paths(S,h),d=%d,ok=(x,y)=>y>=0&&P.d[I(x,y)]>0&&L.canEnd(S,x,y,h);console.log(JSON.stringify(%s.find(([x,y])=>ok(x,y)&&ok(x-(d&1&~y),y-d))||null))"%(json.dumps(E),round((s-105)/22.5),json.dumps(cs)))# 105: where the map box would be wholly on screen. The hex that would then lie there can be walked to as well
+        if not c: continue
+        n+=1; y=await p.evaluate('scrollY'); await p.touchscreen.tap(*c[2:]); await settle(p); assert at(await state(p))==tuple(c[:2]); await p.touchscreen.tap(*c[2:]); await settle(p); assert at(await state(p))==tuple(c[:2]),'a double tap at the top edge must not walk twice'; assert await p.evaluate('scrollY')==y,'a step must not scroll the page'
+    assert n,'no hex at the top edge could be tried'
+# A run that starts out of sight, in phone landscape. Every screen opens at its top
+async def tops(pg):
+    y=lambda:pg.evaluate('scrollY'); down=lambda:pg.evaluate('scrollTo(0,9999)'); k=await node("let k=1;for(;;k++){const r=L.getMap(k,1).rooms[0];if(r.y>=11)break}console.log(k)")
+    await down(); assert await y()>0; await pg.tap('#solo'); await settle(pg); assert await y()==0,'the party room opens at its top'; await pg.tap('#addb'); await pg.tap('#addb'); assert await y()>0,'adding a hero must not scroll'
+    await pg.evaluate("v=>{window.dice=Math.random;Math.random=()=>v}",(k+.5)/1e9); await pg.tap('#startb'); await settle(pg); await pg.evaluate("()=>{Math.random=dice}"); S=await state(pg); assert S['seed']==k and await y()==0,'the run opens at its top'
+    await pg.screenshot(path='/tmp/hexdelve-c3_start_landscape.png'); assert await seen(pg,S['heroes'][0]['x'],S['heroes'][0]['y']),'the hero is out of sight at the start'
+    S['phase']='won'; await load(pg,json.dumps(S)); await down(); await pg.tap('#ovb'); await settle(pg); assert await pg.locator('#lobby').is_visible() and await y()==0; await down(); await pg.tap('#leave'); await settle(pg); assert await pg.locator('#home').is_visible() and await y()==0
+    await down(); await pg.go_back(); await settle(pg); assert await pg.locator('#lobby').is_visible() and await y()==0,'back opens the party room at its top'
+# With others in the party: their steps and other news leave the map where it is, also while my own step is on its way
+async def company(pg):
+    F=await ends(True); S=F['S']; me,you=S['heroes']; put=lambda:pg.evaluate("s=>window.__set('g/abcde',s)",S); n=await node("const S=%s,m=L.mapOf(S);console.log(JSON.stringify(m.rooms[m.rooms.length-1].cells[0]))"%json.dumps(S))
+    async def push(**o): S['rev']+=1; S.update(o); await put(); await settle(pg)
+    await pg.evaluate("async()=>{const d=await claude.use('db'),f=d.doc;d.doc=k=>{const r=f(k),a=r.acquire;r.acquire=async o=>{await new Promise(z=>setTimeout(z,window.slow||0));return a(o)};return r}}"); await put(); await pg.evaluate("location.hash='party-abcde'"); await pg.wait_for_selector('.prow'); await settle(pg); assert await seen(pg,*F['a'])
+    # my hero is chosen, then theirs: what they do moves nothing
+    here=await box(pg); you['x'],you['y']=F['s']; await push(); assert await box(pg)==here; await pg.tap('.prow:nth-child(2)'); await pg.evaluate("scrollTo(0,0)"); await settle(pg); assert await seen(pg,*F['s']); here=await box(pg); you['x'],you['y']=F['b']; await push(); assert await box(pg)==here,'somebody else’s step must not move the map'
+    await pg.keyboard.press('Tab'); await pg.focus('#cv'); await pg.keyboard.press('Home'); here=await box(pg); you['x'],you['y']=F['s']; await push(); assert await box(pg)==here; await pg.keyboard.press('ArrowRight'); await settle(pg); assert await box(pg)==here,'nor take the keyboard cursor along'
+    # my hero is carried along by what they do while I read the log: the map shows it, the page stays
+    await pg.tap('.prow:nth-child(1)'); await pg.evaluate("document.querySelector('#logt').scrollIntoView()"); y=await pg.evaluate('scrollY'); me['x'],me['y']=F['b']; you['x'],you['y']=F['s']; await push(); assert y>0 and await pg.evaluate('scrollY')==y,'a carried hero must not pull the page away'; await pg.evaluate("scrollTo(0,0)"); assert await seen(pg,*F['b']); me['x'],me['y']=F['a']; await push()
+    # a step that takes its time: the map goes along, but not when I have looked elsewhere meanwhile
+    await pg.tap('.prow:nth-child(1)'); you['x'],you['y']=F['b']; await push(); saved=lambda to:until(lambda:pg.evaluate("x=>{const h=window.__get('g/abcde').heroes[0];return h.x===x[0]&&h.y===x[1]}",to),'my step is saved')
+    await pan(pg,0); await click_cell(pg,*F['s']); await saved(F['s']); await settle(pg); assert await seen(pg,*F['s']); await pg.evaluate("window.slow=300"); await click_cell(pg,*F['a']); await pan(pg,40); here=await box(pg); await saved(F['a']); await pg.wait_for_timeout(350); assert await box(pg)==here,'a step that arrives late must not pull the map away'
+    S.update(json.loads(json.dumps(await pg.evaluate("window.__get('g/abcde')")))); await push(log=[{'t':'News','k':''}]); assert await pg.text_content('#log')=='News' and await box(pg)==here
+    # they lead the way down while my finger is on the map
+    await pg.evaluate("scrollTo(0,0)"); c=await pg.context.new_cdp_session(pg); touch=lambda t,*p:c.send('Input.dispatchTouchEvent',{'type':t,'touchPoints':[{'x':x,'y':300} for x in p]})
+    await pan(pg,300); await touch('touchStart',100); [await touch('touchMove',x) for x in(120,140,160)]; await settle(pg); here=await box(pg); assert here[0]<300,'the finger must scroll the map'
+    T=F['floor2']; await push(floor=2,tf=T['tf'],loot=T['loot'],traps=T['traps'],vault=T['vault'],haven=T['haven'],seen=T['seen'],foes=[],heroes=[{**h,'x':t['x'],'y':t['y']} for h,t in zip(S['heroes'],T['heroes'])]); assert await pg.text_content('#gfloor')=='Floor 2 of 3'; await pg.wait_for_timeout(350); assert await box(pg)==here,'the map must wait for the finger'
+    await touch('touchEnd'); h=S['heroes'][0]; await until(lambda:seen(pg,h['x'],h['y']),'the map shows the new floor once the finger is gone')
+    # a new map may scroll the page, but not away from what has the keyboard
+    row=lambda:pg.evaluate("()=>{const e=document.querySelector('.prow');e.scrollIntoView();return e.getBoundingClientRect().top}"); back=lambda f,A:push(floor=f,tf=A['tf'],loot=A['loot'],traps=A['traps'],vault=A['vault'],haven=A['haven'],seen=A['seen'],heroes=[{**h,'x':t['x'],'y':t['y']} for h,t in zip(S['heroes'],A['heroes'])])
+    F=await ends(True); await pg.keyboard.press('Tab'); await pg.focus('.prow'); t=await row(); await back(1,F['S']); assert await pg.evaluate("()=>document.activeElement.getBoundingClientRect().top")==t,'the focused row must stay on screen'
+    await pg.evaluate("()=>document.activeElement.blur()"); await row(); await back(2,T); h=S['heroes'][0]; assert await seen(pg,h['x'],h['y']),'a new floor brings the map on screen'
+# Scrollbars that take up room, at window sizes where the map and its scrollbar used to chase each other. guard: a browser that can't keep the room free
+async def bars(open_):
+    S=json.dumps(await fight())
+    for guard in(False,True):
+        pg=await open_(classic=True,viewport={'width':1366,'height':764}); await load(pg,S)
+        if guard: await pg.add_style_tag(content='.mapw{scrollbar-gutter:auto!important}')
+        for w,h in((1366,764),(1280,710),(1920,1105),(1920,1123)):
+            await pg.set_viewport_size({'width':w,'height':h}); await settle(pg)
+            d=await pg.evaluate("""async()=>{const c=document.querySelector('#cv'),m=document.querySelector('#mapw'),o=[];for(let i=0;i<14;i++){await new Promise(r=>requestAnimationFrame(r));o.push(c.style.width)}const b=document.createElement('div');b.style.cssText='width:50px;height:50px;overflow:scroll';document.body.append(b);const bar=50-b.clientWidth;b.remove();return{sizes:[...new Set(o.slice(4))],bar,gap:m.clientWidth-c.offsetWidth,strip:m.offsetWidth-m.clientWidth}}""")
+            assert d['bar']>0,'this browser hides its scrollbars'; assert len(d['sizes'])==1,f'the map never comes to rest at {w}x{h}: {d}'; assert 0<=d['gap']<=(d['bar'] if guard else 1) and d['strip']<=d['bar'],f'room left beside the map at {w}x{h}: {d}'
+        await pg.context.close()
+# Solo runs and the browser's storage: #solo goes on with the saved run, or opens a new party. Without storage the run lives as long as the page, and the page says so, once
+async def saved(pg,blocked):
+    toast=pg.locator('#toast'); S=await fight(); await load(pg,json.dumps(S)); await pg.reload(); await settle(pg); assert await pg.locator('#game').is_visible() and await pg.text_content('#gmode')=='Combat · round 1','a reload must go on with the run'; assert await state(pg)==S and await toast.is_hidden()
+    await pg.evaluate("()=>{localStorage.clear();window.n=0}"); await pg.reload(); await pg.evaluate("()=>{window.n=0;addEventListener('hashchange',()=>n++)}"); await pg.wait_for_timeout(150); assert await pg.locator('#lobby').is_visible() and await pg.text_content('#lcount')=='0 of 6' and await pg.evaluate('n')==0,'without a saved run a new party opens'; await pg.click('#addb'); await settle(pg); assert await toast.is_hidden() and len((await state(pg))['heroes'])==1
+    async def home_and_back(p): await p.click('.brand'); await settle(p); assert await p.locator('#home').is_visible(); await p.click('#solo'); await settle(p)
+    # full: what was saved before stays in storage, but the run in memory is the newer one
+    await load(pg,json.dumps(S)); await pg.evaluate("()=>{window.put=Storage.prototype.setItem;Storage.prototype.setItem=()=>{throw new DOMException('full','QuotaExceededError')}}"); await pg.click('[data-fk=skhold]'); await settle(pg); t=await pg.text_content('#toast'); assert await toast.is_visible() and 'can’t save' in t and 'reload' in t,t; await pg.screenshot(path='/tmp/hexdelve-c4_unsaved.png')
+    await home_and_back(pg); assert 'AP 1/2' in await pg.text_content('#selcard') and (await state(pg))['heroes'][0]['ap']==2,'the run in memory goes on'
+    await pg.evaluate("()=>{document.querySelector('#toast').hidden=true}"); await pg.click('[data-fk=skstrike]'); f=S['foes'][0]; await click_cell(pg,f['x'],f['y']); assert 'AP 0/2' in await pg.text_content('#selcard') and await toast.is_hidden(),'said once is enough'
+    # storage has room again. Another tab's run is not this one, but this run taken further by another tab is the one to go on with
+    far=lambda **o:pg.evaluate("s=>{Storage.prototype.setItem=put;localStorage.setItem('hexdelve-solo',s)}",json.dumps({**S,'rev':S['rev']+9,**o})); await far(created=S['created']+1); await home_and_back(pg); assert 'AP 0/2' in await pg.text_content('#selcard'); await far(round=7); await home_and_back(pg); assert await pg.text_content('#gmode')=='Combat · round 7','the run another tab has taken further must not be lost'
+    # blocked: it can't even be looked at
+    p=blocked; await p.click('#solo'); await p.click('#addb'); assert 'can’t save' in await p.text_content('#toast') and await p.locator('#toast').is_visible(); await home_and_back(p); assert await p.text_content('#lcount')=='1 of 6'; await p.click('#startb'); await settle(p); await home_and_back(p); assert await p.locator('#game').is_visible() and await p.text_content('#gfloor')=='Floor 1 of 3'
+    await p.evaluate("location.hash='party-abcde'"); await settle(p); await p.evaluate("location.hash=''"); await settle(p); await p.click('#solo'); assert await p.locator('#game').is_visible(),'a look at a party must not cost the run'; await p.reload(); await settle(p); assert await p.locator('#lobby').is_visible()
+BLOCKED="Object.defineProperty(window,'localStorage',{get(){throw new DOMException('no','SecurityError')}})"
+DESK=dict(viewport={'width':1280,'height':860}); PHONE=dict(viewport={'width':375,'height':780},has_touch=True,is_mobile=True); SMALL=dict(viewport={'width':375,'height':780}); LOW=dict(viewport={'width':375,'height':667},has_touch=True,is_mobile=True); FLAT=dict(LOW,viewport={'width':667,'height':375})
 # Each section: what it runs, and the pages it gets. The slow ones first
 SECTIONS={'keyboard':(keys,DESK,False),'keyboard, phone':(keys,PHONE,True),'map caches':(caches,DESK,DESK),'map edges':(edges,'open'),'loot':(loot,DESK,False),'loot, 375px':(loot,SMALL,True),'manners':(manners,DESK,dict(DESK,mock=MOCK)),'level-up':(level,DESK,False),'level-up, phone':(level,PHONE,True),
-  'combat':(combat,DESK,False),'combat, phone':(combat,PHONE,True),'foe card':(inspector,DESK,False),'foe card, phone':(inspector,PHONE,True),'floors':(themes,DESK,False),'floors, phone':(themes,PHONE,True),'opening':(opening,DESK),'online':(online,dict(DESK,mock=MOCK)),'odd saves':(oddsaves,DESK),'stairs':(stairs,DESK),'home and lobby, 375px':(narrow,PHONE)}
+  'combat':(combat,DESK,False),'combat, phone':(combat,PHONE,True),'foe card':(inspector,DESK,False),'foe card, phone':(inspector,PHONE,True),'floors':(themes,DESK,False),'floors, phone':(themes,PHONE,True),'opening':(opening,DESK),'online':(online,dict(DESK,mock=MOCK)),'map follows':(camera,LOW,FLAT),'map follows, online':(company,dict(LOW,mock=MOCK)),'screens open at the top':(tops,FLAT),'scrollbars':(bars,'open'),'saved run':(saved,DESK,dict(DESK,mock=BLOCKED)),'odd saves':(oddsaves,DESK),'stairs':(stairs,DESK),'home and lobby, 375px':(narrow,PHONE)}
 async def main():
     t0=time.time(); errs=[]; bad=[]; pick=sys.argv[1:] or list(SECTIONS); gate=asyncio.Semaphore(6)
     async with async_playwright() as p:
-        b=await p.chromium.launch()
-        async def page(mock=None,**o):
-            pg=await (await b.new_context(**o)).new_page(); pg.set_default_timeout(20000); pg.on('pageerror',lambda e:errs.append(str(e)))
+        b=await p.chromium.launch(); shown=None# a browser whose scrollbars take up room, as on Windows
+        async def page(mock=None,classic=False,**o):
+            nonlocal shown
+            if classic and not shown: shown=await p.chromium.launch(ignore_default_args=['--hide-scrollbars'])
+            pg=await (await (shown if classic else b).new_context(**o)).new_page(); pg.set_default_timeout(20000); pg.on('pageerror',lambda e:errs.append(str(e)))
             pg.on('console',lambda m:errs.append('console: '+m.text+' '+(m.location or {}).get('url','')) if m.type=='error' and 'fonts.g' not in (m.location or {}).get('url','') else None)
             await pg.route('**/fonts.googleapis.com/**',lambda r:r.abort()); await pg.add_init_script(DICE); await pg.goto('about:blank')
             if mock: await pg.add_init_script(mock)
@@ -348,6 +443,7 @@ async def main():
                 except Exception as e: bad.append(n); print(f'FAIL {n}: {type(e).__name__} {str(e)[:700]}\n'+''.join(traceback.format_tb(e.__traceback__)[1:4])[:1500],flush=True)
                 for pg in pgs: await pg.context.close()
         await asyncio.gather(*[one(n) for n in pick]); await b.close()
+        if shown: await shown.close()
     if errs: print('FAIL page errors: '+'; '.join(dict.fromkeys(errs)))
     if bad or errs: sys.exit('FAIL: '+', '.join(bad or ['page errors']))
     print(f'PASS: {len(pick)} sections, no page errors, {time.time()-t0:.0f} s')

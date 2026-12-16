@@ -87,7 +87,7 @@ claude-header{display:block;background:var(--bg2);border-bottom:1px solid var(--
 .cols{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:28px}
 .heroes{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
 .hc{background:var(--bg2);border:1px solid var(--line);border-left:5px solid var(--oc);border-radius:12px;padding:10px;display:flex;gap:10px;align-items:center;position:relative}
-.hc canvas{flex:none;image-rendering:pixelated}.hc b{display:block;font-size:15px}.hc small{color:var(--mute)}
+.hc canvas{flex:none;image-rendering:pixelated}.hc b{display:block;font-size:15px;overflow-wrap:anywhere}.hc b::before{content:'';float:right;width:24px;height:23px}.hc small{color:var(--mute)}
 .hc .x{position:absolute;top:2px;right:2px;background:none;border:0;color:var(--mute);font-size:20px;width:36px;height:36px;cursor:pointer}
 .empty{border:2px dashed var(--line);border-radius:12px;padding:16px;color:var(--mute)}
 #addf{display:grid;gap:12px}
@@ -135,7 +135,7 @@ claude-header{display:block;background:var(--bg2);border-bottom:1px solid var(--
 .gtheme{font-weight:600}
 .pill{padding:3px 10px;border-radius:99px;background:var(--bg);font-weight:600}.pill.c{background:var(--acc);color:#1a0b14}
 .play{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:0;align-items:start}
-.mapw{overflow:auto;background:#0d0a18;position:relative;max-height:calc(100vh - 110px)}
+.mapw{overflow:auto;scrollbar-gutter:stable;background:#0d0a18;position:relative;max-height:calc(100vh - 110px)}
 /* The cursor and this frame show that the map has the keyboard. A click focuses the map too, but shows neither */
 #cv{outline:0}.mapw.kb{outline:3px solid var(--gold);outline-offset:-3px}
 #cv{display:block;touch-action:manipulation;cursor:pointer;-webkit-tap-highlight-color:transparent}
@@ -158,6 +158,7 @@ claude-header{display:block;background:var(--bg2);border-bottom:1px solid var(--
 .turn{overflow-wrap:anywhere;margin-top:14px;padding:12px;border-radius:12px;background:var(--bg);display:grid;gap:8px}
 .prow{display:grid;grid-template-columns:12px minmax(0,1fr) 70px;gap:8px;align-items:center;width:100%;min-height:44px;padding:6px;border:0;border-radius:8px;background:none;color:inherit;text-align:left;cursor:pointer;font:14px/1.55 Inter,sans-serif}
 .prow:hover,.prow.on{background:var(--bg3)}.prow>i{width:12px;height:12px;border-radius:50%}.prow.dn{opacity:.5}
+.prow,.log{overflow-wrap:anywhere}
 .log{list-style:none;margin:0;padding:0;font-size:13px;color:var(--mute);max-height:240px;overflow:auto}
 .log li{padding:3px 0;border-bottom:1px solid var(--bg3)}.log .warn{color:var(--acc)}.log .loot{color:var(--gold)}.log .good{color:var(--ally)}.log .big{color:var(--ink);font-weight:600}.log .bad{color:var(--acc);font-weight:700}
 .over{position:fixed;inset:0;background:rgba(10,6,20,.8);display:grid;place-items:center;z-index:5;padding:20px}
@@ -294,13 +295,13 @@ const SK={
   fireball:{n:'Fireball',ap:2,r:5,tg:'hex',aoe:1,dmg:6,cd:3,d:'Burns every foe on {area} hexes for {hit}, at range {r}.'},
   nova:{n:'Frost nova',ap:1,tg:'self',aoe:2,dmg:2,root:1,cd:3,d:'Hits every foe within {aoe} for {hit} and roots it for {root}.'},
   smite:{n:'Smite',ap:1,r:2,tg:'foe',dmg:5,d:'Hits for {hit} at range {r}.'},
-  mend:{n:'Mend',ap:1,r:4,tg:'ally',heal:9,cd:1,d:'Heals an ally within {r} for {heal}, or lifts a fallen one. On a shared hex, a wounded hero comes first.'},
-  prayer:{n:'Prayer',ap:2,tg:'self',aoe:3,ally:1,heal:6,cd:4,d:'Heals allies within {aoe} for {heal} and cures poison and fire.'},
+  mend:{n:'Mend',ap:1,r:4,tg:'ally',heal:9,cd:1,d:'Heals you or an ally within {r} for {heal}, or lifts a fallen one. On a shared hex, a wounded hero comes first.'},
+  prayer:{n:'Prayer',ap:2,tg:'self',aoe:3,ally:1,heal:6,cd:4,d:'Heals you and allies within {aoe} for {heal}, lifts the fallen among them, and cures poison and fire.'},
   stab:{n:'Backstab',ap:1,r:1,tg:'foe',dmg:5,flank:3,d:'Hits an adjacent foe for {hit}, and {flank} more when another hero stands next to it or when you delve alone.'},
   step:{n:'Shadowstep',ap:1,r:4,tg:'hex',tp:1,cd:2,d:'Teleport to an empty hex in sight, up to {r} away.'},
   venom:{n:'Venom blade',ap:1,r:1,tg:'foe',dmg:2,poison:3,cd:3,d:'Hits an adjacent foe for {hit} and poisons it: {poison} damage a turn for 3 turns.'},
   drain:{n:'Drain life',ap:1,r:4,tg:'foe',dmg:4,leech:1,d:'Hits for {hit} at range {r} and heals you for half the damage dealt.'},
-  doom:{n:'Doom mark',ap:1,r:5,tg:'foe',vuln:2,cd:3,d:'A foe within {r} takes 50% more damage for {vuln}.'},
+  doom:{n:'Doom mark',ap:1,r:5,tg:'foe',vuln:2,cd:3,d:'A foe within {r} takes 50% more damage from hits, but not from poison, for {vuln}.'},
   swarm:{n:'Bat swarm',ap:2,r:5,tg:'hex',aoe:1,dmg:2,poison:2,cd:3,d:'Hits foes on {area} hexes for {hit}, at range {r}, and poisons them: {poison} damage a turn for 3 turns.'},
   revive:{n:'Revive',ap:1,r:1,tg:'down',d:'Lift a fallen ally within 1 hex to 30% health. If someone stands there, they get up beside them.'}
 };
@@ -339,7 +340,7 @@ const foeMv=f=>FO[f.kind].mv+(elite(f)&&elite(f).mv||0);
 const THEME=['The crypt','The fungal caves','The forge'],themeOf=f=>clamp(f|0,1,FLOORS)-1;// one look and one set of foes per floor
 const POOL={1:['goblin','goblin','bat','archer'],2:['puffer','puffer','goblin','shaman','brute','bat'],3:['imp','imp','brute','brute','shaman','archer']};
 // ===== loot: plain JSON items rolled from a seeded generator
-const has=(o,k)=>Object.prototype.hasOwnProperty.call(o,k);
+const has=(o,k)=>typeof k==='string'&&Object.prototype.hasOwnProperty.call(o,k);// k may come from another page, so it can be anything
 const SLOTS=['weapon','armor','trinket'],RAR=['Common','Magic','Rare','Legendary'],BAG=12;
 // cap: most on one item. all: most that counts across a hero's gear. w: worth of one point
 const ST={pow:{n:'power',cap:3,w:5},mhp:{n:'max HP',cap:20,w:.6},arm:{n:'armor',cap:2,w:5},mv:{n:'move',cap:2,w:2.5},leech:{n:'lifesteal',u:'%',cap:20,all:25,w:.3},crit:{n:'crit chance',u:'%',cap:30,all:50,w:.25},poison:{n:'poison on hit',cap:3,all:3,w:3},cdr:{n:'cooldown reduction',cap:1,all:1,w:4},rng:{n:'range',cap:1,all:1,w:4}};
@@ -425,16 +426,25 @@ function mkHero(owner,name,cls){const h={id:'h'+uidStr(),owner,name,cls};resetHe
 function resetHero(h){const c=CL[h.cls];Object.assign(h,{lvl:1,hp:c.hp,mhp:c.hp,pow:c.pow,arm:c.arm,mv:c.mv,x:0,y:0,ap:0,mp:0,cd:{},st:{},down:false,up:[],pick:[],due:0,items:[],eq:{weapon:null,armor:null,trinket:null}})}
 // Brings any saved state up to the current shape. Pure and idempotent; baked stats and old item names stay as they are
 // Never go by v here: a tab on an older page keeps the v it finds and writes on without the newer fields, so look at the fields themselves
-const okItem=i=>!!i&&typeof i.id==='string'&&SLOTS.includes(i.slot)&&[0,1,2,3].includes(i.rar)&&!!i.st&&typeof i.st==='object';
+const okItem=i=>!!i&&[i.id,i.n,i.base,i.w||''].every(x=>typeof x==='string')&&SLOTS.includes(i.slot)&&[0,1,2,3].includes(i.rar)&&Number.isFinite(i.ilvl)&&isObj(i.st)&&Object.keys(ST).every(k=>i.st[k]==null||Number.isInteger(i.st[k])&&i.st[k]>=0&&i.st[k]<100);
+const isObj=o=>!!o&&typeof o==='object',nums=o=>isObj(o)&&Object.values(o).every(Number.isFinite);
+// A text another page may have written, n letters at most: without the characters that turn the text after them around, and not cut through an emoji. U+200C and U+200D stay, as letters and emoji need them
+const TURN=/[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g;
+const tidy=(x,n)=>{const s=typeof x==='string'?x.replace(TURN,'').trim():'';return s.length>n?s.slice(0,n).replace(/\u200d?[\ud800-\udbff]?$/,'').trim():s};
+const heroName=(x,cls)=>tidy(x,16)||CL[cls].n;
+const tidyItems=a=>a.filter(okItem).slice(0,99).map(i=>{for(const k of['n','base','w'])if(i[k])i[k]=tidy(i[k],80);return i});
 function migrate(o){if(!o||typeof o!=='object'||Array.isArray(o))return null;const S=clone(o),arr=k=>{if(!Array.isArray(S[k]))S[k]=[]};
-  if(!(S.v>SAVEV))S.v=SAVEV;['heroes','foes','loot','log','fx','bag'].forEach(arr);S.bag=S.bag.filter(okItem);if(!Number.isInteger(S.rc))S.rc=0;if(!S.ready||typeof S.ready!=='object')S.ready={};
+  delete S.solo;// put on by startSolo alone. From a party it would make every member's page treat the party as their own solo game
+  if(!(S.v>SAVEV))S.v=SAVEV;['heroes','foes','loot','log','fx','bag'].forEach(arr);S.bag=tidyItems(S.bag);S.code=tidy(S.code,9);for(const k of['seed','floor'])if(isObj(S[k]))S[k]=null;
+  S.log=S.log.slice(-40);for(const l of S.log)if(isObj(l)){l.t=tidy(l.t,500);l.k=tidy(l.k,9)}S.fx=S.fx.filter(f=>isObj(f)&&Number.isInteger(f.x)&&Number.isInteger(f.y)&&typeof f.s==='string'&&typeof f.c==='string').slice(0,500);for(const f of S.fx)f.s=tidy(f.s,80);
+if(!Number.isInteger(S.rc))S.rc=0;if(!S.ready||typeof S.ready!=='object')S.ready={};
   // Online only. at: time of the last action, f: lease number of the last write, did: ids of the last actions, away: players the round no longer waits for
   for(const k of['at','f','rev'])if(!Number.isFinite(S[k]))S[k]=0;S.did=Array.isArray(S.did)?S.did.filter(x=>typeof x==='string').slice(-20):[];if(!S.away||typeof S.away!=='object'||Array.isArray(S.away))S.away={};
   // traps, vault and haven belong to the floor named in tf. A tab on an older page goes on to the next floor without changing them
   if(typeof S.tf!=='string')S.tf='';if(S.tf!==S.seed+':'+S.floor)S.traps=S.vault=S.haven=null;
-  S.traps=Array.isArray(S.traps)?S.traps.filter(k=>Number.isInteger(k)&&k>=0&&k<W*H):[];for(const k of['vault','haven'])if(!Number.isInteger(S[k]))S[k]=-1;
-  if(!S.found||!Array.isArray(S.found.items)||!S.found.items.every(okItem)||!Array.isArray(S.found.eq)||!Array.isArray(S.found.lost))S.found=null;
-  for(const h of S.heroes)if(h&&typeof h==='object'){if(!Array.isArray(h.items))h.items=[];const e=h.eq&&typeof h.eq==='object'?h.eq:{};h.eq={};for(const s of SLOTS)h.eq[s]=okItem(e[s])?e[s]:null;
+  S.traps=Array.isArray(S.traps)?[...new Set(S.traps)].filter(k=>Number.isInteger(k)&&k>=0&&k<W*H):[];for(const k of['vault','haven'])if(!Number.isInteger(S[k]))S[k]=-1;
+  if(!S.found||!Number.isFinite(S.found.n)||!Array.isArray(S.found.items)||!S.found.items.every(okItem)||!Array.isArray(S.found.eq)||!Array.isArray(S.found.lost))S.found=null;else S.found.items=tidyItems(S.found.items);
+  for(const h of S.heroes)if(isObj(h)){if(has(CL,h.cls))h.name=heroName(h.name,h.cls);h.items=Array.isArray(h.items)?h.items.map(x=>tidy(x,60)).filter(Boolean):[];const e=h.eq&&typeof h.eq==='object'?h.eq:{};h.eq={};for(const s of SLOTS)h.eq[s]=tidyItems([e[s]])[0]||null;
     // up: upgrades taken. pick: those on offer, if any. due: choices still in line behind it. A tab on an older page starts a run without clearing them: more choices than levels gives that away
     const ids=k=>Array.isArray(h[k])?h[k].filter((u,i,a)=>typeof u==='string'&&upHas(h,u)&&(k==='up'||a.indexOf(u)===i)):[];h.up=ids('up');h.pick=ids('pick').slice(0,3);h.due=Number.isInteger(h.due)&&h.due>0?Math.min(h.due,9):0;if(h.up.length+h.due+(h.pick.length?1:0)>h.lvl-1){h.up=[];h.pick=[];h.due=0}}
   for(const k of['lseed','useed'])if(!Number.isFinite(S[k]))S[k]=null;// the run that gear and upgrades belong to
@@ -444,10 +454,11 @@ function migrate(o){if(!o||typeof o!=='object'||Array.isArray(o))return null;con
   if(S.phase==='play'&&S.lseed!==S.seed){if(Number.isFinite(S.lseed)){S.bag=[];S.found=null;S.heroes.forEach(h=>{if(h&&h.eq)for(const s of SLOTS)h.eq[s]=null})}S.lseed=S.seed}
   return S}
 // Can this version of the game show and play the state?
-function okState(S){const num=(o,...k)=>k.every(x=>Number.isFinite(o[x])),at=o=>Number.isInteger(o.x)&&Number.isInteger(o.y)&&inb(o.x,o.y),obj=o=>!!o&&typeof o==='object';
-  return['lobby','play','won','lost'].includes(S.phase)&&S.heroes.every(h=>obj(h)&&has(CL,h.cls)&&num(h,'lvl','hp','mhp','pow','arm','mv','ap','mp')&&at(h)&&obj(h.cd)&&obj(h.st))&&S.log.every(obj)&&S.fx.every(obj)
-    &&(S.phase==='lobby'||S.heroes.length>0&&Number.isInteger(S.floor)&&S.floor>0&&num(S,'seed')&&typeof S.seen==='string'&&S.seen.length===W*H&&S.foes.every(f=>obj(f)&&has(FO,f.kind)&&num(f,'hp','mhp','dmg')&&at(f)&&obj(f.st))&&S.loot.every(l=>obj(l)&&['chest','shrine','stairs'].includes(l.k)&&at(l)))}
-const loadState=o=>{const S=migrate(o);return S&&okState(S)?S:null};
+function okState(S){const num=(o,...k)=>k.every(x=>Number.isFinite(o[x])),at=o=>Number.isInteger(o.x)&&Number.isInteger(o.y)&&inb(o.x,o.y),within=(n,a,b)=>Number.isInteger(n)&&n>=a&&n<=b;
+  return['lobby','play','won','lost'].includes(S.phase)&&S.heroes.length<=6&&S.heroes.every(h=>isObj(h)&&!isObj(h.id)&&!isObj(h.owner)&&has(CL,h.cls)&&within(h.lvl,1,99)&&num(h,'hp','mhp','pow','arm','mv','ap','mp')&&at(h)&&nums(h.cd)&&nums(h.st))&&S.log.every(isObj)
+    // startRun picks whole seeds below 1e9. Where numbers are no longer exact, every try of getMap comes out the same and there may be no map at all
+    &&(S.phase==='lobby'||S.heroes.length>0&&within(S.floor,1,FLOORS)&&Number.isSafeInteger(S.seed)&&num(S,'round')&&typeof S.seen==='string'&&S.seen.length===W*H&&S.foes.length<=W*H&&S.foes.every(f=>isObj(f)&&!isObj(f.id)&&has(FO,f.kind)&&num(f,'hp','mhp','dmg','arm')&&at(f)&&nums(f.st))&&S.loot.every(l=>isObj(l)&&['chest','shrine','stairs'].includes(l.k)&&at(l)))}
+const loadState=o=>{try{const S=migrate(o);return S&&okState(S)?S:null}catch(e){return null}};// something where a number belongs can throw
 const log=(S,t,k)=>{S.log.push({t,k:k||''});if(S.log.length>40)S.log.splice(0,S.log.length-40)};
 const fx=(S,x,y,s,c)=>S.fx.push({x,y,s:String(s),c});
 const mapOf=S=>getMap(S.seed,S.floor);
@@ -664,7 +675,7 @@ function intent(S,f){if(!f.awake)return{k:'asleep',calls:0,hits:[],x:f.x,y:f.y};
 function threat(S,f){if(!f.awake||f.st.stun)return{go:[],hit:[]};const m=mapOf(S),w=foeSteps(S,f),go=f.st.root?[I(f.x,f.y)]:[...w.q,...w.runes],hit=new Set();for(const c of go)for(const k of seenFrom(m,c%W,(c/W)|0,FO[f.kind].r))if(m.t[k])hit.add(k);return{go,hit:[...hit]}}
 // The same in words, for the page
 function effects(u){const s=u.st||{},o=[];
-  if(s.stun)o.push('Stunned: loses its next '+(s.stun>1?turnsN(s.stun):'turn')+'.');if(s.root)o.push(`Rooted: can’t move for ${turnsN(s.root)}.`);if(s.poison)o.push(`Poisoned: ${s.pd||0} damage a turn, ${turnsN(s.poison)} left.`);if(s.burn)o.push(`On fire: ${s.bd||0} damage a turn, ${turnsN(s.burn)} left.`);if(s.vuln)o.push(`Doomed: takes 50% more damage, ${turnsN(s.vuln)} left.`);
+  if(s.stun)o.push('Stunned: loses its next '+(s.stun>1?turnsN(s.stun):'turn')+'.');if(s.root)o.push(`Rooted: can’t move for ${turnsN(s.root)}.`);if(s.poison)o.push(`Poisoned: ${s.pd||0} damage a turn, ${turnsN(s.poison)} left.`);if(s.burn)o.push(`On fire: ${s.bd||0} damage a turn, ${turnsN(s.burn)} left.`);if(s.vuln)o.push(`Doomed: takes 50% more damage from hits, ${turnsN(s.vuln)} left.`);
   if(s.guard)o.push('Guarding: +2 armor this round.');if(s.taunt)o.push('Taunting: foes within 5 go for this hero this round.');return o}
 const listN=a=>a.length<2?a.join(''):a.slice(0,-1).join(', ')+' and '+a[a.length-1];
 function intentTxt(S,f){const o=intent(S,f),far=o.x!==f.x||o.y!==f.y,n=o.at&&o.at.n,call=o.calls?'Likely to call up servants. ':'';
@@ -690,7 +701,7 @@ function enemyPhase(S){log(S,`Enemy turn, round ${S.round}.`,'warn');ailing(S);i
 function apply(S,uid,a){if(!a||typeof a!=='object')return false;const fx0=S.fx;S.fx=[];const ok=step(S,uid,a);if(!ok)S.fx=fx0;else if(S.away)delete S.away[uid];return ok}
 const spot=a=>Number.isInteger(a.x)&&Number.isInteger(a.y)&&inb(a.x,a.y);
 function step(S,uid,a){switch(a.t){
-  case'add':if(S.phase!=='lobby'||S.heroes.length>=6||!has(CL,a.cls))return false;S.heroes.push(mkHero(uid,(typeof a.name==='string'?a.name:'').trim().slice(0,16)||CL[a.cls].n,a.cls));return true;
+  case'add':if(S.phase!=='lobby'||S.heroes.length>=6||!has(CL,a.cls))return false;S.heroes.push(mkHero(uid,heroName(a.name,a.cls),a.cls));return true;
   case'rm':{if(S.phase!=='lobby')return false;const i=S.heroes.findIndex(h=>h.id===a.id&&h.owner===uid);if(i<0)return false;S.heroes.splice(i,1);return true}
   case'start':if(S.phase!=='lobby'||!S.heroes.length)return false;startRun(S);return true;
   case'move':return S.phase==='play'&&spot(a)&&doMove(S,uid,a.h,a.x,a.y);
@@ -813,11 +824,12 @@ let db=null,user=null,me=null,online=null,canWrite=null,stateRef=null,lockRef=nu
 let sel=null,skillSel=null,hover=-1,touch=false,pinned=null,pickCls='knight',floats=[],G=null;
 const TAB=uidStr();
 const toastT={};
-function toast(m){const t=$('#toast');t.textContent=m;t.hidden=false;clearTimeout(toastT.t);toastT.t=setTimeout(()=>t.hidden=true,3800)}
+function toast(m,ms=3800){const t=$('#toast');t.textContent=m;t.hidden=false;clearTimeout(toastT.t);toastT.t=setTimeout(()=>t.hidden=true,ms)}
 const READONLY='You can watch, but this page is shared with you read-only. Ask its owner to add you as a Contributor to play.';
 const errMsg=e=>{const c=e&&e.code;if(c==='invalid_argument')canWrite=false;return c==='invalid_argument'?READONLY:c==='quota_exceeded'?'The party storage is full. Delete old parties or start fresh.':c==='busy'?'Other players kept the party busy, so nothing was saved. Try again.':c==='unsure'?'The connection dropped while saving. Check the map before you try again.':soft(e)?'Could not reach the party, so nothing was saved. Try again.':'This page lost its connection to the party. Reload it to go on.'};
 const ODD='This party was saved by a different version of the game. Reload the page and try again.';
-function show(v){refocus(()=>{for(const id of['home','wait','lobby','game'])$('#'+id).hidden=id!==v;if(v!=='game')$('#over').hidden=true},{home:'#solo',wait:'#waitb',lobby:'#hname',game:'#cv'}[v])}
+// A screen that comes up opens at its top. After that the focus may still scroll it
+function show(v){const was=$('#'+v).hidden;refocus(()=>{for(const id of['home','wait','lobby','game'])$('#'+id).hidden=id!==v;if(v!=='game')$('#over').hidden=true;if(was)window.scrollTo(0,0)},{home:'#solo',wait:'#waitb',lobby:'#hname',game:'#cv'}[v]);if(was&&v==='game')curFor=''}
 // keyed: the last thing used was the keyboard, not a pointer. True until a pointer shows up
 let keyed=true,typed=-1e4;// typed: when the focus last left a text field by itself. What is still being typed then is no shortcut
 // Runs f. If it took away, hid or disabled what had the focus, a keyboard player goes on at q instead of at the top of the page
@@ -833,6 +845,7 @@ const newLines=(a,b)=>{for(let k=0;;k++)if(a.slice(k).every((l,i)=>b[i]&&b[i].t=
 const who=()=>S&&S.solo?'solo':me;
 const mine=h=>h&&h.owner===who();
 
+let kept=null,warned=false;// kept: the solo run, when it could not be saved
 // force: take T even if it is no newer than what is on screen
 function setState(T,force){const fresh=!S||S.code!==T.code||S.created!==T.created,c=fresh?1:ver(T,S);if(c<0&&!force)return;const news=c!==0||force;if(news)moved=performance.now();
   // did holds the last 20 actions, so a move is only missing from it if too few came after it to push it out
@@ -841,7 +854,7 @@ function setState(T,force){const fresh=!S||S.code!==T.code||S.created!==T.create
   const keep=isArmed('end')&&!fresh&&S.mode==='combat'&&T.mode==='combat'&&S.round===T.round&&S.floor===T.floor&&!T.ready[who()];
   if(c>0&&!fresh)speak('',T.phase==='lobby'?T.heroes.length!==S.heroes.length?[`${T.heroes.length} of 6 heroes in the party.`]:[]:newLines(S.log,T.log));S=T;if(!keep)arm(null);seeFound(fresh);
   if(news&&S.fx.length&&!fresh&&!document.hidden){const t0=performance.now(),n={};S.fx.forEach((f,k)=>{const c=f.x+','+f.y;n[c]=(n[c]??-1)+1;floats.push({...f,up:n[c],t0:t0+k*120})});redraw()}
-  if(S.solo)try{localStorage.setItem('hexdelve-solo',JSON.stringify(S))}catch(e){}
+  if(S.solo)try{localStorage.setItem('hexdelve-solo',JSON.stringify(S));kept=null}catch(e){if(!warned)toast('This browser can’t save your run. It is lost when you close or reload the page.',8000);warned=true;kept=S}
   render()}
 
 // ===== online play
@@ -886,9 +899,9 @@ async function save(a,id,f){const my=busy={};let late=false,cur=!a?'Catching up 
   try{const r=await change(a,id,tell);if(busy===my)return f(r)}
   finally{clearTimeout(tm);if(busy===my){busy=null;say('act','')}}}
 async function act(a){if(!S)return false;
-  if(S.solo||!online){arm(null);const T=clone(S),ok=apply(T,who(),a);if(ok){T.rev=(T.rev||0)+1;setState(T)}else render();return ok}
+  if(S.solo||!online){arm(null);panned=false;panT=-1e4;const T=clone(S),ok=apply(T,who(),a);if(ok){T.rev=(T.rev||0)+1;setState(T)}else render();return ok}
   if(!free())return false;if(canWrite===false){toast(READONLY);return false}
-  disarm();const id=uidStr(),from=S,st=stateRef;
+  disarm();panned=false;panT=-1e4;const id=uidStr(),from=S,st=stateRef;
   try{return await save(a,id,r=>{if(r.gone){vanish();return false}if(r.odd){toast(ODD);return false}
       if(r.ok)lastDid=id;sure=true;if(r.T!==S)setState(r.T);if(!r.ok&&ver(r.T,from)>0)toast('The party has moved on, so that is no longer possible.');return r.ok})||false}
   catch(e){if(st!==stateRef)return false;toast(errMsg(e));if(canWrite===false)render();if(e&&e.code==='unsure')look(3000);if(!e||!e.code)console.error(e);return false}}
@@ -922,6 +935,7 @@ window.addEventListener('online',()=>{if(code){say('link','');awaitStore();look(
 function route(){const h=location.hash.slice(1);
   if(h.startsWith('party-')){if(online)openParty(h.slice(6).toLowerCase());else{closeParty();if(S&&!S.solo)S=null;$('#waitt').textContent=online===null?'Connecting…':'Online play isn’t available in this view';$('#waitp').textContent=online===null?'The party opens as soon as the page is connected.':'Open the shared page on claude.ai to join this party.';show('wait')}return}
   if(S&&S.solo&&h==='solo'){show(S.phase==='lobby'?'lobby':'game');render();return}
+  if(h==='solo'){startSolo(false);return}// a reload: go on with the saved run, or start a new party if there is none
   closeParty();if(S&&!S.solo)S=null;show('home');homeInit()}
 function closeParty(){arm(null);[loadT,subT].forEach(clearTimeout);dropBack();clearInterval(tickT);if(unsub){unsub();unsub=null}if(busy){busy=null;hold++}code=stateRef=lockRef=null;sure=false;lastDid='';say('act','');say('link','')}
 function closeHome(){if(openUnsub){openUnsub();openUnsub=null}}
@@ -935,7 +949,8 @@ async function again(f){for(let n=0;;n++)try{return await lim(f,6000)}catch(e){i
 async function createParty(){if(online===null){toast('Still connecting. Try again in a moment, or play solo meanwhile.');return}if(!online){startSolo(true);return}if(canWrite===false){toast(READONLY);return}
   const b=$('#newp');b.disabled=true;try{let d,c;for(let k=0;;k++){c=newCode();d=db.doc('g/'+c);if(!(await again(()=>d.get())).exists)break;if(k>4)throw{code:'unavailable'}}const P=newState(c,me);await again(()=>d.set(P));if(!$('#home').hidden)location.hash='party-'+c}
   catch(e){toast(soft(e)?'Could not start a party. Try again.':errMsg(e))}finally{b.disabled=false}}
-function startSolo(fresh){let T=null;if(!fresh)try{T=loadState(JSON.parse(localStorage.getItem('hexdelve-solo')||'null'))}catch(e){}
+// Another tab may have taken the run further since this one could not save it. So the kept run counts only when storage does not hold the same run, at least as far
+function startSolo(fresh){let T=null;if(!fresh){try{T=loadState(JSON.parse(localStorage.getItem('hexdelve-solo')||'null'))}catch(e){}if(kept&&!(T&&T.created===kept.created&&T.rev>=kept.rev))T=kept}
   if(!T)T=newState('solo','solo');T.solo=true;closeParty();closeHome();S=T;seeFound(true);location.hash='solo';show(S.phase==='lobby'?'lobby':'game');render()}
 
 // ===== home
@@ -975,7 +990,9 @@ function renderLobby(){const L=S;$('#lcode').textContent=L.solo?'SOLO':String(L.
 const heroesN=n=>n+(n===1?' hero':' heroes');
 const selHero=()=>S.heroes.find(h=>h.id===sel);
 function ensureSel(){const h=selHero();if(h){if(skillSel&&!skillOk(S,h,skillSel))skillSel=null;return}const m=S.heroes.find(x=>mine(x)&&!x.down)||S.heroes.find(mine)||S.heroes[0];sel=m?m.id:null;skillSel=null}
-function fitMap(){const w=$('#mapw').clientWidth||800,s=clamp(w/(SQ*(W+.5)+1.8),15,34);G=sizeCanvas($('#cv'),s)}
+// The size of the map can bring a scrollbar, whose width changes the size of the map, which takes the scrollbar away again. So while the window stays as it is, a map that has shrunk does not go back to the width it came from
+let fitW=0,fitWas=0,fitIn='';
+function fitMap(){const m=$('#mapw'),k=innerWidth+'x'+innerHeight;let w=m.clientWidth||800;if(k!==fitIn){fitIn=k;fitW=0}if(w===fitWas&&w>fitW&&fitW)w=fitW;else if(w!==fitW){fitWas=fitW;fitW=w}const s=clamp(w/(SQ*(W+.5)+1.8),15,34);G=sizeCanvas($('#cv'),s);boxAt=boxPos()}
 // Remembers one result for as long as every part of its key is the very same value. S is replaced by each change and never edited in place, so nothing here outlives the state it came from
 const memo=(key,fn)=>{let k=null,v;return()=>{const n=key();if(!k||n.some((x,i)=>x!==k[i])){k=null;v=fn();k=n}return v}};
 const view=memo(()=>[S],()=>S.phase==='play'?vis(S):new Set([...S.seen].map((c,i)=>c==='1'?i:-1).filter(i=>i>=0)));
@@ -1005,10 +1022,10 @@ function render(){if(S)refocus(draw,S.phase==='lobby'?'#hname':'#cv')}
 function draw(){
   if(S.phase==='lobby'){show('lobby');renderLobby();return}
   show('game');$('#where').textContent=S.solo?'Solo run':'Party '+String(S.code).toUpperCase();
-  ensureSel();if(!G)fitMap();follow();
+  ensureSel();if(!curFor){fitIn='';fitMap()}const seek=follow();
   $('#gfloor').textContent=`Floor ${S.floor} of ${FLOORS}`;$('#gtheme').textContent=THEME[themeOf(S.floor)];const gm=$('#gmode');gm.textContent=S.mode==='combat'?`Combat · round ${S.round}`:'Exploring';gm.className='pill'+(S.mode==='combat'?' c':'');
   $('#gcode').textContent=S.solo?heroesN(S.heroes.length):`Code ${String(S.code).toUpperCase()} · ${heroesN(S.heroes.length)}`;
-  renderSide();renderFind();renderPick();redraw();
+  renderSide();renderFind();renderPick();if(seek)bring(seek);redraw();
   const ov=$('#over'),was=ov.hidden;$('.play').inert=S.phase!=='play';ov.hidden=!(S.phase==='won'||S.phase==='lost');if(!ov.hidden){$('#ovt').textContent=S.phase==='won'?'Victory':'Defeated';$('#ovp').textContent=S.phase==='won'?'The Bone Warden is dust. Gather the party for another descent through a new dungeon.':`The party fell on floor ${S.floor}. Regroup and try a fresh dungeon.`;if(was)$('#ovb').focus()}
   if(onMap())tellHex()}
 function bar(fr,col){const b=el('div','hpb'),i=el('i');i.style.width=clamp(fr*100,0,100)+'%';if(col)i.style.background=col;b.append(i);return b}
@@ -1117,8 +1134,8 @@ function drawSide(){clearInterval(tickT);const h=selHero(),sc=$('#selcard'),ac=$
     else if(S.mode==='combat'){
       for(const id of[...CL[h.cls].sk,'revive']){const k=skOf(h,id),b=el('button','sk');b.type='button';b.append(el('b','',k.n),el('span','',k.ap+' AP'),el('small','',(h.cd[id]?`Ready in ${h.cd[id]} round${h.cd[id]>1?'s':''}. `:'')+skTxt(h,id)));b.disabled=!skillOk(S,h,id)||!canAct(S,who());b.setAttribute('aria-pressed',skillSel===id);
         b.onclick=e=>{if(k.tg==='self'){act({t:'skill',h:h.id,s:id,x:h.x,y:h.y});return}skillSel=skillSel===id?null:id;arm(null);renderSide();redraw();if(skillSel&&(keyed||!e.detail))land()};b.dataset.fk='sk'+id;ac.append(b)}
-      hint=skillSel?`Pick a target for ${SK[skillSel].n}. Esc to cancel.`:'Pick a lit hex to move, a foe to look at it (key F), or a skill (keys 1 to 4).'}
-    else{hint='Click any lit hex to walk there. Combat starts the moment foes see you.';const stx=S.loot.find(l=>l.k==='stairs');if(stx&&stx.x===h.x&&stx.y===h.y){const b=el('button','btn big','Descend to floor '+(S.floor+1));b.onclick=()=>act({t:'descend',h:h.id});ac.append(b);hint='The stairs lead down. Everyone comes along.'}}}
+      hint=skillSel?`Pick a lit hex for ${SK[skillSel].n}. Any other hex cancels.`:'Pick a lit hex to move, a foe to look at it, or a skill.'}
+    else{hint='Tap or click a lit hex to walk there. Combat starts the moment foes see you.';const stx=S.loot.find(l=>l.k==='stairs');if(stx&&stx.x===h.x&&stx.y===h.y){const b=el('button','btn big','Descend to floor '+(S.floor+1));b.onclick=()=>act({t:'descend',h:h.id});ac.append(b);hint='The stairs lead down. Everyone comes along.'}}}
   else if(h&&S.phase==='play')hint='That hero belongs to another player.';
   if(!S.heroes.some(mine)&&!S.solo)hint='You’re watching this run. You can add a hero when the party returns to the party room.';
   if(S.phase==='play'&&S.mode==='combat'&&S.heroes.some(mine)){const up=owners(S).includes(who()),done=S.ready[who()],os=waiting(S).filter(o=>o!==who()),n=`${os.length} ${up?'more ':''}player${os.length===1?'':'s'}`;
@@ -1139,7 +1156,9 @@ cv.addEventListener('mousemove',e=>{if(!G)return;const same=e.clientX===mx&&e.cl
 cv.addEventListener('mouseleave',()=>{if(hover>=0&&!onMap()){hover=-1;renderCard();redraw()}});
 // A tap sends mouse events too. Those must not count as hovering, or the card could not be closed
 for(const k of['pointerdown','pointermove'])cv.addEventListener(k,e=>{touch=e.pointerType==='touch'});
-cv.addEventListener('click',e=>{if(!S||S.phase!=='play'||!G)return;const c=cellAt(cv,G,e);if(c>=0)cur=c;hit(c)});
+// The map may jump under a double tap. Its second half must not count for the hex that came to lie there
+let jumpT=-1e4,tapX=0,tapY=0;
+cv.addEventListener('click',e=>{if(!S||S.phase!=='play'||!G)return;const twice=performance.now()-jumpT<400&&Math.hypot(e.clientX-tapX,e.clientY-tapY)<30;tapX=e.clientX;tapY=e.clientY;if(twice)return;const c=cellAt(cv,G,e);if(c>=0)cur=c;hit(c)});
 // What a click, a tap or Enter on hex c does
 function hit(c){disarm();if(c<0)return;const x=c%W,y=(c/W)|0,h=selHero();
   if(skillSel&&h){if(validTarget(S,h,skillSel,x,y)){if(!free())return;const s=skillSel;skillSel=null;renderSide();redraw();act({t:'skill',h:h.id,s,x,y})}else{skillSel=null;renderSide();redraw()}return}
@@ -1149,19 +1168,25 @@ function hit(c){disarm();if(c<0)return;const x=c%W,y=(c/W)|0,h=selHero();
   if(h&&mine(h)&&!h.down){const P=reach();if(P.d[c]>0&&canEnd(S,x,y,h)){if(pinned)pin(null);act({t:'move',h:h.id,x,y});return}}
   const ds=S.heroes.filter(b=>b.down&&b.x===x&&b.y===y);if(ds.length)pick(ds[(ds.indexOf(h)+1)%ds.length]);else pin(null)}
 // ===== keyboard cursor. cur: its hex. It drives hover, so it shows the same paths, areas and cards as a mouse
-let cur=-1,curAt='',heard='';
+let cur=-1,curAt=-1,curFor='',heard='';// curFor: the floor and the hero the cursor was last set for, '' when the map has just come up. curAt: where that hero stood
 function onMap(){return keyed&&document.activeElement===cv}
 function byKeys(k){if(k===keyed)return;keyed=k;if(document.activeElement===cv)mapFocus()}
 // The map gained or lost the keyboard
 function mapFocus(){const on=onMap(),was=$('#mapw').classList.contains('kb');$('#mapw').classList.toggle('kb',on);if(!S||S.phase!=='play'||!G)return;if(on){if(cur<0)follow(true);go(cur)}else if(was){hover=-1;renderCard();redraw()}}
 cv.addEventListener('focus',mapFocus);cv.addEventListener('blur',mapFocus);
 function go(i,first){cur=i;if(i<0)return;hover=i;touch=false;toView(i);renderCard();redraw();tellHex(first||' ')}
-// Back to the chosen hero whenever another one is chosen or the hero has moved
-function follow(force){const h=selHero(),k=h?[S.seed,S.floor,sel,h.x,h.y].join():'';if(k===curAt&&!force)return;curAt=k;cur=h?I(h.x,h.y):-1;if(onMap()&&cur>=0){hover=cur;toView(cur)}}
-// Scrolls the map, and for the cursor the page as well, until hex i shows clear of the hint line
-function toView(i){const m=$('#mapw'),[x,y]=G.c(i%W,(i/W)|0),s=G.s,foot=$('.hint').offsetHeight+s*1.5;
-  if(x<m.scrollLeft+s||x>m.scrollLeft+m.clientWidth-s)m.scrollLeft=x-m.clientWidth/2;if(y<m.scrollTop+s*2||y>m.scrollTop+m.clientHeight-foot)m.scrollTop=y-(m.clientHeight-foot)/2;
-  if(onMap()){const Y=cv.getBoundingClientRect().top+y;if(Y<s*2||Y>innerHeight-s*2)window.scrollBy(0,Y-innerHeight/2)}}
+// Back to the chosen hero whenever another one is chosen or the hero has moved. Returns how the map should go along: 'new' for a map that has just come up, 'now' for another hero, 'step' for a step of the player's own hero, or '' for somebody else's
+function follow(force){const h=selHero(),f=S.seed+','+S.floor+',',i=h?I(h.x,h.y):-1,step=curFor===f+sel,how=!curFor.startsWith(f)?'new':step?'step':'now',other=!curFor.endsWith(','+sel);if(step&&i===curAt&&!force)return'';curFor=h?f+sel:'';curAt=i;
+  if(step&&!force&&!mine(h)&&onMap())return'';cur=i;if(onMap())hover=i;if(other)panT=-1e4;return i<0||step&&!mine(h)?'':how}
+// panned: the player has scrolled the map box since their last action, at panT. held: fingers on it. boxAt: where this page last scrolled it to, so anything else was the player
+let panned=false,panT=-1e4,held=0,boxAt='',seekT=0;
+const boxPos=()=>{const m=$('#mapw');return m.scrollLeft+','+m.scrollTop};
+// Shows the chosen hero, once the player has let go of the map. A step is not worth it when they have moved the map since their last action. Only a map that has just come up may scroll the page as well, as the player may be reading the panel, and then not away from what has the keyboard
+function bring(how){clearTimeout(seekT);const h=S&&S.phase!=='lobby'&&!$('#game').hidden&&selHero(),a=document.activeElement;if(!h||how==='step'&&panned)return;if(held||performance.now()-panT<300){seekT=setTimeout(bring,100,how);return}const fresh=how==='new';toView(I(h.x,h.y),fresh&&!(keyed&&a&&a.closest('.side')),fresh)}
+// Scrolls the map box until hex i shows clear of the hint line, in the part of the box that is on screen and above an open panel, if that has any room. page: scrolls the page too, if the hex is still off screen. mid: to the middle in any case
+function toView(i,page,mid){const m=$('#mapw'),[x,y]=G.c(i%W,(i/W)|0),s=G.s,top=m.getBoundingClientRect().top,low=Math.min(innerHeight,...['#find','#lvl'].map(q=>$(q).getBoundingClientRect()).filter(r=>r.width>innerWidth/2).map(r=>r.top)),end=m.clientHeight-$('.hint').offsetHeight,was=boxPos();let a=clamp(-top,0,end),b=clamp(low-top,0,end);if(b-a<s*6){a=0;b=end}
+  if(mid||x<m.scrollLeft+s||x>m.scrollLeft+m.clientWidth-s)m.scrollLeft=x-m.clientWidth/2;if(mid||y<m.scrollTop+a+s*2||y>m.scrollTop+b-s*1.5)m.scrollTop=y-(a+b)/2;boxAt=boxPos();if(boxAt!==was)jumpT=performance.now();
+  if(page||onMap()){const Y=cv.getBoundingClientRect().top+y;if(Y<s*2||Y>innerHeight-s*2){m.scrollIntoView({block:'nearest',inline:'nearest'});if(m.getBoundingClientRect().top!==top){jumpT=performance.now();toView(i,page,mid)}}}}// now that more of the box is on screen
 // Hexes worth aiming the picked skill at, nearest first. A blast aims at foes, else beside them. A heal starts with the wounded
 function targets(){const h=selHero();if(!h||!skillSel)return[];const sk=skOf(h,skillSel),xy=i=>[i%W,(i/W)|0],foe=i=>inView(foeAt(S,...xy(i))),well=i=>{const a=sk.tg==='ally'&&mendAt(S,...xy(i));return a&&!a.down&&a.hp>=a.mhp?1:0};let T=[...lit().keys()];
   if(sk.tg==='hex'&&!sk.tp){const on=T.filter(foe);T=on.length?on:T.filter(i=>cellsWithin(...xy(i),sk.aoe).some(c=>foe(I(...c))))}
@@ -1191,7 +1216,7 @@ function hexTxt(i){const x=i%W,y=(i/W)|0,h=selHero(),m=mapOf(S),V=view().has(i);
 // Reads the hex under the cursor: always with a first word, else only when it has changed
 function tellHex(first){if(cur<0||!S||S.phase!=='play')return;const x=hexTxt(cur);if(first||x!==heard)speak(((first||'')+' '+x).trim());heard=x}
 $('#foe').onclick=()=>{hover=-1;pin(null)};// the whole card closes it, so what it covers is one tap away
-$('#mapw').addEventListener('scroll',placeCard);window.addEventListener('scroll',placeCard);window.addEventListener('resize',placeCard);
+$('#mapw').addEventListener('scroll',()=>{const p=boxPos();if(p!==boxAt){boxAt=p;panned=true;panT=performance.now()}placeCard()});for(const k of['touchstart','touchend','touchcancel'])$('#mapw').addEventListener(k,e=>{held=e.targetTouches.length},{passive:true});window.addEventListener('scroll',placeCard);window.addEventListener('resize',placeCard);
 cv.addEventListener('contextmenu',e=>{if(skillSel){e.preventDefault();skillSel=null;renderSide();redraw()}});
 // These keys mean somebody plays by keyboard. A shortcut beside the mouse, such as F or 1, does not
 document.addEventListener('keydown',e=>{if(e.ctrlKey||e.metaKey||e.altKey)return;if(e.repeat&&/^(Enter| )$/.test(e.key)&&e.target.closest('button'))e.preventDefault();// held down, it must not press what comes next
@@ -1229,7 +1254,7 @@ $('#ovb').onclick=()=>act({t:'lobby'});
 window.addEventListener('hashchange',route);
 
 // ===== start: render offline first, light up online play when the platform answers
-me='solo';route();
+history.scrollRestoration='manual';me='solo';route();
 // The platform can take a minute to answer, or answer null. Solo play works all the while
 (async()=>{let u=null;try{if(window.claude&&claude.use){const q=claude.use('user');db=await claude.use('db');if(db)u=user=await lim(()=>q,20000).catch(()=>null)}}catch(e){db=null}
   if(db){me=u?await lim(()=>u.id(),20000).catch(()=>null):null;if(!me){try{me=localStorage.getItem('hexdelve-id')}catch(e){}if(!me||me==='solo'){me='g'+uidStr();try{localStorage.setItem('hexdelve-id',me)}catch(e){}}}
