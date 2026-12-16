@@ -25,7 +25,7 @@ Cloud sessions do not share a home folder, so the notes and the profile live her
 
 ## Publishing from a session with the built-in Artifact tool
 - Some sessions have Artifact instead of get_artifact / publish_files. Publish with `url` and `file_path`, leave `capabilities` out (they carry over), and it keeps sharing as it is.
-- The first publish of a night is refused until the live page has been read in full. If the live page equals main at the start of the night (check with cmp against the saved copy), publishing again after the refusal goes through.
+- The first publish of a night is refused until the live page has been read in full. If the live page equals main at the start of the night (check with cmp against the saved copy), publishing again after the refusal goes through. It may take two refusals: first the differences are shown, then the same content is refused once more.
 - A read with `path: index.html` saves the live page wrapped in the platform's own html/head/body, so cmp with main always differs. Check that main's whole file is contained in it, plus the batch's markers.
 
 ## Never touch
@@ -48,6 +48,12 @@ Cloud sessions do not share a home folder, so the notes and the profile live her
 - The store has no conditional writes and no lease release. Late writes are found and undone (f, did, putBack), not prevented.
 - Party codes are exactly five characters; a shorter one in a test just never opens.
 - The online path (two browsers, lease, snapshot sync) has never been tested with real players. tests/online.py plays two or three browsers on a mock written from the contract file, so real delays, lease shortening and rate limits are unproven.
+- migrate() must never decide by v: an old open tab keeps the v it finds and writes on without the newer fields. Before a batch that changes the saved state, run tests/make_saves.js on the revision that is live (812fdd7 has no saves yet, as its state has the same fields as version 3).
+- okState refuses more than 6 heroes, floors above FLOORS and levels above 99. Raise those limits together with the game's.
+- Only a new floor or a map that has just opened may scroll the page. Everything else scrolls the map box (bring, toView).
+- Headless Chromium hides scrollbars. Layout loops show only with ignore_default_args=['--hide-scrollbars'].
+- behind() runs before every solo action and may swap S for the newer run in storage. blank, kept and inStore tell it which run may be replaced.
+- Read the clock for the ledger. Do not estimate times.
 
 ## Git rules (Alan's standing rules, from his git-sync skill)
 - Never commit on main. Each night works on `goodnight/<night-date>-hexdelve`, cut from origin/main; main only moves by fast-forward to a proven SHA (`git push origin <sha>:refs/heads/main`).

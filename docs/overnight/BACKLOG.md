@@ -28,10 +28,21 @@ Ranked by value / risk of needing Alan. Take from the top. Mark done items with 
 
 ## Found on the night of 2026-12-14 (proposals, not asked for by Alan)
 Items 15 and 16 are taste or scope calls: wait for Alan's word. The rest are quality work a nightly run may take.
-13. Bump the save version when fields are added (it stayed at 2 through batches 3 and 5) and keep a set of real saves from each shipped version as a test.
-14. Fleeing while a fallen hero lies next to the foes can restart the fight at once, with a 30% heal each time.
+13. DONE 2026-12-16 (d91ab62). Bump the save version when fields are added (it stayed at 2 through batches 3 and 5) and keep a set of real saves from each shipped version as a test.
+14. DONE 2026-12-16 (d91ab62). Fleeing while a fallen hero lies next to the foes can restart the fight at once, with a 30% heal each time.
 15. Solo finds many items (about 9 a run) and wins about half its bot runs. Retune chests or elites for one hero if it feels too generous.
 16. Touch screen readers have no way to explore the map. The keyboard cursor covers desktop only.
-17. The outermost pixels of the map darken a little with each repaint.
-18. One fight in about 13,000 tuning runs never ended (2 heroes, a variant that did not ship). Not traced.
-19. Tests take about 4 minutes in all. tests/ui_smoke.py alone is 76 s.
+17. DONE 2026-12-16 (b971a1c). The outermost pixels of the map darken a little with each repaint.
+18. DONE 2026-12-16 (b971a1c, the test bot was at fault and no rule changed). One fight in about 13,000 tuning runs never ended (2 heroes, a variant that did not ship). Not traced.
+19. DONE 2026-12-16 (b971a1c, about 80 s for everything with tests/all.js). Tests take about 4 minutes in all. tests/ui_smoke.py alone is 76 s.
+
+## Found on the night of 2026-12-15 (proposals, not asked for by Alan)
+Clear defects found that night were fixed at once (0e3482f, 812fdd7). These are new features, balance or taste: wait for Alan's word.
+20. A solo run can't be given up. There is no restart or leave control, so the only way out is to win or lose.
+21. A player who leaves the lobby leaves their heroes behind, and nobody else can remove them. They can fill the six places.
+22. After closing the tab, a player needs the party code to get back into a running online party. The page could remember it.
+23. Where online play is unavailable, "Start a new party" replaces a saved solo run without asking.
+24. A tap with an area skill fires at once, without a preview of the area. On a mouse, hovering shows it.
+25. Foes can wait for ever if the heroes only end their turns: one that stands next to a hero may hold out for a wounded one behind, and a weak foe that won't cross a rune can block those behind it. Attacking always ends the fight. Fixing it changes balance.
+26. A foe standing unseen on explored floor leaves a gap in the lit hexes, which gives it away.
+27. On very slow connections (over a second per call) with three players acting at once, about a quarter to a third of the clicks end in "nothing was saved, try again". Waiting longer before giving up would help.
