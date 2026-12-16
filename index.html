@@ -826,7 +826,7 @@ const TAB=uidStr();
 const toastT={};
 function toast(m,ms=3800){const t=$('#toast');t.textContent=m;t.hidden=false;clearTimeout(toastT.t);toastT.t=setTimeout(()=>t.hidden=true,ms)}
 const READONLY='You can watch, but this page is shared with you read-only. Ask its owner to add you as a Contributor to play.';
-const errMsg=e=>{const c=e&&e.code;if(c==='invalid_argument')canWrite=false;return c==='invalid_argument'?READONLY:c==='quota_exceeded'?'The party storage is full. Delete old parties or start fresh.':c==='busy'?'Other players kept the party busy, so nothing was saved. Try again.':c==='unsure'?'The connection dropped while saving. Check the map before you try again.':soft(e)?'Could not reach the party, so nothing was saved. Try again.':'This page lost its connection to the party. Reload it to go on.'};
+const errMsg=e=>{const c=e&&e.code;if(c==='invalid_argument')canWrite=false;return c==='invalid_argument'?READONLY:c==='quota_exceeded'?'The party storage is full, so nothing was saved. Ask the owner of this page to delete old parties.':c==='busy'?'Other players kept the party busy, so nothing was saved. Try again.':c==='unsure'?'The connection dropped while saving. Check the map before you try again.':soft(e)?'Could not reach the party, so nothing was saved. Try again.':'This page lost its connection to the party. Reload it to go on.'};
 const ODD='This party was saved by a different version of the game. Reload the page and try again.';
 // A screen that comes up opens at its top. After that the focus may still scroll it
 function show(v){const was=$('#'+v).hidden;refocus(()=>{for(const id of['home','wait','lobby','game'])$('#'+id).hidden=id!==v;if(v!=='game')$('#over').hidden=true;if(was)window.scrollTo(0,0)},{home:'#solo',wait:'#waitb',lobby:'#hname',game:'#cv'}[v]);if(was&&v==='game')curFor=''}
@@ -846,16 +846,27 @@ const who=()=>S&&S.solo?'solo':me;
 const mine=h=>h&&h.owner===who();
 
 let kept=null,warned=false;// kept: the solo run, when it could not be saved
-// force: take T even if it is no newer than what is on screen
-function setState(T,force){const fresh=!S||S.code!==T.code||S.created!==T.created,c=fresh?1:ver(T,S);if(c<0&&!force)return;const news=c!==0||force;if(news)moved=performance.now();
+// force: take T even if it is no newer than what is on screen. stored: T comes from storage, so it is not new to this player and needs no saving
+function setState(T,force,stored){const fresh=!S||S.code!==T.code||S.created!==T.created,c=fresh?1:ver(T,S);if(c<0&&!force)return;const news=c!==0||force;if(news)moved=performance.now();
   // did holds the last 20 actions, so a move is only missing from it if too few came after it to push it out
   const at=fresh?-1:S.did.indexOf(lastDid);if(at>=0&&!T.did.includes(lastDid)&&S.did.length-at+T.rev-S.rev<20){lastDid='';toast('Your last move was lost to a slow connection. Please make it again.')}
   // The End turn question outlives other players' actions within the same round
   const keep=isArmed('end')&&!fresh&&S.mode==='combat'&&T.mode==='combat'&&S.round===T.round&&S.floor===T.floor&&!T.ready[who()];
-  if(c>0&&!fresh)speak('',T.phase==='lobby'?T.heroes.length!==S.heroes.length?[`${T.heroes.length} of 6 heroes in the party.`]:[]:newLines(S.log,T.log));S=T;if(!keep)arm(null);seeFound(fresh);
-  if(news&&S.fx.length&&!fresh&&!document.hidden){const t0=performance.now(),n={};S.fx.forEach((f,k)=>{const c=f.x+','+f.y;n[c]=(n[c]??-1)+1;floats.push({...f,up:n[c],t0:t0+k*120})});redraw()}
-  if(S.solo)try{localStorage.setItem('hexdelve-solo',JSON.stringify(S));kept=null}catch(e){if(!warned)toast('This browser can’t save your run. It is lost when you close or reload the page.',8000);warned=true;kept=S}
+  if(c>0&&!fresh)speak('',T.phase==='lobby'?T.heroes.length!==S.heroes.length?[`${T.heroes.length} of 6 heroes in the party.`]:[]:newLines(S.log,T.log));S=T;if(stored)inStore=T.created;if(!keep)arm(null);seeFound(fresh||stored);
+  if(news&&S.fx.length&&!fresh&&!stored&&!document.hidden){const t0=performance.now(),n={};S.fx.forEach((f,k)=>{const c=f.x+','+f.y;n[c]=(n[c]??-1)+1;floats.push({...f,up:n[c],t0:t0+k*120})});redraw()}
+  if(S.solo&&!stored)try{localStorage.setItem('hexdelve-solo',JSON.stringify(S));kept=null;inStore=S.created}catch(e){if(!warned)toast('This browser can’t save your run. It is lost when you close or reload the page.',8000);warned=true;kept=S}
   render()}
+// Solo runs in two tabs: the tab that is behind goes on with what the other has saved. Returns true if it was behind, and then this tab must not save.
+// blank: the party room this tab opened because nothing was saved. Any run saved since counts for more. inStore: the run this tab last read from storage or wrote to it. A run that was there and no longer is has been replaced.
+// A run from a newer page that this one can't read is never shown. It stops one action (acting), and the next one replaces it: the player may have no newer page to go to. warnedOf: that run, as stored
+let blank=null,inStore,warnedOf='',warnedAt=0;
+function behind(acting){if(!S||!S.solo)return false;let raw,o=null;try{raw=localStorage.getItem('hexdelve-solo');o=JSON.parse(raw)}catch(e){}if(!o)return false;
+  const T=loadState(o),same=o.created===S.created,rev=T?T.rev:Number.isFinite(o.rev)?o.rev:0;if(same?rev<=S.rev:S!==blank&&(kept||inStore!==S.created))return false;
+  if(T){T.solo=true;setState(T,true,true);toast(same?'This run went on in another tab. Here is where it stands now.':'Another run was started in another tab. Here it is.',6000);return true}
+  if(!(o.v>SAVEV)||raw===warnedOf&&performance.now()-warnedAt>400)return false;// 400: a double tap is one action
+  if(acting&&raw!==warnedOf){warnedOf=raw;warnedAt=performance.now()}toast('A newer version of the game has saved a run in this browser. Reload the page to see it, or go on here to replace it.',8000);return true}
+const glance=()=>{if(!document.hidden&&location.hash==='#solo')behind()};
+window.addEventListener('storage',e=>{if(e.key==='hexdelve-solo')glance()});document.addEventListener('visibilitychange',glance);
 
 // ===== online play
 // The store has leases that run out by themselves, plain last-writer-wins writes and no transactions. So every action goes: take the lease, read, apply, write.
@@ -875,10 +886,10 @@ const free=()=>!busy||(say('act','Still saving. That click was not used.'),false
 // If it gets no answer it may still arrive and cut a later lease short, so from then on this tab goes by another name
 function ease(lk){const holder=me+'-'+TAB+'-'+hold;easing=lim(()=>lk.acquire({holder,ttlMs:1000}),3000).catch(e=>{if(e&&e.code==='timeout')hold++})}
 // Applies action a with this id to the newest state and saves it. Without an action it only puts back our newer state. Resolves {T,ok}, {gone}, {odd}, or {} when the player has left; throws a coded error when it gives up
-async function change(a,id,tell){const st=stateRef,lk=lockRef,end=performance.now()+GIVEUP,left=()=>end-performance.now(),here=()=>st===stateRef;let ttl=LEASE,nap=300,sent=false,err=null;
+async function change(a,id,tell){const st=stateRef,lk=lockRef,end=performance.now()+GIVEUP,left=()=>end-performance.now(),here=()=>st===stateRef;let ttl=LEASE,nap=300,sent=false,err=null;// spent: by both clocks, as performance.now() stands still on a phone that sleeps
   while(left()>0)try{
     await easing;if(!here())return{};
-    const t0=performance.now(),r=await lim(()=>lk.acquire({holder:me+'-'+TAB+'-'+hold,ttlMs:ttl}),Math.min(ttl,left()));if(!here())return{};
+    const t0=performance.now(),d0=Date.now(),spent=()=>Math.max(performance.now()-t0,Date.now()-d0),r=await lim(()=>lk.acquire({holder:me+'-'+TAB+'-'+hold,ttlMs:ttl}),Math.min(ttl,left()));if(!here())return{};
     if(!r.acquired){tell('Waiting for another player’s move…');await sleep(clamp(Date.parse(r.expiresAt)-Date.now()||400,150,500)+Math.random()*150);continue}
     tell('');const sn=await lim(()=>st.get(),Math.min(ttl,left()));if(!here())return{};if(!real(sn))throw{code:'unavailable'};
     if(!sn.exists){ease(lk);return{gone:true}}
@@ -887,19 +898,19 @@ async function change(a,id,tell){const st=stateRef,lk=lockRef,end=performance.no
     if(!ok&&apply(N,who(),a)){ok=made=true;N.did=[...N.did,id].slice(-20);N.at=Date.now()}
     if(N===T&&!made){ease(lk);return{T,ok}}
     N.rev=Math.max(N.rev||0,T.rev||0)+1;N.f=Math.max(r.version||0,N.f+1,T.f+1);
-    if(performance.now()-t0>ttl/2){ttl=Math.min(ttl*2,16000);err={code:'timeout'};continue}// too slow to write safely: ask for a longer lease and read again
+    if(spent()>ttl/2){ttl=Math.min(ttl*2,16000);err={code:'timeout'};continue}// too slow to write safely: ask for a longer lease and read again
     sent=true;await lim(()=>st.set(N),clamp(left(),1000,6000));
-    if(performance.now()-t0<ttl){ease(lk);return{T:N,ok}}// later than that, somebody may have moved in between: go round again and look
+    if(spent()<ttl){ease(lk);return{T:N,ok}}// later than that, somebody may have moved in between: go round again and look
   }catch(e){if(!soft(e))throw e;err=e;tell('Connection trouble, trying again…');if(e.code==='resource_exhausted')nap=Math.max(nap,1500);await sleep(Math.min(nap*(.7+.6*Math.random()),Math.max(0,left())));nap=Math.min(nap*2,4000)}
   throw{code:sent?'unsure':err?err.code:'busy'}}
-// One more look at the store, when the outcome of a write is not known
-const look=ms=>{const st=stateRef;setTimeout(()=>{if(st&&st===stateRef)again(()=>st.get()).then(sn=>{if(st===stateRef)onParty(sn)}).catch(()=>{})},ms)};
+// One more look at the store, when the outcome of a write is not known or the store has been silent. While the page says that something is wrong, it goes on looking
+let lookT=0;const look=ms=>{const st=stateRef;clearTimeout(lookT);lookT=setTimeout(()=>{if(st&&st===stateRef)again(()=>st.get()).then(sn=>{if(st===stateRef)onParty(sn)}).catch(e=>{if(st===stateRef&&soft(e)&&(net.link||!S))look(30000)})},ms)};
 // Runs change() as the one thing this tab is saving. Other clicks are refused meanwhile, never kept for later
 async function save(a,id,f){const my=busy={};let late=false,cur=!a?'Catching up with the party…':S.phase==='lobby'?'Saving…':'Saving your move…',base=cur;const tell=x=>{cur=x||base;if(busy===my&&(late||x)){late=true;say('act',cur)}},tm=setTimeout(()=>tell(''),200);
   try{const r=await change(a,id,tell);if(busy===my)return f(r)}
   finally{clearTimeout(tm);if(busy===my){busy=null;say('act','')}}}
 async function act(a){if(!S)return false;
-  if(S.solo||!online){arm(null);panned=false;panT=-1e4;const T=clone(S),ok=apply(T,who(),a);if(ok){T.rev=(T.rev||0)+1;setState(T)}else render();return ok}
+  if(S.solo||!online){if(behind(true))return false;arm(null);panned=false;panT=-1e4;const T=clone(S),ok=apply(T,who(),a);if(ok){T.rev=(T.rev||0)+1;setState(T)}else render();return ok}
   if(!free())return false;if(canWrite===false){toast(READONLY);return false}
   disarm();panned=false;panT=-1e4;const id=uidStr(),from=S,st=stateRef;
   try{return await save(a,id,r=>{if(r.gone){vanish();return false}if(r.odd){toast(ODD);return false}
@@ -924,9 +935,9 @@ async function putBack(){backT=0;const T=back,st=stateRef;if(!T||!S)return;if(bu
   if(canWrite===false||!S.heroes.some(mine)){use(T);return}
   try{await save(null,'',r=>{if(r.gone)vanish();else if(r.T)use(r.T)})}catch(e){if(back===T)use(T)}}
 function vanish(){dropBack();S=null;sure=false;arm(null);clearInterval(tickT);$('#waitt').textContent='No party called '+String(code).toUpperCase();$('#waitp').textContent='It may have been deleted. Check the code with whoever started it.';show('wait')}
-// The listener can stay silent while the store is out of reach, so say so after ten seconds
-function awaitStore(){clearTimeout(loadT);loadT=setTimeout(()=>{if(S)say('link','The party can’t be reached. What you see may be out of date.');else $('#waitp').textContent='The party can’t be reached yet. Check the code, or wait a moment.'},10000)}
-function listen(nap){const st=stateRef;awaitStore();unsub=st.onSnapshot(sn=>{nap=2000;if(st===stateRef)onParty(sn)},e=>{if(st!==stateRef)return;clearTimeout(loadT);unsub=null;const again=soft(e),x=again?'Connection trouble, trying again…':'Lost the connection to this party. Reload the page to go on.';
+// The listener can stay silent while the store is out of reach, so say so after ten seconds. It only speaks up when something has changed, so ask as well, or the line would stay
+function awaitStore(){clearTimeout(loadT);loadT=setTimeout(()=>{if(S)say('link','The party can’t be reached. What you see may be out of date.');else $('#waitp').textContent='The party can’t be reached yet. Check the code, or wait a moment.';look(0)},10000)}
+function listen(nap){const st=stateRef;awaitStore();unsub=st.onSnapshot(sn=>{if(real(sn))nap=2000;if(st===stateRef)onParty(sn)},e=>{if(st!==stateRef)return;clearTimeout(loadT);unsub=null;const again=soft(e),x=again?'Connection trouble, trying again…':'Lost the connection to this party. Reload the page to go on.';
     say('link',x);if(!S)$('#waitp').textContent=x;if(again)subT=setTimeout(()=>listen(Math.min(nap*2,30000)),nap)})}
 window.addEventListener('offline',()=>{if(code)say('link','You are offline. The party is still there when you are back.')});
 window.addEventListener('online',()=>{if(code){say('link','');awaitStore();look(0)}});
@@ -934,11 +945,11 @@ window.addEventListener('online',()=>{if(code){say('link','');awaitStore();look(
 // ===== routing
 function route(){const h=location.hash.slice(1);
   if(h.startsWith('party-')){if(online)openParty(h.slice(6).toLowerCase());else{closeParty();if(S&&!S.solo)S=null;$('#waitt').textContent=online===null?'Connecting…':'Online play isn’t available in this view';$('#waitp').textContent=online===null?'The party opens as soon as the page is connected.':'Open the shared page on claude.ai to join this party.';show('wait')}return}
-  if(S&&S.solo&&h==='solo'){show(S.phase==='lobby'?'lobby':'game');render();return}
+  if(S&&S.solo&&h==='solo'){behind();show(S.phase==='lobby'?'lobby':'game');render();return}
   if(h==='solo'){startSolo(false);return}// a reload: go on with the saved run, or start a new party if there is none
   closeParty();if(S&&!S.solo)S=null;show('home');homeInit()}
 function closeParty(){arm(null);[loadT,subT].forEach(clearTimeout);dropBack();clearInterval(tickT);if(unsub){unsub();unsub=null}if(busy){busy=null;hold++}code=stateRef=lockRef=null;sure=false;lastDid='';say('act','');say('link','')}
-function closeHome(){if(openUnsub){openUnsub();openUnsub=null}}
+function closeHome(){clearTimeout(openT);if(openUnsub){openUnsub();openUnsub=null}}
 function openParty(c){if(code===c)return;closeParty();closeHome();S=null;show('wait');
   if(!/^[a-z0-9]{5}$/.test(c)){$('#waitt').textContent='That is not a party code';$('#waitp').textContent='Party codes are five letters or numbers.';return}
   code=c;stateRef=db.doc('g/'+c);lockRef=db.doc('lk/'+c);$('#waitt').textContent='Opening party '+c.toUpperCase()+'…';$('#waitp').textContent='';listen(2000)}
@@ -950,18 +961,19 @@ async function createParty(){if(online===null){toast('Still connecting. Try agai
   const b=$('#newp');b.disabled=true;try{let d,c;for(let k=0;;k++){c=newCode();d=db.doc('g/'+c);if(!(await again(()=>d.get())).exists)break;if(k>4)throw{code:'unavailable'}}const P=newState(c,me);await again(()=>d.set(P));if(!$('#home').hidden)location.hash='party-'+c}
   catch(e){toast(soft(e)?'Could not start a party. Try again.':errMsg(e))}finally{b.disabled=false}}
 // Another tab may have taken the run further since this one could not save it. So the kept run counts only when storage does not hold the same run, at least as far
-function startSolo(fresh){let T=null;if(!fresh){try{T=loadState(JSON.parse(localStorage.getItem('hexdelve-solo')||'null'))}catch(e){}if(kept&&!(T&&T.created===kept.created&&T.rev>=kept.rev))T=kept}
-  if(!T)T=newState('solo','solo');T.solo=true;closeParty();closeHome();S=T;seeFound(true);location.hash='solo';show(S.phase==='lobby'?'lobby':'game');render()}
+function startSolo(fresh){let T=null;if(!fresh){try{T=loadState(JSON.parse(localStorage.getItem('hexdelve-solo')||'null'));if(T)inStore=T.created}catch(e){}if(kept&&!(T&&T.created===kept.created&&T.rev>=kept.rev))T=kept}
+  if(!T){T=newState('solo','solo');if(!fresh)blank=T}T.solo=true;closeParty();closeHome();S=T;seeFound(true);location.hash='solo';show(S.phase==='lobby'?'lobby':'game');render()}
 
 // ===== home
-let pvDone=false;
+let pvDone=false,openT=0;
+const noList=()=>{clearTimeout(openT);$('#open').replaceChildren(el('p','note','Open parties can’t be listed right now. Join with a code instead.'))};
 function homeInit(){$('#netnote').textContent=online===null?'Connecting. You can play solo meanwhile.':online?(canWrite===false?'This page is shared with you read-only, so you can watch parties but not play. Ask its owner to add you as a Contributor.':'Online. Friends with access to this page can join with your code.'):'Online play isn’t available in this view, so parties stay on this device.';
   $('#openbox').hidden=online===false;drawPreview();
-  if(online&&!openUnsub){openUnsub=db.collection('g').where('phase','==','lobby').orderBy('created','desc').limit(30).onSnapshot(sn=>{const box=$('#open');box.replaceChildren();
+  if(online&&!openUnsub){openT=setTimeout(noList,10000);openUnsub=db.collection('g').where('phase','==','lobby').orderBy('created','desc').limit(30).onSnapshot(sn=>{if(!sn.docs.length&&!real(sn))return;clearTimeout(openT);const box=$('#open');box.replaceChildren();
       const rows=sn.docs.map(d=>({...d.data(),code:d.id})).filter(d=>d.created>Date.now()-864e5*2).slice(0,8);
       if(!rows.length){box.append(el('p','note','No open parties right now. Start one and share the code.'));return}
       for(const d of rows){const r=el('div','orow');r.append(el('b','',String(d.code).toUpperCase()),el('span','',`${(d.heroes||[]).length} of 6 heroes · started ${ago(d.created)}`));const b=el('button','btn ghost','Join');b.onclick=()=>location.hash='party-'+d.code;r.append(b);box.append(r)}},
-    ()=>{openUnsub=null;$('#open').replaceChildren(el('p','note','Open parties can’t be listed right now. Join with a code instead.'))})}}
+    ()=>{openUnsub=null;noList()})}}
 const ago=t=>{const m=Math.round((Date.now()-t)/6e4);return m<1?'just now':m<60?m+' min ago':Math.round(m/60)+' h ago'};
 function drawPreview(){const cv=$('#pv'),w=cv.parentElement.clientWidth;if(!w)return;const s=w/(SQ*(W+.5)+1.8),G2=sizeCanvas(cv,s);cv.style.width='100%';cv.style.height='auto';
   if(!pvDone){const P=newState('pv','x');P.seed=20261213;['knight','ranger','mage','cleric','rogue','warlock'].forEach((c,i)=>P.heroes.push(mkHero('p'+(i%3),'',c)));populate(P);P.foes.forEach(f=>f.awake=true);drawPreview.P=P;pvDone=true}

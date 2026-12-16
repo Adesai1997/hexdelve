@@ -53,7 +53,8 @@ class Store:
         s.leases[path]=(arg['holder'],end); s.vers[path]=s.vers.get(path,0)+1; s.log.append((who,'lease',s.vers[path])); return {'acquired':True,'version':s.vers[path],'expiresAt':iso(end),'holder':arg['holder']}
     def snap(s,path): return {'id':path.split('/')[-1],'exists':path in s.docs,'data':s.docs.get(path),'fromCache':False}
     def put(s,path,data,who='test'):
-        raw=json.dumps(data); assert len(raw)<=256*1024
+        raw=json.dumps(data,ensure_ascii=False,separators=(',',':'))
+        if len(raw.encode())>256*1024: raise DbError('invalid_argument')
         if data is None: s.docs.pop(path,None)
         else: s.docs[path]=json.loads(raw); s.log.append((who,'set',data.get('rev'),data.get('f')))
         for x in list(s.subs):
@@ -72,6 +73,8 @@ class Store:
                 await x['page'].evaluate("([i,v])=>window.__deliver&&window.__deliver(i,v)",[x['id'],snap or s.answer(x)])
         except PWError: s.subs=[y for y in s.subs if y is not x]
     def sub(s,page,who,id,path,q):
+        if q: assert path.count('/')%2==0 and len(q['where'])<=10 and all(op=='==' for _,op,_ in q['where']) and 1<=q['limit']<=1000,q
+        if sum(x['page']==page for x in s.subs)>=64: return asyncio.ensure_future(page.evaluate("([i,c])=>window.__fail(i,c)",[id,'resource_exhausted']))
         x=dict(page=page,who=who,id=id,path=path,q=q,q_=asyncio.Queue()); s.subs.append(x); c=s.cache.get((who,path))
         if c: s.send(x,dict(c,fromCache=True),0)
         s.send(x); x['task']=asyncio.ensure_future(s.pump(x))
@@ -84,18 +87,21 @@ class Store:
 # The page's side of it: frozen snapshots, latency compensation, paths checked when a ref is built, plain JSON bodies
 SHIM="""(()=>{window.__said=[];document.addEventListener('DOMContentLoaded',()=>document.querySelectorAll('.net').forEach((e,i)=>i||new MutationObserver(()=>window.__said.push(e.textContent)).observe(e,{childList:true,characterData:true,subtree:true})));
 const CFG=__CFG__,jump=+(sessionStorage.jump||0);let skew=jump;const pn=performance.now.bind(performance),dn=Date.now;performance.now=()=>pn()+skew;Date.now=()=>dn()+skew;window.__skip=ms=>{skew+=ms};
-let a=CFG.seed;Math.random=()=>{a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296};
+// A phone that sleeps: no script runs, timers and performance.now() stand still, Date.now() does not. What came in meanwhile is seen to on waking, answers first. sleepAfter: it falls asleep as the answer to that call arrives
+let nap=null,held=[],sleepAfter='';const pnow=performance.now,later=window.setTimeout.bind(window);window.setTimeout=(f,ms,...a)=>later(function go(){if(nap!==null)held.push(()=>later(go,400));else f(...a)},ms);
+const awake=()=>nap===null?0:new Promise(ok=>held.unshift(ok));window.__sleep=op=>{sleepAfter=op};window.__asleep=()=>nap!==null;window.__wake=()=>{const gap=pn()-nap;nap=null;skew-=gap;const dw=Date.now;Date.now=()=>dw()+gap;held.splice(0).forEach((f,i)=>later(f,i*5))};
+let tabs=1;try{tabs=+(sessionStorage.tab||(sessionStorage.tab=localStorage.tab=+(localStorage.tab||0)+1))}catch(e){}let a=CFG.seed+97*(tabs-1);Math.random=()=>{a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296};
 const freeze=o=>{if(o&&typeof o==='object'){Object.values(o).forEach(freeze);Object.freeze(o)}return o},subs=new Map();let n=0;
 const snap=(s,pend)=>{const d=freeze(s.data||undefined);return Object.freeze({id:s.id,exists:!!s.exists,data:()=>d,metadata:Object.freeze({fromCache:!!s.fromCache,hasPendingWrites:!!pend})})};
 const check=(p,even)=>{if(typeof p!=='string')throw new TypeError('path must be a string');const g=p.split('/');if(!g.every(x=>/^[\\w\\-.~:@+]{1,200}$/.test(x)&&x!=='.'&&x!=='..')||(g.length%2===0)!==even)throw new TypeError('bad path '+p);return p};
 const plain=(o,d)=>{if(d>32)return false;if(o===null||typeof o==='string'||typeof o==='boolean')return true;if(typeof o==='number')return Number.isFinite(o);if(typeof o!=='object')return false;const p=Object.getPrototypeOf(o);return(Array.isArray(o)||p===Object.prototype)&&Object.values(o).every(x=>plain(x,d+1))};
-const call=async(op,p,x)=>{const r=await window.__call(op,p,x===undefined?null:x);if(r.code)throw Object.freeze({code:r.code,message:'mock'});return r.ok};
-window.__deliver=(i,v)=>{const s=subs.get(i);if(!s)return;if(v.docs){const docs=v.docs.map(d=>snap(d));s.next(Object.freeze({docs:Object.freeze(docs),size:docs.length,empty:!docs.length,docChanges:()=>[],metadata:{fromCache:false,hasPendingWrites:false}}));return}s.last=v;s.next(snap(v))};
+const call=async(op,p,x)=>{const r=await window.__call(op,p,x===undefined?null:x);if(op===sleepAfter){sleepAfter='';nap=pn()}await awake();if(r.code)throw Object.freeze({code:r.code,message:'mock'});return r.ok};
+window.__deliver=(i,v)=>{if(nap!==null){held.push(()=>window.__deliver(i,v));return}const s=subs.get(i);if(!s)return;if(v.docs){const docs=v.docs.map(d=>snap(d));s.next(Object.freeze({docs:Object.freeze(docs),size:docs.length,empty:!docs.length,docChanges:()=>[],metadata:{fromCache:!!v.fromCache,hasPendingWrites:false}}));return}s.last=v;s.next(snap(v))};
 window.__fail=(i,c)=>{const s=subs.get(i);subs.delete(i);if(s)s.error?s.error({code:c,message:'mock'}):window.__bad('listener died without a handler')};
 const listen=(p,q,next,error)=>{const i=++n;subs.set(i,{p,next,error});window.__sub(i,p,q);return()=>{if(subs.delete(i))window.__unsub(i)}};
 const same=p=>[...subs.values()].filter(s=>s.p===p);
 const doc=p=>{check(p,true);return Object.freeze({id:p.split('/').pop(),path:p,get:async()=>snap(await call('get',p)),
-  set:async d=>{if(!d||Array.isArray(d)||!plain(d,1)||JSON.stringify(d).length>262144){window.__bad('a body that is not plain JSON, or too big');throw{code:'transform_error',message:'mock'}}const body=JSON.parse(JSON.stringify(d)),own=same(p);await null;own.forEach(s=>s.next(snap({id:p,exists:true,data:body},true)));
+  set:async d=>{if(!d||Array.isArray(d)||!plain(d,1)||new Blob([JSON.stringify(d)]).size>262144){window.__bad('a body that is not plain JSON, or too big');throw{code:'invalid_argument',message:'mock'}}const body=JSON.parse(JSON.stringify(d)),own=same(p);await null;own.forEach(s=>s.next(snap({id:p.split('/').pop(),exists:true,data:body},true)));
     try{await call('set',p,body)}catch(e){same(p).forEach(s=>s.last&&s.next(snap(s.last)));throw e}},
   acquire:async o=>call('acquire',p,o),onSnapshot:(f,e)=>listen(p,null,f,e)})};
 const query=(p,q)=>Object.freeze({where:(f,o,v)=>query(p,{...q,where:[...q.where,[f,o,v]]}),orderBy:(f,d)=>query(p,{...q,order:[f,d||'asc']}),limit:l=>query(p,{...q,limit:l}),onSnapshot:(f,e)=>listen(p,q,f,e)});
@@ -109,12 +115,15 @@ class Mine:
     def __getattr__(s,k): return getattr(NOW.get(),k)
     def __setattr__(s,k,v): setattr(NOW.get(),k,v)
 st=Mine()
+def moves(st,pg): pg.on('framenavigated',lambda f:[st.unsub(pg,x['id']) for x in list(st.subs) if x['page']==pg] if f.url.split('#')[0]!=getattr(pg,'at','') else setattr(pg,'at',f.url.split('#')[0]))
+async def second(pg,who):# one more tab in the same browser, so the same player
+    p=await pg.context.new_page(); p.who=who; p.set_default_timeout(15000); p.on('pageerror',lambda e:errs.append(f'{who}: {e}')); return p
 async def browser_page(who,size=(1280,860),can=True,**cfg):
     st=NOW.get(); ctx=await B.new_context(viewport={'width':size[0],'height':size[1]},has_touch=size[0]<500,is_mobile=size[0]<500); pg=await ctx.new_page(); pg.who=who; pg.set_default_timeout(15000)
     pg.on('pageerror',lambda e:errs.append(f'{who}: {e}')); pg.on('console',lambda m:errs.append(f'{who}: console {m.text}') if m.type=='error' and 'Failed to load resource' not in m.text else None)
     await ctx.route('**/*',lambda r:r.fulfill(body=HTML,content_type='text/html') if r.request.url.startswith(URL) else r.abort())
-    await ctx.expose_function('__call',lambda op,p,x:st.call(who,op,p,x)); await ctx.expose_function('__sub',lambda i,p,q:st.sub(pg,who,i,p,q)); await ctx.expose_function('__unsub',lambda i:st.unsub(pg,i)); await ctx.expose_function('__bad',lambda x:errs.append(f'{who}: {x}'))
-    pg.on('framenavigated',lambda f:[st.unsub(pg,x['id']) for x in list(st.subs) if x['page']==pg] if f.url.split('#')[0]!=getattr(pg,'at','') else setattr(pg,'at',f.url.split('#')[0]))
+    bind=ctx.expose_binding; await bind('__call',lambda s,op,p,x:st.call(s['page'].who,op,p,x)); await bind('__sub',lambda s,i,p,q:st.sub(s['page'],s['page'].who,i,p,q) and None); await bind('__unsub',lambda s,i:st.unsub(s['page'],i)); await bind('__bad',lambda s,x:errs.append(f'{who}: {x}'))
+    ctx.on('page',lambda p:moves(st,p)); moves(st,pg)
     await ctx.add_init_script(SHIM.replace('__CFG__',json.dumps(dict(id=who,can=can,seed=sum(map(ord,who))*7919,**cfg)))); return pg
 async def S(pg): return await pg.evaluate("()=>T.S()")
 def D(c): return st.docs.get('g/'+c)
@@ -236,7 +245,7 @@ async def errors():
     for op,kind,k in(('acquire','throw',{}),('get','throw',{}),('set','throw',{}),('set','lost',{}),('get','stale',{}),('acquire','throw',{'code':'resource_exhausted'}),('set','throw',{'code':'something_new'})):
         await until(lambda:not st.open.get('ann'),'calls still open'); st.fault('ann',op,kind,**k); await strike(a); await sees(a,'Connection trouble, trying again'); await idle(a); d=await converged('error',a,b); hp-=7; n+=1; assert d['foes'][0]['hp']==hp and d['heroes'][0]['ap']==9-n,f'{op} {kind}: not exactly once: {d["foes"][0]["hp"]} for {hp}, {d["heroes"][0]["ap"]} AP, {st.log[-8:]}, {d["log"][-3:]}'; assert await net(a)==''
     # an answer that cannot get better is reported at once
-    st.fault('ann','set','throw',code='quota_exceeded'); await strike(a); await toast(a,'storage is full'); await idle(a); d=await converged('error',a,b); assert d['foes'][0]['hp']==hp
+    st.fault('ann','set','throw',code='quota_exceeded'); await strike(a); await toast(a,'storage is full, so nothing was saved. Ask the owner'); await idle(a); d=await converged('error',a,b); assert d['foes'][0]['hp']==hp
     # a listener that dies is replaced, or explained
     await st.end('ann','unavailable'); await sees(a,'Connection trouble'); await cell(b,*(await stepcell(b,1))); await idle(b); await converged('error',a,b); assert await net(a)==''
     await st.end('ann','revoked'); await sees(a,'Reload the page'); assert (await S(a))['rev']==D('error')['rev']
@@ -308,7 +317,36 @@ async def waiting():
     u,v=[await browser_page(w) for w in('ann','cat')]; await party('older',u,v,heroes=three,edit=old); late=u.locator('[data-fk=endnow]'); assert await late.is_disabled(); await skip(u,21000); await asyncio.sleep(1.2); assert await late.is_disabled() and not D('older')['away'],'a player who just came back is not away'
     for p in(a,b,x,k,u,v): await p.context.close()
 
-CASES={'flow':flow,'together':together,'leases':leases,'late write':lambda:late(False),'late write, writer gone':lambda:late(True),'errors':errors,'silence':silence,'mute':mute,'offline':offline,'access':access,'waiting':waiting}
+# ---------------- one player in two tabs, and a phone that sleeps
+async def tabs():
+    a=await browser_page('ann'); b=await browser_page('bob'); await party('twice',a,b,heroes=TWO+[['mage','Ilsa','ann']]); c=await second(a,'ann, tab 2'); await join('twice',c); assert await c.evaluate("()=>window.claude.use('user').then(u=>u.id())")=='ann' and 'End turn' in await c.text_content('#turnbox')
+    await c.locator('.prow').nth(2).click(); x=await stepcell(c,2); await asyncio.gather(strike(a),cell(c,*x)); await asyncio.gather(idle(a),idle(c)); d=await converged('twice',a,b,c); assert d['foes'][0]['hp']==83 and [d['heroes'][2]['x'],d['heroes'][2]['y']]==x and d['rev']==12,'each tab’s action counts, once'
+    await a.close(); x=await stepcell(b,1); await cell(b,*x); await idle(b); await converged('twice',b,c); await c.context.close(); await b.context.close()
+# The phone falls asleep between reading and writing. Its own clock has hardly moved when it wakes, but the lease is long over and bob has moved and left
+async def asleep():
+    a,b=[await browser_page(w) for w in('ann','bob')]; await party('sleep',a,b); await a.evaluate("()=>window.__sleep('get')"); await strike(a); await until(lambda:a.evaluate("()=>window.__asleep()"),'ann’s phone never fell asleep'); n=len(st.log); await asyncio.sleep(4.3)
+    x=await stepcell(b,1); await cell(b,*x); await idle(b); await until(lambda:D('sleep')['rev']==11,'bob’s move'); await b.context.close(); await a.evaluate("()=>window.__wake()"); await idle(a); d=await converged('sleep',a); assert [d['heroes'][1]['x'],d['heroes'][1]['y']]==x,f'bob’s move was overwritten: {st.log[n:]}'; assert d['foes'][0]['hp']==83 and d['rev']==12; await a.context.close()
+# ---------------- a store that keeps quiet, and lines that must not stay for ever
+async def patience():
+    async def wifi():# the network is back, the store a little later, and nobody has played meanwhile, so the listener has nothing to say
+        a=await browser_page('ann'); await party('wifis',a); await a.evaluate("()=>{const t=setTimeout;window.setTimeout=(f,ms,...k)=>t(f,ms===30000?1000:ms,...k)}"); await a.context.set_offline(True); await sees(a,'You are offline'); st.fault('ann','get','throw',times=9); await a.context.set_offline(False); await sees(a,'can’t be reached'); await until(lambda:_is(net(a),''),'the line must go once the store answers, at the fourth look',12); await a.context.close()
+    async def _is(f,x): return await f==x
+    async def dying():# the store turns the listener away each time, after a copy from an earlier visit
+        b=await browser_page('bob'); s=await party('dying',b); st.cache['bob','g/dying']=dict(id='dying',exists=True,data=s); own=NOW.get(); sub,t=own.sub,[]
+        def brief(page,who,*k):
+            sub(page,who,*k)
+            if who=='bob': own.subs[-1]['task'].cancel(); t.append(time.time()); own.subs[-1]['task']=asyncio.ensure_future(turned(page,k[0]))
+        async def turned(page,i):
+            try: await page.evaluate("([i,v])=>window.__deliver(i,v)",[i,dict(own.cache['bob','g/dying'],fromCache=True)]); await asyncio.sleep(.1); own.subs[:]=[x for x in own.subs if x['page']!=page]; await page.evaluate("i=>window.__fail(i,'unavailable')",i)
+            except PWError: pass# the page is closed
+        own.sub=brief; await own.end('bob','unavailable'); await until(lambda:len(t)>2,'three tries'); assert t[2]-t[1]>3.5,f'the tries must get rarer: {[round(y-x,1) for x,y in zip(t,t[1:])]}'; del own.sub; await b.context.close()
+    async def listing():
+        st.put('g/lobby',dict(await fight('lobby',TWO),phase='lobby',created=int(time.time()*1000))); st.down.add('cat'); c=await browser_page('cat'); await c.goto(URL); box=lambda:c.text_content('#open'); await until(lambda:any(x['who']=='cat' for x in st.subs),'the list is asked for')
+        await c.evaluate("()=>window.__deliver(1,{docs:[],fromCache:true})"); assert 'Looking for parties' in await box(),'an unconfirmed empty list says nothing'; await until(lambda:_in(box,'can’t be listed right now'),'a list that never comes'); st.down.discard('cat'); await until(lambda:_in(box,'LOBBY'),'the list comes after all'); await c.context.close()
+    async def _in(f,x): return x in await f()
+    await asyncio.gather(wifi(),dying(),listing())
+
+CASES={'flow':flow,'together':together,'leases':leases,'late write':lambda:late(False),'late write, writer gone':lambda:late(True),'errors':errors,'silence':silence,'mute':mute,'offline':offline,'access':access,'waiting':waiting,'two tabs':tabs,'asleep':asleep,'patience':patience}
 async def main():
     global B; t0=time.time(); pick=sys.argv[1:] or list(CASES); bad=[]; gate=asyncio.Semaphore(3)
     async def one(n):
