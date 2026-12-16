@@ -1,6 +1,6 @@
 # Plays online co-op in headless Chromium: separate browser profiles, one shared store that follows the `db` contract 0.2.110. Usage: python3 tests/online.py [case ...]
 # The store is a stand-in. It shows that the page copes with what the contract allows, not that the platform behaves this way. SHORTEN=0: renewing a lease never shortens it
-import asyncio, contextvars, json, math, os, pathlib, random, re, subprocess, sys, time
+import asyncio, contextvars, json, math, os, pathlib, random, re, sys, time
 from playwright.async_api import async_playwright, Error as PWError
 HERE=pathlib.Path(__file__).resolve().parent; HTML=pathlib.Path(os.environ.get('PAGE',HERE.parent/'index.html')).read_text(encoding='utf-8'); URL='http://hexdelve.test/'
 SHORTEN=os.environ.get('SHORTEN','1')=='1'; random.seed(7)
@@ -110,7 +110,7 @@ class Mine:
     def __setattr__(s,k,v): setattr(NOW.get(),k,v)
 st=Mine()
 async def browser_page(who,size=(1280,860),can=True,**cfg):
-    st=NOW.get(); ctx=await B.new_context(viewport={'width':size[0],'height':size[1]},has_touch=size[0]<500,is_mobile=size[0]<500); pg=await ctx.new_page(); pg.who=who; pg.set_default_timeout(6000)
+    st=NOW.get(); ctx=await B.new_context(viewport={'width':size[0],'height':size[1]},has_touch=size[0]<500,is_mobile=size[0]<500); pg=await ctx.new_page(); pg.who=who; pg.set_default_timeout(15000)
     pg.on('pageerror',lambda e:errs.append(f'{who}: {e}')); pg.on('console',lambda m:errs.append(f'{who}: console {m.text}') if m.type=='error' and 'Failed to load resource' not in m.text else None)
     await ctx.route('**/*',lambda r:r.fulfill(body=HTML,content_type='text/html') if r.request.url.startswith(URL) else r.abort())
     await ctx.expose_function('__call',lambda op,p,x:st.call(who,op,p,x)); await ctx.expose_function('__sub',lambda i,p,q:st.sub(pg,who,i,p,q)); await ctx.expose_function('__unsub',lambda i:st.unsub(pg,i)); await ctx.expose_function('__bad',lambda x:errs.append(f'{who}: {x}'))
@@ -119,27 +119,28 @@ async def browser_page(who,size=(1280,860),can=True,**cfg):
 async def S(pg): return await pg.evaluate("()=>T.S()")
 def D(c): return st.docs.get('g/'+c)
 def view(s): return {k:v for k,v in s.items()}
-async def until(f,what,t=6):
+async def until(f,what,t=15):# t is patience for a busy machine. What has to be quick is measured apart
     e=time.time()+t
     while True:
         v=f(); v=await v if asyncio.iscoroutine(v) else v
         if v: return v
         assert time.time()<e,'timed out: '+(what() if callable(what) else what); await asyncio.sleep(.03)
 # Every page shows exactly what the store holds, nobody is still saving, and no action was counted twice
-async def converged(c,*pgs,t=8):
+async def converged(c,*pgs,t=15):
     async def ok(): return all([(await pg.evaluate("()=>!T.busy()&&JSON.stringify(T.S())")) and view(await S(pg))==view(D(c)) for pg in pgs])
     await until(ok,lambda:f'{c} did not converge, store rev {D(c)["rev"]} f {D(c)["f"]}, log {st.log[-12:]}',t); await asyncio.sleep(.15); assert await ok()
     d=D(c); assert len(set(d['did']))==len(d['did']),'an action was applied twice'; return d
 async def cell(pg,x,y):
     await pg.evaluate("""([x,y])=>{const c=document.querySelector('#cv'),r=c.getBoundingClientRect(),q=Math.sqrt(3),s=r.width/(1.8+q*26.5);c.dispatchEvent(new MouseEvent('click',{clientX:r.left+.9*s+s*q*(x+.5*(y&1))+s*q/2,clientY:r.top+.9*s+s+1.5*s*y,bubbles:true}))}""",[x,y])
 async def net(pg): return await pg.evaluate("()=>{const e=[...document.querySelectorAll('.net')].find(e=>e.offsetParent||e.getClientRects().length);return e?e.textContent:''}")
-async def sees(pg,text,t=6): await until(lambda:_has(pg,text),lambda:f'{pg.who} never said {text!r}',t)
+async def sees(pg,text,t=15): await until(lambda:_has(pg,text),lambda:f'{pg.who} never said {text!r}',t)
 async def _has(pg,text): return await pg.evaluate("t=>{const i=window.__said.findIndex(x=>x.includes(t));if(i>=0)window.__said.splice(0,i+1);return i>=0}",text)
 async def toast(pg,text): await until(lambda:pg.evaluate("t=>{const e=document.querySelector('#toast');return !e.hidden&&e.textContent.includes(t)}",text),f'no toast {text!r}')
-def node(js): return json.loads(subprocess.run(['node','-e',"const L=require('./logic.js'),{W,H,I}=L;"+js],cwd=HERE,capture_output=True,text=True,check=True).stdout)
+async def node(js):# without holding up the store, which answers from this same process
+    p=await asyncio.create_subprocess_exec('node','-e',"const L=require('./logic.js'),{W,H,I}=L;"+js,cwd=HERE,stdout=asyncio.subprocess.PIPE,stderr=asyncio.subprocess.PIPE); out,err=await p.communicate(); assert p.returncode==0,err.decode()[-600:]; return json.loads(out)
 # A fight in the first room of a fixed map. heroes: class, name, owner. One goblin that can take a lot, next to the first hero
-def fight(c,heroes,rev=10):
-    return node("""const S=L.newState(%s,'x');for(const [c,n,o] of %s)L.apply(S,o,{t:'add',cls:c,name:n});L.apply(S,'x0',{t:'x'});L.apply(S,S.heroes[0].owner,{t:'start'});S.seed=S.lseed=S.useed=77;S.tf='77:1';S.traps=[];S.vault=S.haven=-1;S.log=[];S.fx=[];S.rev=%d;S.at=Date.now();
+async def fight(c,heroes,rev=10):
+    return await node("""const S=L.newState(%s,'x');for(const [c,n,o] of %s)L.apply(S,o,{t:'add',cls:c,name:n});L.apply(S,'x0',{t:'x'});L.apply(S,S.heroes[0].owner,{t:'start'});S.seed=S.lseed=S.useed=77;S.tf='77:1';S.traps=[];S.vault=S.haven=-1;S.log=[];S.fx=[];S.rev=%d;S.at=Date.now();
       const cs=L.mapOf(S).rooms[0].cells,a=cs[0],n=cs.filter(([x,y])=>L.hd(x,y,...a)===1),free=[a,...n.slice(1),...cs.filter(([x,y])=>L.hd(x,y,...a)>1)];S.loot=[];S.seen='1'.repeat(W*H);S.mode='combat';S.round=1;S.ready={};S.heroes.forEach((h,i)=>{h.ap=2;h.mp=h.mv;h.cd={};[h.x,h.y]=free[i]});
       S.foes=[{id:'f',kind:'goblin',x:n[0][0],y:n[0][1],hp:90,mhp:90,dmg:1,arm:0,awake:true,g:1,st:{}}];console.log(JSON.stringify(S))"""%(json.dumps(c),json.dumps(heroes),rev))
 async def join(c,*pgs):
@@ -147,7 +148,7 @@ async def join(c,*pgs):
     for pg in pgs: await until(lambda:pg.evaluate("c=>!!T.S()&&T.S().code===c&&!T.S().solo",c),f'{pg.who} could not open {c}')
 TWO=[['knight','Brann','ann'],['cleric','Tove','bob']]
 async def party(c,*pgs,heroes=TWO,edit=None):
-    s=fight(c,heroes)
+    s=await fight(c,heroes)
     if edit: edit(s)
     st.put('g/'+c,s); await join(c,*pgs); return s
 # One step that is always legal for that player's hero: the first hex they can reach. Returns what to click
@@ -166,22 +167,25 @@ async def flow():
     # both walk at once
     if D(c)['mode']=='explore': await asyncio.gather(*[cell(p,*await stepcell(p,i)) for p,i in((a,A),(b,Bo))]); await asyncio.gather(idle(a),idle(b)); await converged(c,a,b)
     # on to a chest next to the knight: found by one, in the bag for both
-    def stage(js): s=node("const S=%s,m=L.mapOf(S),A=%d,B=%d,near=(x,y)=>L.cellsWithin(x,y,1).filter(([a,b])=>m.t[I(a,b)]&&L.hd(a,b,x,y)===1),put=(u,[x,y])=>{u.x=x;u.y=y};S.rev++;S.fx=[];%s;console.log(JSON.stringify(S))"%(json.dumps(D(c)),A,Bo,js)); st.put('g/'+c,s); return s
-    s=stage("S.foes=[];S.mode='explore';const r=m.rooms[0];S.loot=S.loot.filter(l=>l.k==='stairs');S.loot.push({k:'chest',x:r.x,y:r.y});S.heroes[A].eq.weapon=L.genItem(L.rng(3),1,{id:'w0',slot:'weapon',cls:'knight',min:1});S.heroes[A].eq.armor=L.genItem(L.rng(3),1,{id:'w1',slot:'armor'});S.heroes[A].eq.trinket=L.genItem(L.rng(3),1,{id:'w2',slot:'trinket'});const n=near(r.x,r.y);put(S.heroes[A],n[0]);put(S.heroes[B],n[2]);S.seen='1'.repeat(W*H)")
+    async def stage(js): s=await node("const S=%s,m=L.mapOf(S),A=%d,B=%d,near=(x,y)=>L.cellsWithin(x,y,1).filter(([a,b])=>m.t[I(a,b)]&&L.hd(a,b,x,y)===1),put=(u,[x,y])=>{u.x=x;u.y=y};S.rev++;S.fx=[];%s;console.log(JSON.stringify(S))"%(json.dumps(D(c)),A,Bo,js)); st.put('g/'+c,s); return s
+    s=await stage("S.foes=[];S.mode='explore';const r=m.rooms[0];S.loot=S.loot.filter(l=>l.k==='stairs');S.loot.push({k:'chest',x:r.x,y:r.y});S.heroes[A].eq.weapon=L.genItem(L.rng(3),1,{id:'w0',slot:'weapon',cls:'knight',min:1});S.heroes[A].eq.armor=L.genItem(L.rng(3),1,{id:'w1',slot:'armor'});S.heroes[A].eq.trinket=L.genItem(L.rng(3),1,{id:'w2',slot:'trinket'});const n=near(r.x,r.y);put(S.heroes[A],n[0]);put(S.heroes[B],n[2]);S.seen='1'.repeat(W*H)")
     await converged(c,a,b); l=s['loot'][-1]; await cell(a,l['x'],l['y']); await a.wait_for_selector('#find:not([hidden])'); d=await converged(c,a,b); assert len(d['bag'])==1 and await b.locator('#find').is_hidden() and 'Bag · 1' in await b.text_content('#bagt'); await a.click('#find [data-fk=close]')
-    stage("S.bag.push(L.genItem(L.rng(5),1,{id:'z0',slot:'armor'}))"); await converged(c,a,b); await a.click('#bag [data-fk=eqz0]'); await until(lambda:D(c)['heroes'][A]['eq']['armor']['id']=='z0','equip'); await converged(c,a,b); assert 'Bag · 2' in await b.text_content('#bagt')
+    await stage("S.bag.push(L.genItem(L.rng(5),1,{id:'z0',slot:'armor'}))"); await converged(c,a,b); await a.click('#bag [data-fk=eqz0]'); await until(lambda:D(c)['heroes'][A]['eq']['armor']['id']=='z0','equip'); await converged(c,a,b); assert 'Bag · 2' in await b.text_content('#bagt')
     # a fight: both act, both end their turn, and the dungeon answers once
-    stage("const r=m.rooms[0],n=near(r.x,r.y);put(S.heroes[A],[r.x,r.y]);put(S.heroes[B],n[1]);S.mode='combat';S.round=1;S.ready={};S.heroes.forEach(h=>{h.ap=2;h.mp=h.mv;h.cd={}});S.foes=[{id:'f',kind:'goblin',x:n[0][0],y:n[0][1],hp:40,mhp:40,dmg:1,arm:0,awake:true,g:1,st:{}}]"); await converged(c,a,b)
+    await stage("const r=m.rooms[0],n=near(r.x,r.y);put(S.heroes[A],[r.x,r.y]);put(S.heroes[B],n[1]);S.mode='combat';S.round=1;S.ready={};S.heroes.forEach(h=>{h.ap=2;h.mp=h.mv;h.cd={}});S.foes=[{id:'f',kind:'goblin',x:n[0][0],y:n[0][1],hp:40,mhp:40,dmg:1,arm:0,awake:true,g:1,st:{}}]"); await converged(c,a,b)
     await strike(a); await until(lambda:D(c)['foes'][0]['hp']<40,'strike'); await b.tap('[data-fk=sksmite]'); f=D(c)['foes'][0]; await cell(b,f['x'],f['y']); await idle(b); d=await converged(c,a,b); assert d['heroes'][A]['ap']==1 and d['heroes'][Bo]['ap']==1
     async def endturn(p): await p.click('[data-fk=end]'); await p.wait_for_timeout(450); await p.click('[data-fk=endyes]')
     await endturn(a); await until(lambda:D(c)['ready'].get('ann'),'ann is done'); await converged(c,a,b); t=await a.text_content('#turnbox'); assert 'Waiting for 1 more player to end their turn' in t and 'Tove' in t and 'Brann' not in t,t; assert '1 more player still to end' not in await b.text_content('#turnbox')
     await a.screenshot(path='/tmp/hexdelve-o1_waiting_desktop.png'); await b.screenshot(path='/tmp/hexdelve-o1_partner_mobile.png',full_page=True); await endturn(b); await until(lambda:D(c)['round']==2,'round 2'); await converged(c,a,b)
     # the stairs, pressed by both at the same moment: one floor down, not two
-    stage("S.foes=[];S.mode='explore';const s=S.loot.find(l=>l.k==='stairs');S.seen='1'.repeat(W*H);put(S.heroes[A],[s.x,s.y]);put(S.heroes[B],near(s.x,s.y)[0])"); await converged(c,a,b); await a.click('#actions .btn'); await until(lambda:D(c)['floor']==2,'floor 2'); d=await converged(c,a,b); assert all(h['lvl']==2 for h in d['heroes']) and await b.text_content('#gfloor')=='Floor 2 of 3'
+    await stage("S.foes=[];S.mode='explore';const s=S.loot.find(l=>l.k==='stairs');S.seen='1'.repeat(W*H);put(S.heroes[A],[s.x,s.y]);put(S.heroes[B],near(s.x,s.y)[0])"); await converged(c,a,b); await a.click('#actions .btn'); await until(lambda:D(c)['floor']==2,'floor 2'); d=await converged(c,a,b); assert all(h['lvl']==2 for h in d['heroes']) and await b.text_content('#gfloor')=='Floor 2 of 3'
     # the Warden at his last breath, then back to the party room, pressed by both
-    stage("S.floor=3;L.populate(S);const M=L.mapOf(S),w=S.foes.find(f=>f.kind==='warden');S.foes=[w];w.hp=1;w.awake=true;S.mode='combat';S.round=1;S.ready={};S.seen='1'.repeat(W*H);const n=L.cellsWithin(w.x,w.y,1).filter(([a,b])=>M.t[I(a,b)]&&L.hd(a,b,w.x,w.y)===1);S.heroes.forEach((h,i)=>{h.ap=2;h.mp=h.mv;put(h,n[i])})"); await converged(c,a,b)
+    await stage("S.floor=3;L.populate(S);const M=L.mapOf(S),w=S.foes.find(f=>f.kind==='warden');S.foes=[w];w.hp=1;w.awake=true;S.mode='combat';S.round=1;S.ready={};S.seen='1'.repeat(W*H);const n=L.cellsWithin(w.x,w.y,1).filter(([a,b])=>M.t[I(a,b)]&&L.hd(a,b,w.x,w.y)===1);S.heroes.forEach((h,i)=>{h.ap=2;h.mp=h.mv;put(h,n[i])})"); await converged(c,a,b)
     await strike(a); await until(lambda:D(c)['phase']=='won','the Warden must fall'); await converged(c,a,b); assert await a.text_content('#ovt')=='Victory' and await b.text_content('#ovt')=='Victory'
-    await asyncio.gather(a.click('#ovb'),b.tap('#ovb')); await asyncio.gather(idle(a),idle(b)); d=await converged(c,a,b); assert d['phase']=='lobby' and len(d['heroes'])==2 and await b.locator('#lobby').is_visible()
+    async def back(press,p):# the one who is second may find the button gone already
+        try: await press('#ovb',timeout=3000)
+        except PWError: assert await p.locator('#lobby').is_visible()
+    await asyncio.gather(back(a.click,a),back(b.tap,b)); await asyncio.gather(idle(a),idle(b)); d=await converged(c,a,b); assert d['phase']=='lobby' and len(d['heroes'])==2 and await b.locator('#lobby').is_visible()
     await a.click('#startb'); await until(lambda:D(c)['phase']=='play','second run'); await converged(c,a,b); await a.context.close(); await b.context.close()
 
 # ---------------- two at once
@@ -194,7 +198,7 @@ async def together():
     r=D('twoat')['rev']; assert r-r0>=5
     # clicks while one is being saved are refused, and the page says so. They are not kept for later
     box=lambda:a.evaluate("()=>['.side','.hint','#cv'].map(q=>{const r=document.querySelector(q).getBoundingClientRect();return[r.top,r.left,r.width,r.height]})"); still=await box(); st.fault('ann','set','slow',wait=1.6)
-    f=D('twoat')['foes'][0]; hp=f['hp']; await a.evaluate("()=>0"); s=D('twoat'); s['heroes'][0].update(ap=2,x=s['heroes'][0]['x']); s=node("const S=%s,f=S.foes[0],m=L.mapOf(S),h=S.heroes[0];const n=L.cellsWithin(h.x,h.y,1).filter(([x,y])=>m.t[I(x,y)]&&!L.occupied(S,x,y))[0];f.x=n[0];f.y=n[1];h.mp=3;S.rev++;S.fx=[];console.log(JSON.stringify(S))"%json.dumps(s)); st.put('g/twoat',s); await converged('twoat',a,b)
+    f=D('twoat')['foes'][0]; hp=f['hp']; await a.evaluate("()=>0"); s=D('twoat'); s['heroes'][0].update(ap=2,x=s['heroes'][0]['x']); s=await node("const S=%s,f=S.foes[0],m=L.mapOf(S),h=S.heroes[0];const n=L.cellsWithin(h.x,h.y,1).filter(([x,y])=>m.t[I(x,y)]&&!L.occupied(S,x,y))[0];f.x=n[0];f.y=n[1];h.mp=3;S.rev++;S.fx=[];console.log(JSON.stringify(S))"%json.dumps(s)); st.put('g/twoat',s); await converged('twoat',a,b)
     await strike(a); await sees(a,'Saving your move'); assert await box()==still,'the note must not move anything'; await a.screenshot(path='/tmp/hexdelve-o2_saving.png')
     for _ in range(3): await cell(a,*(await stepcell(a,0)))
     await sees(a,'That click was not used'); await idle(a); d=await converged('twoat',a,b); assert d['rev']==s['rev']+1 and d['foes'][0]['hp']<hp and d['heroes'][0]['mp']==3 and await net(a)=='','three refused clicks must not turn into moves'
@@ -221,8 +225,8 @@ async def late(close):
     c='lateb' if close else 'latea'; a,b,g=[await browser_page(w) for w in('ann','bob','gus')]; await party(c,a,b,g); st.fault('ann','set','slow',wait=5.2); await strike(a); await asyncio.sleep(.4)
     x=await stepcell(b,1); await cell(b,*x); await sees(b,'Waiting for another player’s move')
     if close: await a.context.close()
-    await until(lambda:D(c)['heroes'][1]['x']==x[0] and D(c)['heroes'][1]['y']==x[1],'bob moves once the lease is over',6); await until(lambda:[s for s in st.log[-40:] if s[0]=='ann' and s[1]=='set'] and D(c)['foes'][0]['hp']==83,'the late write lands',6) if not close else await asyncio.sleep(1.6)
-    await asyncio.sleep(1.8); d=await converged(c,*([b,g] if close else [a,b,g]),t=12); h=d['heroes'][1]; assert [h['x'],h['y']]==x,'bob’s move was overwritten by an older write'
+    await until(lambda:D(c)['heroes'][1]['x']==x[0] and D(c)['heroes'][1]['y']==x[1],'bob moves once the lease is over',12); await until(lambda:[s for s in st.log[-40:] if s[0]=='ann' and s[1]=='set'] and D(c)['foes'][0]['hp']==83,'the late write lands',12) if not close else await asyncio.sleep(1.6)
+    await asyncio.sleep(1.8); d=await converged(c,*([b,g] if close else [a,b,g])); h=d['heroes'][1]; assert [h['x'],h['y']]==x,'bob’s move was overwritten by an older write'
     if not close: assert d['foes'][0]['hp']==83 and d['heroes'][0]['ap']==1,'ann’s own move must survive too, once'
     for p in(b,g)+(() if close else (a,)): await p.context.close()
 
@@ -244,8 +248,10 @@ async def errors():
 async def mute():
     a,b=[await browser_page(w) for w in('ann','bob')]; await party('mutes',a,b)
     for f in(dict(kind='slow',wait=7.2),dict(kind='hang')):
-        hp=D('mutes')['foes'][0]['hp']; n=len(st.log); await until(lambda:not st.open.get('ann'),'calls still open'); st.fault('ann','set',**f); await strike(a); await sees(a,'Connection trouble',12); await idle(a); d=await converged('mutes',a,b); assert d['foes'][0]['hp']==hp-7
-        if f['kind']=='slow': await until(lambda:sum(1 for x in st.log[n:] if x[0]=='ann' and x[1]=='set')>1,'the first write lands after all'); await asyncio.sleep(.1); d=await converged('mutes',a,b); assert d['foes'][0]['hp']==hp-7
+        hp=D('mutes')['foes'][0]['hp']; n=len(st.log); await until(lambda:not st.open.get('ann'),'calls still open'); st.fault('ann','set',**f); await strike(a); await sees(a,'Connection trouble'); await idle(a); assert D('mutes')['foes'][0]['hp']==hp-7
+        # converged() would look twice, and the slow write may land in between
+        if f['kind']=='slow': await until(lambda:sum(1 for x in st.log[n:] if x[0]=='ann' and x[1]=='set')>1,'the first write lands after all'); await asyncio.sleep(.1)
+        d=await converged('mutes',a,b); assert d['foes'][0]['hp']==hp-7
     # so slow that the lease would be nearly over before the write: nothing is written under it, a longer one is asked for first
     hp=D('mutes')['foes'][0]['hp']; s=D('mutes'); s['heroes'][0]['ap']=2; s['rev']+=1; st.put('g/mutes',s); await converged('mutes',a,b); await asyncio.sleep(.3); n=len(st.log); st.fault('ann','acquire','slow',wait=1.2); st.fault('ann','get','slow',wait=1.2); await strike(a); await idle(a); d=await converged('mutes',a,b)
     assert d['foes'][0]['hp']==hp-7 and [x[1] for x in st.log[n:] if x[0]=='ann'][:3]==['lease','lease','set'],st.log[n:]
@@ -258,7 +264,7 @@ async def silence():
 async def toast_after(pg,text,t): await until(lambda:pg.evaluate("t=>{const e=document.querySelector('#toast');return !e.hidden&&e.textContent.includes(t)}",text),f'no toast {text!r}',t)
 async def offline():
     a,b=[await browser_page(w) for w in('ann','bob')]; await party('offln',a,b); await a.context.set_offline(True); st.down.add('ann'); await sees(a,'You are offline'); x=await stepcell(b,1); await cell(b,*x); await idle(b); await strike(a); await sees(a,'Connection trouble'); assert (await S(a))['rev']<D('offln')['rev']
-    await asyncio.sleep(1.5); st.down.discard('ann'); await a.context.set_offline(False); await idle(a); d=await converged('offln',a,b,t=12); assert d['foes'][0]['hp']==83 and [d['heroes'][1]['x'],d['heroes'][1]['y']]==x and await net(a)==''
+    await asyncio.sleep(1.5); st.down.discard('ann'); await a.context.set_offline(False); await idle(a); d=await converged('offln',a,b); assert d['foes'][0]['hp']==83 and [d['heroes'][1]['x'],d['heroes'][1]['y']]==x and await net(a)==''
     # leaving in the middle of a save: home stays home
     st.fault('ann','get','slow',wait=.6); await strike(a); await a.evaluate("()=>{location.hash=''}"); await asyncio.sleep(1); assert await a.locator('#home').is_visible(); await join('offln',a); await strike(a); await idle(a); assert (await converged('offln',a,b))['foes'][0]['hp']==76
     # a copy from an earlier visit comes first, then the real thing. An old confirmed copy out of order changes nothing
@@ -269,14 +275,14 @@ async def offline():
 # ---------------- who may play at all
 async def access():
     # the platform answers late, with null, or never
-    a=await browser_page('ann',late=1500); st.put('g/acces',fight('acces',TWO)); await a.goto(URL+'#party-acces'); assert await a.text_content('#waitt')=='Connecting…'; await until(lambda:a.locator('#game').is_visible(),'opens by itself'); await converged('acces',a); await a.context.close()
+    a=await browser_page('ann',late=1500); st.put('g/acces',await fight('acces',TWO)); await a.goto(URL+'#party-acces'); assert await a.text_content('#waitt')=='Connecting…'; await until(lambda:a.locator('#game').is_visible(),'opens by itself'); await converged('acces',a); await a.context.close()
     a=await browser_page('ann',use='never'); await a.goto(URL); assert 'Connecting' in await a.text_content('#netnote'); await a.click('#newp'); await toast(a,'Still connecting'); await a.click('#solo'); await a.click('#addb'); await a.click('#startb'); assert await a.locator('#game').is_visible(); await a.context.close()
     a=await browser_page('ann',use='null'); await a.goto(URL+'#party-acces'); await until(lambda:a.evaluate("()=>document.querySelector('#waitt').textContent.includes('isn’t available')"),'null'); await a.click('#waitb'); assert 'isn’t available' in await a.text_content('#netnote'); await a.context.close()
     # a viewer who may only read: told by the platform, or found out by the first refused write
     st.ro|={'vic','val'}; v=await browser_page('vic',can=False); w=await browser_page('val',can=None); s=D('acces'); s['phase']='lobby'; s['rev']+=1; st.put('g/acces',s); await join('acces',v,w); n=len(st.log)
     assert await v.locator('#addb').is_disabled() and await v.locator('#startb').is_disabled(); await w.click('#addb'); await toast(w,'read-only'); await until(lambda:w.locator('#addb').is_disabled(),'the form closes'); assert len(st.log)==n and len(D('acces')['heroes'])==2
     # a newer state, then an older one: a viewer has no say, so after a while the page follows the store
-    s=D('acces'); t=dict(s,rev=s['rev']+5); st.put('g/acces',t); await converged('acces',v,w); st.put('g/acces',s); await converged('acces',v,w,t=9); assert not [x for x in st.log if x[0] in('vic','val')]
+    s=D('acces'); t=dict(s,rev=s['rev']+5); st.put('g/acces',t); await converged('acces',v,w); st.put('g/acces',s); await converged('acces',v,w); assert not [x for x in st.log if x[0] in('vic','val')]
     await v.context.close(); await w.context.close()
 
 # ---------------- waiting for people
@@ -285,16 +291,16 @@ async def waiting():
     t=await b.text_content('#turnbox'); assert '2 more players still to end their turn' in t and 'Brann' in t and 'Ilsa' in t and 'Sly' not in t,t
     await a.click('[data-fk=end]'); await a.wait_for_timeout(450); await a.click('[data-fk=endyes]'); await until(lambda:D('waits')['ready'],'ended'); await converged('waits',a,b); assert await a.locator('.wl li').all_text_contents()==['Tove, Sly','Ilsa']; assert await btn.is_disabled() and 'in 20 s' in await a.text_content('#turnbox')
     await skip(a,12000); await until(lambda:a.evaluate("()=>/in [78] s/.test(document.querySelector('#turnbox').textContent)"),'counts down'); await cell(b,*(await stepcell(b,1))); await idle(b); await converged('waits',a,b); assert await btn.is_disabled() and re.search(r'in (20|19) s',await a.text_content('#turnbox')),'a partner who is playing starts the wait again'
-    await skip(a,21000); await until(btn.is_enabled,'the button opens',3); await a.screenshot(path='/tmp/hexdelve-o3_round.png'); await btn.click(); await until(lambda:D('waits')['round']==2,'the round is called'); d=await converged('waits',a,b); assert not d['away'],'a short wait marks nobody away'
+    await skip(a,21000); await until(btn.is_enabled,'the button opens',10); await a.screenshot(path='/tmp/hexdelve-o3_round.png'); await btn.click(); await until(lambda:D('waits')['round']==2,'the round is called'); d=await converged('waits',a,b); assert not d['away'],'a short wait marks nobody away'
     # everyone but the player who left has fallen. 'cat' never comes back; 'dan' has no hero here
     def falls(s):
         for h in s['heroes'][:3]: h.update(down=True,hp=0,ap=0,mp=0)
         s['heroes'][3].update(hp=400,mhp=400)
     x=await browser_page('dan'); await party('gone1',a,b,x,heroes=three,edit=falls); t=await a.text_content('#turnbox'); assert 'Your heroes have fallen' in t and 'Ilsa' in t and await btn.is_disabled() and re.search(r'1:\d\d|2:00',t),t; await a.screenshot(path='/tmp/hexdelve-o4_fallen.png',full_page=True)
     r=D('gone1')['rev']; await a.evaluate("()=>T.act({t:'force',r:1,now:Date.now()})"); assert D('gone1')['rev']==r,'not before two minutes'; await x.evaluate("()=>T.act({t:'force',r:1,now:Date.now()+1e9})"); await x.evaluate("()=>T.act({t:'end',r:1})"); assert D('gone1')['rev']==r and await x.locator('#turnbox .btn').count()==0,'a stranger has no say'
-    await skip(a,60000); await asyncio.sleep(1.1); assert await btn.is_disabled(); await skip(a,61000); await until(btn.is_enabled,'two minutes are over',3); await btn.click(); await until(lambda:D('gone1')['round']==2,'the round goes on'); d=await converged('gone1',a,b,x); assert d['away']=={'cat':True}
+    await skip(a,60000); await asyncio.sleep(1.1); assert await btn.is_disabled(); await skip(a,61000); await until(btn.is_enabled,'two minutes are over',10); await btn.click(); await until(lambda:D('gone1')['round']==2,'the round goes on'); d=await converged('gone1',a,b,x); assert d['away']=={'cat':True}
     # from then on nobody has to wait two minutes a round
-    await until(btn.is_enabled,'no second wait',2); await btn.click(); await until(lambda:D('gone1')['round']==3,'again'); await converged('gone1',a,b,x)
+    await until(btn.is_enabled,'no second wait',10); await btn.click(); await until(lambda:D('gone1')['round']==3,'again'); await converged('gone1',a,b,x)
     # the player who was gone comes back and is waited for again
     k=await browser_page('cat'); await join('gone1',k); assert 'End turn' in await k.text_content('#turnbox'); s=await stepcell(k,3); await cell(k,*s); await idle(k); d=await converged('gone1',a,b,k,x); assert not d['away'] and await btn.is_disabled()
     # a party left twenty hours ago: the two minutes count from opening it, not from a time another device wrote down

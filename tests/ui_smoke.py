@@ -1,9 +1,19 @@
-# Drives the real page in headless Chromium and checks what it does. Usage: python3 tests/ui_smoke.py   (exits non-zero on the first failure)
-# Screenshots go to /tmp/hexdelve-*.png to look at. They are not the check.
-import asyncio, json, math, pathlib, subprocess, time
+# Drives the real page in headless Chromium and checks what it does. Usage: python3 tests/ui_smoke.py [section ...]   (exits non-zero if any section fails)
+# Every section has pages of its own, so they run side by side and in any order. Screenshots go to /tmp/hexdelve-*.png to look at. They are not the check.
+import asyncio, json, math, pathlib, sys, time, traceback
 from playwright.async_api import async_playwright
 PAGE=pathlib.Path(__file__).resolve().parent.parent.joinpath('index.html').as_uri()
-def node(js): return json.loads(subprocess.run(['node','-e',"const L=require('./logic.js'),{W,H,I}=L;"+js],cwd=pathlib.Path(__file__).resolve().parent,capture_output=True,text=True,check=True).stdout)
+async def node(js):
+    p=await asyncio.create_subprocess_exec('node','-e',"const L=require('./logic.js'),{W,H,I}=L;"+js,cwd=pathlib.Path(__file__).resolve().parent,stdout=asyncio.subprocess.PIPE,stderr=asyncio.subprocess.PIPE); out,err=await p.communicate(); assert p.returncode==0,err.decode()[-600:]; return json.loads(out)
+# Waiting. A solo move is done and saved within the click, so the next frames show all there is to see. What has to wait for a timer of the page still sleeps for longer than that timer
+async def settle(pg): await pg.evaluate("()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>setTimeout(r))))")
+async def until(f,what,t=15):
+    e=time.time()+t
+    while not await f(): assert time.time()<e,'timed out: '+what; await asyncio.sleep(.03)
+# The page tells a double tap by its clock. stop() freezes it, soon() moves it on to where a slow second tap would come, and tick() lets it run again, so it is the same on any machine
+async def stop(pg): await pg.evaluate("()=>{const t=performance.now();performance.now=()=>t}")
+async def soon(pg): await pg.evaluate("()=>{const t=performance.now()+300;performance.now=()=>t}")
+async def tick(pg): await pg.evaluate("()=>{delete performance.now}")
 # The same dice on every run
 DICE="(()=>{let a=20261217;Math.random=()=>{a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}})()"
 # Just enough of the platform for online play: one document store, and player 'me'
@@ -11,50 +21,49 @@ MOCK="""(()=>{const D={},subs={},snap=k=>({exists:!!D[k],data:()=>D[k],metadata:
 const db={doc:k=>({get:async()=>snap(k),set:async v=>window.__set(k,JSON.parse(JSON.stringify(v))),onSnapshot:f=>{(subs[k]=subs[k]||[]).push(f);setTimeout(()=>f(snap(k)),5);return()=>{subs[k]=subs[k].filter(x=>x!==f)}},acquire:async()=>({acquired:true})}),collection:()=>({where:()=>({orderBy:()=>({limit:()=>({onSnapshot:f=>{f({docs:[]});return()=>{}}})})})})};
 window.claude={use:async n=>n==='db'?db:{id:async()=>'me',can:async()=>true}}})()"""
 # A solo save with the knight one step from a chest. geared: every slot worn and a few things in the bag. v1: a save from before loot
-def save(geared=False,v1=False):
-    js="""const L=require('./logic.js'),geared=%s,v1=%s;let S,c;
+async def save(geared=False,v1=False):
+    return await node("""const geared=%s,v1=%s;let S,c;
       for(let k=0;k<200;k++){S=L.newState('solo','solo');S.solo=true;for(const c of['knight','rogue'])L.apply(S,'solo',{t:'add',cls:c,name:c==='knight'?'Brann':'Sly'});L.apply(S,'solo',{t:'start'});c=S.loot.find(l=>l.k==='chest');if(c)break}
       S.foes=[];S.mode='explore';S.seen='1'.repeat(L.W*L.H);const m=L.mapOf(S),h=S.heroes[0],n=L.cellsWithin(c.x,c.y,1).filter(([x,y])=>m.t[L.I(x,y)]&&L.hd(x,y,c.x,c.y)===1);[h.x,h.y]=n[0];
       if(geared){const R=L.rng(5);L.SLOTS.forEach((s,i)=>L.wear(h,s,L.genItem(R,1,{id:'w'+i,slot:s,cls:'knight',min:1})));S.bag=[L.genItem(R,3,{id:'b0',slot:'weapon',cls:'rogue',min:2}),L.genItem(R,3,{id:'b1',slot:'armor',min:3}),L.genItem(R,2,{id:'b2',slot:'weapon',cls:'knight',min:1}),L.genItem(R,1,{id:'b3',slot:'trinket'})]}
       if(v1){S.v=1;delete S.bag;delete S.rc;delete S.found;S.heroes.forEach(h=>{delete h.eq;h.items=['Whetstone'];h.pow++})}
-      console.log(JSON.stringify({S,c}))"""%(str(geared).lower(),str(v1).lower())
-    return json.loads(subprocess.run(['node','-e',js],cwd=pathlib.Path(__file__).resolve().parent,capture_output=True,text=True,check=True).stdout)
+      console.log(JSON.stringify({S,c}))"""%(str(geared).lower(),str(v1).lower()))
 async def load(pg,raw):
-    await pg.evaluate("s=>localStorage.setItem('hexdelve-solo',s)",raw); await pg.reload(); await pg.wait_for_timeout(300)
+    await pg.evaluate("s=>localStorage.setItem('hexdelve-solo',s)",raw); await pg.reload(); await settle(pg)
     if not await pg.locator('#home').is_hidden(): await pg.click('#solo')
-    await pg.wait_for_timeout(200)
+    await settle(pg)
 async def click_cell(pg,x,y):
     await pg.locator('#cv').scroll_into_view_if_needed(); b=await pg.locator('#cv').bounding_box(); q=math.sqrt(3); s=b['width']/(1.8+q*26.5)
     px,py=.9*s+s*q*(x+.5*(y&1))+s*q/2,.9*s+s+1.5*s*y
-    await pg.evaluate("([x,y])=>{const c=document.querySelector('#cv'),r=c.getBoundingClientRect();c.dispatchEvent(new MouseEvent('click',{clientX:r.left+x,clientY:r.top+y,bubbles:true}))}",[px,py]); await pg.wait_for_timeout(200)
+    await pg.evaluate("([x,y])=>{const c=document.querySelector('#cv'),r=c.getBoundingClientRect();c.dispatchEvent(new MouseEvent('click',{clientX:r.left+x,clientY:r.top+y,bubbles:true}))}",[px,py]); await settle(pg)
 async def state(pg): return await pg.evaluate("()=>JSON.parse(localStorage.getItem('hexdelve-solo'))")
 async def wide(pg): return await pg.evaluate("()=>document.documentElement.scrollWidth-innerWidth")
-async def loot(pg):
-    for size in({'width':1280,'height':860},{'width':375,'height':780}):
-        tag='desktop' if size['width']>900 else 'mobile'; await pg.set_viewport_size(size)
-        # an old save with legacy items opens, plays, and the first find is worn at once
-        f=save(v1=True); await load(pg,json.dumps(f['S'])); assert 'Whetstone' in await pg.text_content('#selcard')
-        await click_cell(pg,f['c']['x'],f['c']['y']); assert not await pg.locator('#find').is_hidden(),'chest dialog missing'
-        await pg.screenshot(path=f'/tmp/hexdelve-loot1_{tag}.png'); assert (await state(pg))['v']==3
-        await pg.keyboard.press('Escape'); assert await pg.locator('#find').is_hidden(),'Escape must close the dialog'
-        # full slots: compare, equip from the dialog or bag, drop takes two taps, take off
-        f=save(geared=True); await load(pg,json.dumps(f['S'])); await click_cell(pg,f['c']['x'],f['c']['y'])
-        assert not await pg.locator('#find').is_hidden(); await pg.screenshot(path=f'/tmp/hexdelve-loot2_{tag}.png')
-        assert await wide(pg)<=0,'page scrolls sideways'
-        await pg.click('#find [data-fk=close]'); await pg.screenshot(path=f'/tmp/hexdelve-loot3_{tag}.png',full_page=True)
-        assert await pg.locator('#bag [data-fk=eqb0]').is_disabled() and 'can’t use this' in await pg.text_content('#bag'),'class note missing'
-        n=len((await state(pg))['bag']); await pg.click('#bag [data-fk=eqb1]'); S=await state(pg); assert S['heroes'][0]['eq']['armor']['id']=='b1' and len(S['bag'])==n
-        await pg.click('#bag [data-fk=drb3]'); assert len((await state(pg))['bag'])==n
-        await pg.click('#bag [data-fk=drb3]'); assert len((await state(pg))['bag'])==n,'a double tap must not drop'
-        await pg.wait_for_timeout(450); await pg.click('#bag [data-fk=drb3]'); assert len((await state(pg))['bag'])==n-1
-        await pg.click('#selcard [data-fk=offarmor]'); S=await state(pg); assert S['heroes'][0]['eq']['armor'] is None and len(S['bag'])==n
-        small=await pg.evaluate("()=>[...document.querySelectorAll('.side button,.side summary')].filter(b=>b.getBoundingClientRect().height<44).length"); assert not small,'small touch targets'
-        assert await wide(pg)<=0
-        # combat locks gear
-        S['mode']='combat'; S['round']=1; await load(pg,json.dumps(S)); assert await pg.locator('#bag .btn:not([disabled])').count()==0 and 'fight is over' in await pg.text_content('#bag')
+async def loot(pg,narrow):
+    tag='mobile' if narrow else 'desktop'
+    # an old save with legacy items opens, plays, and the first find is worn at once
+    f=await save(v1=True); await load(pg,json.dumps(f['S'])); assert 'Whetstone' in await pg.text_content('#selcard')
+    await click_cell(pg,f['c']['x'],f['c']['y']); assert not await pg.locator('#find').is_hidden(),'chest dialog missing'
+    await pg.screenshot(path=f'/tmp/hexdelve-loot1_{tag}.png'); assert (await state(pg))['v']==3
+    await pg.keyboard.press('Escape'); assert await pg.locator('#find').is_hidden(),'Escape must close the dialog'
+    # full slots: compare, equip from the dialog or bag, drop takes two taps, take off
+    f=await save(geared=True); await load(pg,json.dumps(f['S'])); await click_cell(pg,f['c']['x'],f['c']['y'])
+    assert not await pg.locator('#find').is_hidden(); await pg.screenshot(path=f'/tmp/hexdelve-loot2_{tag}.png')
+    assert await wide(pg)<=0,'page scrolls sideways'
+    await pg.click('#find [data-fk=close]'); await pg.screenshot(path=f'/tmp/hexdelve-loot3_{tag}.png',full_page=True)
+    assert await pg.locator('#bag [data-fk=eqb0]').is_disabled() and 'can’t use this' in await pg.text_content('#bag'),'class note missing'
+    n=len((await state(pg))['bag']); await pg.click('#bag [data-fk=eqb1]'); S=await state(pg); assert S['heroes'][0]['eq']['armor']['id']=='b1' and len(S['bag'])==n
+    await stop(pg); await pg.click('#bag [data-fk=drb3]'); assert len((await state(pg))['bag'])==n
+    await soon(pg); await pg.click('#bag [data-fk=drb3]'); assert len((await state(pg))['bag'])==n,'a double tap must not drop'
+    await tick(pg); await pg.wait_for_timeout(450); await pg.click('#bag [data-fk=drb3]'); assert len((await state(pg))['bag'])==n-1
+    await pg.click('#selcard [data-fk=offarmor]'); S=await state(pg); assert S['heroes'][0]['eq']['armor'] is None and len(S['bag'])==n
+    small=await pg.evaluate("()=>[...document.querySelectorAll('.side button,.side summary')].filter(b=>b.getBoundingClientRect().height<44).length"); assert not small,'small touch targets'
+    assert await wide(pg)<=0
+    # combat locks gear
+    S['mode']='combat'; S['round']=1; await load(pg,json.dumps(S)); assert await pg.locator('#bag .btn:not([disabled])').count()==0 and 'fight is over' in await pg.text_content('#bag')
+# What can't be read as a save must not stop the page
+async def oddsaves(pg):
     for raw in('{bad','[]','7','null','{"v":1}','{"v":9,"phase":"rift","heroes":[{}]}','{"v":1,"phase":"play","heroes":[null]}'):
         await load(pg,raw); assert not await pg.locator('#lobby').is_hidden(),'odd save must fall back to a new party: '+raw
-    print('loot ui ok')
 # Lobby, start and a walk to a hex from which no foe is seen, as that would cut the walk short
 async def opening(pg):
     await pg.screenshot(path='/tmp/hexdelve-s1_home.png'); assert await pg.locator('#home').is_visible(); await pg.click('#solo')
@@ -64,26 +73,26 @@ async def opening(pg):
         await pg.click(f'.cls[data-k={cls}]'); await pg.fill('#hname',name); await pg.click('#addb')
         assert await pg.text_content('#lcount')==f'{k+1} of 6'; assert (await pg.text_content('#scal .on')).startswith(f'{k+1} hero')
     assert await pg.locator('#lheroes .hc b').all_text_contents()==[n for _,n in heroes]
-    t=await pg.text_content('#scalt'); sc=node("const a=L.scale(1),b=L.scale(6);console.log(JSON.stringify([Math.round(L.roomFoes(6)/L.roomFoes(1)),Math.round((b.hp/a.hp-1)*100),L.apMax(1),L.apMax(2)]))"); assert f'{sc[0]} times' in t and f'{sc[1]}% more' in t and f'{sc[2]} AP a round instead of {sc[3]}' in t,t
-    await pg.screenshot(path='/tmp/hexdelve-s2_lobby.png',full_page=True); await pg.click('#startb'); await pg.wait_for_timeout(150)
+    t=await pg.text_content('#scalt'); sc=await node("const a=L.scale(1),b=L.scale(6);console.log(JSON.stringify([Math.round(L.roomFoes(6)/L.roomFoes(1)),Math.round((b.hp/a.hp-1)*100),L.apMax(1),L.apMax(2)]))"); assert f'{sc[0]} times' in t and f'{sc[1]}% more' in t and f'{sc[2]} AP a round instead of {sc[3]}' in t,t
+    await pg.screenshot(path='/tmp/hexdelve-s2_lobby.png',full_page=True); await pg.click('#startb'); await settle(pg)
     S=await state(pg); assert S['phase']=='play' and S['floor']==1 and [h['name'] for h in S['heroes']]==[n for _,n in heroes]
     assert await pg.locator('#game').is_visible() and await pg.locator('#lobby').is_hidden(); assert await pg.text_content('#gfloor')=='Floor 1 of 3'
-    c=node("const S=%s,h=S.heroes[0],P=L.paths(S,h);let b=0;P.d.forEach((d,i)=>{if(d>P.d[b]&&d<4&&L.canEnd(S,i%%W,i/W|0,h)){const T=JSON.parse(JSON.stringify(S));L.apply(T,'solo',{t:'move',h:h.id,x:i%%W,y:i/W|0});if(T.mode==='explore')b=i}});console.log(JSON.stringify([b%%W,b/W|0]))"%json.dumps(S))
+    c=await node("const S=%s,h=S.heroes[0],P=L.paths(S,h);let b=0;P.d.forEach((d,i)=>{if(d>P.d[b]&&d<4&&L.canEnd(S,i%%W,i/W|0,h)){const T=JSON.parse(JSON.stringify(S));L.apply(T,'solo',{t:'move',h:h.id,x:i%%W,y:i/W|0});if(T.mode==='explore')b=i}});console.log(JSON.stringify([b%%W,b/W|0]))"%json.dumps(S))
     h=S['heroes'][0]; assert [h['x'],h['y']]!=c; await click_cell(pg,*c); h=(await state(pg))['heroes'][0]; assert [h['x'],h['y']]==c,'the hero must walk to the clicked hex'
     await pg.screenshot(path='/tmp/hexdelve-s3_game.png')
 # A fight in the first room: knight and cleric of one player, a rogue fallen beside the knight, a tough goblin next to the knight. other: the cleric belongs to someone else
-def fight(other=False):
-    return node("""const other=%s,S=L.newState('solo','solo');S.solo=true;for(const [c,n] of[['knight','Brann'],['cleric','Tove'],['rogue','Sly']])L.apply(S,'solo',{t:'add',cls:c,name:n});L.apply(S,'solo',{t:'start'});S.seed=S.lseed=S.useed=77;S.log=[];
+async def fight(other=False):
+    return await node("""const other=%s,S=L.newState('solo','solo');S.solo=true;for(const [c,n] of[['knight','Brann'],['cleric','Tove'],['rogue','Sly']])L.apply(S,'solo',{t:'add',cls:c,name:n});L.apply(S,'solo',{t:'start'});S.seed=S.lseed=S.useed=77;S.log=[];
       const m=L.mapOf(S),c=m.rooms[0].cells,a=c[0],n=c.filter(([x,y])=>L.hd(x,y,...a)===1);S.loot=[];S.seen='1'.repeat(W*H);S.mode='combat';S.round=1;S.ready={};S.heroes.forEach(h=>{h.ap=2;h.mp=h.mv;h.cd={}});
       const put=(u,[x,y])=>{u.x=x;u.y=y};put(S.heroes[0],a);put(S.heroes[1],n[0]);put(S.heroes[2],n[3]);Object.assign(S.heroes[2],{down:true,hp:0,ap:0,mp:0});
       S.foes=[{id:'f',kind:'goblin',x:n[1][0],y:n[1][1],hp:90,mhp:90,dmg:1,arm:0,awake:true,g:1,st:{}}];if(other){delete S.solo;S.code='abcde';S.rev=3;S.heroes.forEach((h,i)=>h.owner=i===1?'you':'me')}console.log(JSON.stringify(S))"""%str(other).lower())
 async def combat(pg,touch):
-    tag='mobile' if touch else 'desktop'; press=(lambda q:pg.tap(q)) if touch else (lambda q:pg.click(q)); S=fight(); f=S['foes'][0]; body=S['heroes'][2]; await load(pg,json.dumps(S)); fk=lambda:pg.evaluate("()=>document.activeElement.dataset.fk||''")
+    tag='mobile' if touch else 'desktop'; press=(lambda q:pg.tap(q)) if touch else (lambda q:pg.click(q)); S=await fight(); f=S['foes'][0]; body=S['heroes'][2]; await load(pg,json.dumps(S)); fk=lambda:pg.evaluate("()=>document.activeElement.dataset.fk||''")
     ask=lambda:pg.locator('#endq').count()
     # attack through the UI
     await press('[data-fk=skstrike]'); await click_cell(pg,f['x'],f['y']); T=await state(pg); assert T['foes'][0]['hp']==83 and T['heroes'][0]['ap']==1,'Strike must land'; assert 'AP 1/2' in await pg.text_content('#selcard')
     # the question: asked once, says who, and a double tap is not an answer
-    await press('[data-fk=end]'); assert await pg.text_content('#endq')=='Brann (1 AP) and Tove (2 AP) can still act. End turn anyway?'; await pg.evaluate("()=>document.querySelector('[data-fk=endyes]').click()"); assert (await state(pg))['round']==1 and await ask()==1
+    await stop(pg); await press('[data-fk=end]'); assert await pg.text_content('#endq')=='Brann (1 AP) and Tove (2 AP) can still act. End turn anyway?'; await soon(pg); await pg.evaluate("()=>document.querySelector('[data-fk=endyes]').click()"); assert (await state(pg))['round']==1 and await ask()==1; await tick(pg)
     assert await pg.evaluate("()=>{const r=document.querySelector('#turnbox').getBoundingClientRect();return r.top>=0&&r.bottom<=innerHeight}"),'the question must be on screen'; await pg.screenshot(path=f'/tmp/hexdelve-s4_question_{tag}.png'); assert await wide(pg)<=0,'page scrolls sideways'
     small=await pg.evaluate("()=>[...document.querySelectorAll('.side button')].filter(b=>b.getBoundingClientRect().height<44).length"); assert not small,'small touch targets'
     await press('[data-fk=endno]'); assert await ask()==0 and (await state(pg))['round']==1
@@ -96,7 +105,7 @@ async def combat(pg,touch):
     # keyboard: the safe answer gets focus, Escape hands it back, End turn confirms
     if not touch:
         await pg.focus('[data-fk=end]'); await pg.keyboard.press('Enter'); assert await fk()=='endno'; await pg.keyboard.press('Escape'); assert await ask()==0 and await fk()=='end'
-        await pg.keyboard.press('Enter'); await pg.wait_for_timeout(450); await pg.keyboard.press('Shift+Tab'); assert await fk()=='endyes'; await pg.keyboard.press('Enter'); await pg.wait_for_timeout(50); assert (await state(pg))['round']==2 and await fk()=='end'
+        await pg.keyboard.press('Enter'); await pg.wait_for_timeout(450); await pg.keyboard.press('Shift+Tab'); assert await fk()=='endyes'; await pg.keyboard.press('Enter'); assert (await state(pg))['round']==2 and await fk()=='end'
     else:
         await press('[data-fk=end]'); await pg.wait_for_timeout(450); await press('[data-fk=endyes]'); assert (await state(pg))['round']==2
     # nothing left to do: no question
@@ -104,74 +113,77 @@ async def combat(pg,touch):
     for h in T['heroes']: h['ap']=0
     await load(pg,json.dumps(T)); await press('[data-fk=end]'); assert (await state(pg))['round']==n+1,'no AP left, so the turn just ends'
 async def stairs(pg):
-    f=node("""const S=L.newState('solo','solo');S.solo=true;for(const c of['knight','ranger'])L.apply(S,'solo',{t:'add',cls:c,name:c});L.apply(S,'solo',{t:'start'});const m=L.mapOf(S),s=S.loot.find(l=>l.k==='stairs');S.foes=[];S.loot=[s];S.mode='explore';S.seen='1'.repeat(W*H);
+    f=await node("""const S=L.newState('solo','solo');S.solo=true;for(const c of['knight','ranger'])L.apply(S,'solo',{t:'add',cls:c,name:c});L.apply(S,'solo',{t:'start'});const m=L.mapOf(S),s=S.loot.find(l=>l.k==='stairs');S.foes=[];S.loot=[s];S.mode='explore';S.seen='1'.repeat(W*H);
       const n=L.cellsWithin(s.x,s.y,1).filter(([x,y])=>m.t[I(x,y)]&&L.hd(x,y,s.x,s.y)===1);[S.heroes[0].x,S.heroes[0].y]=n[0];console.log(JSON.stringify({S,s}))""")
     await load(pg,json.dumps(f['S'])); assert await pg.locator('#actions .btn').count()==0; await click_cell(pg,f['s']['x'],f['s']['y']); b=pg.locator('#actions .btn'); assert await b.text_content()=='Descend to floor 2'; await b.click()
     S=await state(pg); assert S['floor']==2 and S['heroes'][0]['lvl']==2 and await pg.text_content('#gfloor')=='Floor 2 of 3'; await pg.screenshot(path='/tmp/hexdelve-s6_floor2.png')
 # Level-up choices: the panel opens by itself, can wait, says what changes, and takes a click, a tap or the keyboard
 async def level(pg,touch):
     tag='mobile' if touch else 'desktop'; press=(lambda q:pg.tap(q)) if touch else (lambda q:pg.click(q)); box=pg.locator('#lvl'); fk=lambda:pg.evaluate("()=>document.activeElement.dataset.fk||document.activeElement.id")
-    f=node("""const S=L.newState('solo','solo');S.solo=true;for(const [c,n] of[['knight','Brann'],['mage','Ilsa']])L.apply(S,'solo',{t:'add',cls:c,name:n});L.apply(S,'solo',{t:'start'});
+    f=await node("""const S=L.newState('solo','solo');S.solo=true;for(const [c,n] of[['knight','Brann'],['mage','Ilsa']])L.apply(S,'solo',{t:'add',cls:c,name:n});L.apply(S,'solo',{t:'start'});
       for(let k=1;;k++){S.seed=S.lseed=S.useed=k;S.floor=2;S.heroes.forEach(h=>h.lvl=1);L.populate(S);const T=JSON.parse(JSON.stringify(S));T.floor=2;S.floor=1;L.populate(S);const s=S.loot.find(l=>l.k==='stairs'),m=L.mapOf(S);[S.heroes[0].x,S.heroes[0].y]=[s.x,s.y];const c=T.loot.find(l=>l.k==='chest');S.foes=[];S.mode='explore';
         const D=JSON.parse(JSON.stringify(S));L.apply(D,'solo',{t:'descend',h:S.heroes[0].id});if(D.mode!=='explore'||!c)continue;console.log(JSON.stringify(S));break}""")
     await load(pg,json.dumps(f)); assert await box.is_hidden(); await press('#actions .btn'); S=await state(pg); assert S['floor']==2 and [len(h['pick']) for h in S['heroes']]==[3,3]
-    said=lambda S,i:node("const h=%s;console.log(JSON.stringify(h.pick.map(u=>[L.UP[u].n,L.upTxt(h,u),L.upGain(u)])))"%json.dumps(S['heroes'][i])); want=said(S,0)
+    said=lambda S,i:node("const h=%s;console.log(JSON.stringify(h.pick.map(u=>[L.UP[u].n,L.upTxt(h,u),L.upGain(u)])))"%json.dumps(S['heroes'][i])); want=await said(S,0)
     assert await box.is_visible() and await pg.text_content('#lvlt')=='Brann has reached level 2'; assert await box.locator('.up b').all_text_contents()==[w[0] for w in want] and await box.locator('.up small').all_text_contents()==[w[1] for w in want]
     assert await pg.evaluate("()=>[...document.querySelectorAll('#lvl button')].every(b=>b.getBoundingClientRect().height>=44)"),'small touch targets'; assert await wide(pg)<=0,'page scrolls sideways'
     b=await box.bounding_box(); assert b['x']>=0 and b['x']+b['width']<=pg.viewport_size['width'] and b['y']>=0 and b['y']+b['height']<=pg.viewport_size['height']; await pg.screenshot(path=f'/tmp/hexdelve-l1_level_{tag}.png')
     # later: nothing is lost, the party list and the side panel keep reminding, and the game goes on
     await press('[data-fk=later]'); assert await box.is_hidden(); assert await pg.locator('#party .badge').count()==2 and await state(pg)==S; await pg.screenshot(path=f'/tmp/hexdelve-l2_later_{tag}.png',full_page=True)
     await load(pg,json.dumps(S)); assert await box.is_hidden() and await pg.locator('#party .badge').count()==2; await press('[data-fk=lvl]'); assert await box.is_visible()
-    if touch: await pg.wait_for_timeout(450); await press(f'[data-fk=up{S["heroes"][0]["pick"][1]}]'); await pg.evaluate("()=>document.querySelectorAll('#lvl .up')[1].dispatchEvent(new MouseEvent('click',{detail:2,bubbles:true}))"); k=1
+    if touch: await pg.wait_for_timeout(450); await stop(pg); await press(f'[data-fk=up{S["heroes"][0]["pick"][1]}]'); await soon(pg); await pg.evaluate("()=>document.querySelectorAll('#lvl .up')[1].dispatchEvent(new MouseEvent('click',{detail:2,bubbles:true}))"); await tick(pg); k=1
     else:
         await pg.keyboard.press('Escape'); assert await box.is_hidden() and await fk()=='lvl','Escape puts it off and hands the focus back'; await pg.keyboard.press('Enter'); assert await fk()=='lvl' and await box.is_visible()
         await pg.keyboard.press('Tab'); assert await fk()=='up'+S['heroes'][0]['pick'][0]; await pg.keyboard.press('Enter'); k=0
     T=await state(pg); assert T['heroes'][0]['up']==[S['heroes'][0]['pick'][k]] and T['heroes'][0]['pick']==[] and len(T['heroes'][1]['pick'])==3
     assert await pg.text_content('#lvlt')=='Ilsa has reached level 2','the next hero follows'; assert f'{want[k][0]}: {want[k][2]}' in await pg.text_content('#selcard .ups')
     # one hero with two choices in line: a double tap takes one, and the focus lands in the side panel after the last
-    Q=json.loads(json.dumps(T)); Q['heroes'][1]['pick']=[]; Q['heroes'][0].update(up=[],pick=['tough','power','bash'],due=1,lvl=3); await load(pg,json.dumps(Q)); await press('[data-fk=lvl]'); await pg.wait_for_timeout(450); await press('[data-fk=uptough]')
-    await pg.evaluate("()=>document.querySelectorAll('#lvl .up')[0].dispatchEvent(new MouseEvent('click',{detail:2,bubbles:true}))"); h=(await state(pg))['heroes'][0]; assert h['up']==['tough'] and len(h['pick'])==3,'a double tap must not take the next choice'
+    Q=json.loads(json.dumps(T)); Q['heroes'][1]['pick']=[]; Q['heroes'][0].update(up=[],pick=['tough','power','bash'],due=1,lvl=3); await load(pg,json.dumps(Q)); await press('[data-fk=lvl]'); await pg.wait_for_timeout(450); await stop(pg); await press('[data-fk=uptough]')
+    await soon(pg); await pg.evaluate("()=>document.querySelectorAll('#lvl .up')[0].dispatchEvent(new MouseEvent('click',{detail:2,bubbles:true}))"); h=(await state(pg))['heroes'][0]; assert h['up']==['tough'] and len(h['pick'])==3,'a double tap must not take the next choice'; await tick(pg)
     await pg.locator('#lvl .up').first.focus(); await pg.keyboard.press('Enter'); h=(await state(pg))['heroes'][0]; assert len(h['up'])==2 and h['pick']==[] and await box.is_hidden(); assert await pg.evaluate("()=>!!document.activeElement.closest('.side')"),'focus lost after the last choice'
     await load(pg,json.dumps(T)); await press('[data-fk=lvl]')
     # a fight hides it and says why, an opened chest goes first
     await press('[data-fk=later]'); assert await pg.text_content('[data-fk=lvl]')=='Level up: choose for Ilsa','the way back without picking the hero first'; await press('[data-fk=lvl]'); assert await pg.text_content('#lvlt')=='Ilsa has reached level 2'; await press('[data-fk=later]'); await press('.prow:nth-child(2)'); await press('[data-fk=lvl]'); assert await box.is_visible(); F=json.loads(json.dumps(T)); F['mode']='combat'; F['round']=1; await load(pg,json.dumps(F)); await press('.prow:nth-child(2)'); assert await box.is_hidden() and 'once the fight is over' in await pg.text_content('#selcard') and await pg.locator('[data-fk=lvl]').count()==0
-    C=node("const S=%s,l=S.loot.find(l=>l.k==='chest'),m=L.mapOf(S);S.foes=[];S.seen='1'.repeat(W*H);S.heroes[1].pick=[];const n=L.cellsWithin(l.x,l.y,1).filter(([x,y])=>m.t[I(x,y)]&&L.hd(x,y,l.x,l.y)===1)[0];[S.heroes[0].x,S.heroes[0].y]=n;S.heroes[0].pick=['tough','power','bash'];S.heroes[0].up=[];console.log(JSON.stringify({S,l}))"%json.dumps(T))
+    C=await node("const S=%s,l=S.loot.find(l=>l.k==='chest'),m=L.mapOf(S);S.foes=[];S.seen='1'.repeat(W*H);S.heroes[1].pick=[];const n=L.cellsWithin(l.x,l.y,1).filter(([x,y])=>m.t[I(x,y)]&&L.hd(x,y,l.x,l.y)===1)[0];[S.heroes[0].x,S.heroes[0].y]=n;S.heroes[0].pick=['tough','power','bash'];S.heroes[0].up=[];console.log(JSON.stringify({S,l}))"%json.dumps(T))
     await load(pg,json.dumps(C['S'])); await press('[data-fk=lvl]'); await click_cell(pg,C['l']['x'],C['l']['y']); assert await pg.locator('#find').is_visible() and await box.is_hidden(),'the chest goes first'; await press('#find [data-fk=close]'); assert await box.is_visible(),'then the choice comes back'; await pg.wait_for_timeout(450)
     await press('[data-fk=uppower]'); T=await state(pg); assert T['heroes'][0]['up']==['power'] and await box.is_hidden() and await pg.locator('#party .badge').count()==0
 # Floors: the name of the theme, a new foe on the card, sickness in the panel, and a rune that costs what the page says
 async def themes(pg,touch):
     tag='mobile' if touch else 'desktop'
     for f,(name,kind) in{2:('The fungal caves','puffer'),3:('The forge','imp')}.items():
-        D=node("""const f=%d,kind='%s',S=L.newState('solo','solo');S.solo=true;for(const c of['knight','mage'])L.apply(S,'solo',{t:'add',cls:c,name:c});L.apply(S,'solo',{t:'start'});S.floor=f;let r,n;const far=i=>L.hd(S.heroes[0].x,S.heroes[0].y,i%%W,i/W|0);
+        D=await node("""const f=%d,kind='%s',S=L.newState('solo','solo');S.solo=true;for(const c of['knight','mage'])L.apply(S,'solo',{t:'add',cls:c,name:c});L.apply(S,'solo',{t:'start'});S.floor=f;let r,n;const far=i=>L.hd(S.heroes[0].x,S.heroes[0].y,i%%W,i/W|0);
           for(let k=1;;k++){S.seed=S.lseed=S.useed=k;L.populate(S);const m=L.mapOf(S);r=S.traps[0];if(r==null)continue;n=L.cellsWithin(r%%W,r/W|0,1).find(([x,y])=>m.t[I(x,y)]&&!S.traps.includes(I(x,y)));if(n)break}
           const m=L.mapOf(S),v=n;S.seen='1'.repeat(W*H);[S.heroes[0].x,S.heroes[0].y]=n;S.mode='combat';S.round=1;S.heroes.forEach(h=>{h.ap=2;h.mp=h.mv});L.ail(S.heroes[0],L.FO[kind].ail,2,3);const c=L.cellsWithin(n[0],n[1],4).find(([x,y])=>m.t[I(x,y)]&&!L.occupied(S,x,y)&&!L.trapAt(S,x,y)&&L.vis(S).has(I(x,y)));
           S.foes=[{id:'f',kind,x:c[0],y:c[1],hp:20,mhp:20,dmg:3,arm:0,awake:true,g:1,st:{}}];console.log(JSON.stringify({S,r:[r%%W,r/W|0],due:L.heroTakes(S.heroes[0],L.runeDmg(S)),say:L.intentTxt(S,S.foes[0]),d:L.FO[kind].d,eff:L.effects(S.heroes[0])[0]}))"""%(f,kind))
         await load(pg,json.dumps(D['S'])); assert await pg.text_content('#gtheme')==name; assert f'{D["due"]} for knight' in await pg.text_content('#hint'); assert D['eff'] in await pg.text_content('#selcard'); e=D['S']['foes'][0]
         await click_cell(pg,e['x'],e['y']); t=await pg.text_content('#foe'); assert D['d'] in t and D['say'] in t,t; await pg.screenshot(path=f'/tmp/hexdelve-f{f}_{tag}.png'); assert await wide(pg)<=0; await pg.keyboard.press('Escape')
         await click_cell(pg,*D['r']); T=await state(pg); h=T['heroes'][0]; assert [h['x'],h['y']]==D['r'] and h['hp']==D['S']['heroes'][0]['hp']-D['due'] and len(T['traps'])==len(D['S']['traps'])-1
+look=lambda pg:pg.evaluate("()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>r(document.querySelector('#cv').toDataURL()))))")
 # The map is drawn from caches. After anything that happens it must look exactly like a page that has just been opened on the same save
 async def caches(pg,fresh):
-    look=lambda p:p.evaluate("()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>r(document.querySelector('#cv').toDataURL()))))"); S=fight(); await load(pg,json.dumps(S)); f=S['foes'][0]; seen=set()
+    S=await fight(); await load(pg,json.dumps(S)); f=S['foes'][0]; seen=set()
     async def hover(p,x,y): await p.evaluate("""([x,y])=>{const c=document.querySelector('#cv'),r=c.getBoundingClientRect(),q=Math.sqrt(3),s=r.width/(1.8+q*26.5);c.dispatchEvent(new MouseEvent('mousemove',{clientX:r.left+.9*s+s*q*(x+.5*(y&1))+s*q/2,clientY:r.top+.9*s+s+1.5*s*y,bubbles:true}))}""",[x,y])
     async def same(what,hero,skill=None,at=None):
         await load(fresh,json.dumps(await state(pg))); await fresh.locator('.prow').nth(hero).click()
         if skill: await fresh.click(f'[data-fk=sk{skill}]')
         for p in(pg,fresh): await hover(p,*(at or(0,0)))
-        await pg.wait_for_timeout(1500); a=await look(pg); assert a==await look(fresh),'the map is out of date after '+what; assert a not in seen,what+' must change the picture'; seen.add(a)
-    c=node("const S=%s,h=S.heroes[0],P=L.paths(S,h),k=P.d.findIndex((d,i)=>d===2&&L.canEnd(S,i%%W,i/W|0,h));console.log(JSON.stringify([k%%W,k/W|0]))"%json.dumps(S))
+        want=await look(fresh); e=time.time()+15
+        while(a:=await look(pg))!=want and time.time()<e: await asyncio.sleep(.1)# floating numbers are on the way out
+        assert a==want,'the map is out of date after '+what; assert a not in seen,what+' must change the picture'; seen.add(a)
+    c=await node("const S=%s,h=S.heroes[0],P=L.paths(S,h),k=P.d.findIndex((d,i)=>d===2&&L.canEnd(S,i%%W,i/W|0,h));console.log(JSON.stringify([k%%W,k/W|0]))"%json.dumps(S))
     await same('loading',0); await same('pointing at a hex',0,at=c); await pg.click('[data-fk=skstrike]'); await same('picking a skill',0,'strike'); await click_cell(pg,f['x'],f['y']); await same('a strike',0); await same('pointing at a foe',0,at=[f['x'],f['y']]); await pg.click('[data-fk=skbash]'); await click_cell(pg,f['x'],f['y']); await same('a stun',0); await click_cell(pg,*c); await same('a walk',0); await pg.locator('.prow').nth(1).click(); await same('picking another hero',1)
     # nothing is painted in a hidden tab, and everything is there when it comes back
     a=await look(pg); await pg.evaluate("()=>{Object.defineProperty(document,'hidden',{get:()=>window.away,configurable:true});window.away=true}"); await pg.keyboard.press('1'); await pg.wait_for_timeout(100); assert a==await look(pg),'painted while hidden'
     await pg.evaluate("()=>{window.away=false;document.dispatchEvent(new Event('visibilitychange'))}"); assert a!=await look(pg),'not painted on return'
 # The foe card: by mouse, tap and key, what it says, where it lies, and how it goes away. The goblin of fight() is an elite here and more foes stand around the map
-def foes():
-    return node("""const S=%s,m=L.mapOf(S),f=S.foes[0];Object.assign(f,{el:'explosive',hp:20,dmg:5,st:{vuln:2,root:2}});const v=L.vis(S),free=[...v].filter(i=>m.t[i]&&!L.occupied(S,i%%W,i/W|0)).sort((a,b)=>a-b);
-      [free[0],free[free.length-1]].forEach((i,k)=>S.foes.push({id:'g'+k,kind:'brute',x:i%%W,y:i/W|0,hp:30,mhp:40,dmg:6,arm:3,awake:true,g:1,st:{poison:3,pd:3,stun:1},...(k?{el:'armored'}:{})}));console.log(JSON.stringify({S,say:S.foes.map(f=>[L.foeName(f),L.intentTxt(S,f)]),pre:L.previewTxt(S,S.heroes[0],'strike',f)}))"""%json.dumps(fight()))
+async def foes():
+    return await node("""const S=%s,m=L.mapOf(S),f=S.foes[0];Object.assign(f,{el:'explosive',hp:20,dmg:5,st:{vuln:2,root:2}});const v=L.vis(S),free=[...v].filter(i=>m.t[i]&&!L.occupied(S,i%%W,i/W|0)).sort((a,b)=>a-b);
+      [free[0],free[free.length-1]].forEach((i,k)=>S.foes.push({id:'g'+k,kind:'brute',x:i%%W,y:i/W|0,hp:30,mhp:40,dmg:6,arm:3,awake:true,g:1,st:{poison:3,pd:3,stun:1},...(k?{el:'armored'}:{})}));console.log(JSON.stringify({S,say:S.foes.map(f=>[L.foeName(f),L.intentTxt(S,f)]),pre:L.previewTxt(S,S.heroes[0],'strike',f)}))"""%json.dumps(await fight()))
 async def inspector(pg,touch):
-    tag='mobile' if touch else 'desktop'; F=foes(); S=F['S']; f,far=S['foes'][0],S['foes'][2]; await load(pg,json.dumps(S)); await pg.evaluate("scrollTo(0,0)"); card=pg.locator('#foe'); shut=card.is_hidden
+    tag='mobile' if touch else 'desktop'; F=await foes(); S=F['S']; f,far=S['foes'][0],S['foes'][2]; await load(pg,json.dumps(S)); await pg.evaluate("scrollTo(0,0)"); card=pg.locator('#foe'); shut=card.is_hidden
     async def spot(u): return await pg.evaluate("([x,y])=>{const c=document.querySelector('#cv'),r=c.getBoundingClientRect(),q=Math.sqrt(3),s=r.width/(1.8+q*26.5);return[r.left+.9*s+s*q*(x+.5*(y&1))+s*q/2,r.top+.9*s+s+1.5*s*y,s]}",[u['x'],u['y']])
-    async def at(u): x,y,_=await spot(u); await (pg.touchscreen.tap(x,y) if touch else pg.mouse.move(x,y)); await pg.wait_for_timeout(80)
-    async def poke(u): x,y,_=await spot(u); await (pg.touchscreen.tap(x,y) if touch else pg.mouse.click(x,y)); await pg.wait_for_timeout(80)
+    async def at(u): x,y,_=await spot(u); await (pg.touchscreen.tap(x,y) if touch else pg.mouse.move(x,y)); await settle(pg)
+    async def poke(u): x,y,_=await spot(u); await (pg.touchscreen.tap(x,y) if touch else pg.mouse.click(x,y)); await settle(pg)
     box=lambda:pg.evaluate("()=>['#cv','.hint','.side'].map(q=>{const r=document.querySelector(q).getBoundingClientRect();return[r.top,r.left,r.width,r.height]})"); still=await box(); assert await shut(); free=[]
     for k,u in enumerate(S['foes']):
         await at(u); text=await card.text_content(); assert await card.is_visible() and F['say'][k][0] in text and F['say'][k][1] in text,text; x,y,s=await spot(u)
@@ -184,14 +196,14 @@ async def inspector(pg,touch):
         if touch: b=await pg.locator('#foex').bounding_box(); assert b['width']>=44 and b['height']>=44; await pg.tap('#foex'); assert await shut(),'× must close the card'
     assert await wide(pg)<=0
     if touch:
-        print('card side checked for foes',free)
+        if not free: print('note: the card fitted on both sides of no foe, so the side it takes was not checked')
         await poke(f); await poke(f); assert await shut(),'a second tap closes it'; await poke(f); await pg.tap('#foeb'); assert await shut(),'a tap on the card closes it'
         await poke(f); await poke(f); await click_cell(pg,0,0); assert await shut(),'a tap on nothing closes it'
         # look first, then pick the skill: the card foretells the blow. The next tap strikes
-        await poke(f); await pg.tap('[data-fk=skstrike]'); assert F['pre'] in await card.text_content(); await pg.evaluate("scrollTo(0,0)"); await pg.wait_for_timeout(80); await pg.screenshot(path='/tmp/hexdelve-s9_blow_mobile.png')
+        await poke(f); await pg.tap('[data-fk=skstrike]'); assert F['pre'] in await card.text_content(); await pg.evaluate("scrollTo(0,0)"); await settle(pg); await pg.screenshot(path='/tmp/hexdelve-s9_blow_mobile.png')
         await load(pg,json.dumps(S)); await pg.tap('[data-fk=skstrike]'); await pg.evaluate("scrollTo(0,0)")
     else:
-        await pg.mouse.move(5,5); assert await shut(),'gone when the mouse leaves'; await poke(f); await pg.mouse.move(5,5); await pg.wait_for_timeout(50); assert await card.is_visible(),'a click keeps it'; await pg.click('#foex'); assert await shut()
+        await pg.mouse.move(5,5); assert await shut(),'gone when the mouse leaves'; await poke(f); await pg.mouse.move(5,5); await settle(pg); assert await card.is_visible(),'a click keeps it'; await pg.click('#foex'); assert await shut()
         await poke(f); await pg.mouse.move(5,5); await pg.keyboard.press('Escape'); assert await shut()
         names=set()
         for _ in S['foes']: await pg.keyboard.press('f'); assert await card.is_visible(); names.add(await pg.text_content('#foet'))
@@ -201,21 +213,23 @@ async def inspector(pg,touch):
     await pg.keyboard.press('Escape'); await pg.evaluate("()=>document.querySelector('[data-fk=skhold]').click()"); assert 'Guarding: +2 armor' in await pg.text_content('#selcard') and 'Taunting' in await pg.text_content('#selcard')
 # Two players: what the other one does cancels the question, and the answer still goes through the lease
 async def online(pg):
-    S=fight(True); get=lambda:pg.evaluate("window.__get('g/abcde')"); put=lambda:pg.evaluate("s=>window.__set('g/abcde',s)",S); await put(); await pg.evaluate("location.hash='party-abcde'"); await pg.wait_for_timeout(200)
+    S=await fight(True); get=lambda:pg.evaluate("window.__get('g/abcde')"); put=lambda:pg.evaluate("s=>window.__set('g/abcde',s)",S); await put(); await pg.evaluate("location.hash='party-abcde'")
     await pg.click('[data-fk=end]'); assert await pg.text_content('#endq')=='Brann still has 2 AP. End turn anyway?','only my own heroes count'
-    S['rev']+=1; S['heroes'][1]['ap']=1; await put(); await pg.wait_for_timeout(50); assert await pg.locator('#endq').count()==1 and await pg.evaluate("()=>document.activeElement.dataset.fk")=='endno','an update from the other player keeps the question and the focus'
-    S['rev']+=1; S['round']=2; await put(); await pg.wait_for_timeout(50); assert await pg.locator('#endq').count()==0,'a new round cancels the question'
-    S['rev']+=1; S['round']=1; await put(); await pg.wait_for_timeout(50); await pg.click('[data-fk=end]'); await pg.wait_for_timeout(450); await pg.click('[data-fk=endyes]'); await pg.wait_for_timeout(100); d=await get(); assert d['ready']=={'me':True} and d['round']==1 and d['rev']==S['rev']+1; assert 'Waiting for 1 more player' in await pg.text_content('#turnbox')
+    S['rev']+=1; S['heroes'][1]['ap']=1; await put(); await settle(pg); assert await pg.locator('#endq').count()==1 and await pg.evaluate("()=>document.activeElement.dataset.fk")=='endno','an update from the other player keeps the question and the focus'
+    S['rev']+=1; S['round']=2; await put(); await settle(pg); assert await pg.locator('#endq').count()==0,'a new round cancels the question'
+    S['rev']+=1; S['round']=1; await put(); await settle(pg); await pg.click('[data-fk=end]'); await pg.wait_for_timeout(450); await pg.click('[data-fk=endyes]')
+    async def has(f): return f(await get())
+    await until(lambda:has(lambda d:d['ready']),'the end of my turn is saved'); await settle(pg); d=await get(); assert d['ready']=={'me':True} and d['round']==1 and d['rev']==S['rev']+1; assert 'Waiting for 1 more player' in await pg.text_content('#turnbox')
     # the other player leads the way down: my choice opens, theirs is theirs, and what they do leaves my panel and focus alone
-    S=d; S['mode']='explore'; S['round']=0; S['ready']={}; S['foes']=[]; S['rev']+=1; await put(); await pg.wait_for_timeout(50); box=pg.locator('#lvl'); assert await box.is_hidden()
+    S=d; S['mode']='explore'; S['round']=0; S['ready']={}; S['foes']=[]; S['rev']+=1; await put(); await settle(pg); box=pg.locator('#lvl'); assert await box.is_hidden()
     for h,p in zip(S['heroes'],(['tough','bash','power'],['mend','move','crit'],['stab','armor','leech'])): h.update(lvl=2,pick=p,up=[],due=0,down=False,hp=max(h['hp'],5),ap=0)
-    S['rev']+=1; await put(); await pg.wait_for_timeout(50); assert await pg.text_content('#lvlt')=='Brann has reached level 2' and '1 more choice' in await box.text_content(); await pg.keyboard.press('Tab'); fk=lambda:pg.evaluate("()=>document.activeElement.dataset.fk"); assert await fk()=='uptough'
-    S['rev']+=1; S['heroes'][1].update(pick=[],up=['mend']); await put(); await pg.wait_for_timeout(50); assert await box.is_visible() and await fk()=='uptough' and await pg.locator('#party .badge').count()==2
-    await pg.keyboard.press('Enter'); await pg.wait_for_timeout(150); d=await get(); assert d['heroes'][0]['up']==['tough'] and d['heroes'][1]['up']==['mend'] and await pg.text_content('#lvlt')=='Sly has reached level 2'
+    S['rev']+=1; await put(); await settle(pg); assert await pg.text_content('#lvlt')=='Brann has reached level 2' and '1 more choice' in await box.text_content(); await pg.keyboard.press('Tab'); fk=lambda:pg.evaluate("()=>document.activeElement.dataset.fk"); assert await fk()=='uptough'
+    S['rev']+=1; S['heroes'][1].update(pick=[],up=['mend']); await put(); await settle(pg); assert await box.is_visible() and await fk()=='uptough' and await pg.locator('#party .badge').count()==2
+    await pg.keyboard.press('Enter'); await until(lambda:has(lambda d:d['heroes'][0]['up']),'my choice is saved'); await settle(pg); d=await get(); assert d['heroes'][0]['up']==['tough'] and d['heroes'][1]['up']==['mend'] and await pg.text_content('#lvlt')=='Sly has reached level 2'
 # Nothing but the keyboard, from the home page into a run and through a fight, with what a screen reader hears on the way
 async def keys(pg,phone):
     K=pg.keyboard; at=lambda:pg.evaluate("()=>document.activeElement.dataset.fk||document.activeElement.id"); shown=lambda:pg.evaluate("()=>document.querySelector('#mapw').classList.contains('kb')"); cur=None
-    async def said(q='hex'): await pg.wait_for_timeout(230); return (await pg.text_content('#say'+q)).strip()
+    async def said(q='hex'): return await pg.evaluate("q=>new Promise(r=>setTimeout(()=>r(document.querySelector('#say'+q).textContent.trim()),180))",q)# the page speaks 150 ms after the last change. A longer timer in the same page always fires later
     async def tab(want,back=False):
         for _ in range(60):
             if await pg.evaluate("q=>document.activeElement.matches(q)",want): return
@@ -228,7 +242,7 @@ async def keys(pg,phone):
         cur=[x,y]
     async def titles():
         L=await pg.evaluate("()=>[...document.querySelectorAll('h1,h2,h3,h4')].filter(h=>h.offsetParent&&!h.closest('.over')).map(h=>+h.tagName[1])"); assert L[0]==1 and L.count(1)==1 and all(b<=a+1 for a,b in zip(L,L[1:])),f'headings out of order: {L}'
-    async def fresh(S): await pg.evaluate("s=>localStorage.setItem('hexdelve-solo',s)",json.dumps(S)); await pg.goto('about:blank'); await pg.goto(PAGE); await pg.wait_for_timeout(150); await tab('#solo'); await K.press('Enter')
+    async def fresh(S): await pg.evaluate("s=>localStorage.setItem('hexdelve-solo',s)",json.dumps(S)); await pg.goto('about:blank'); await pg.goto(PAGE); await settle(pg); await tab('#solo'); await K.press('Enter')
     assert await pg.evaluate("()=>{const c=document.querySelector('#pv');return c.getAttribute('role')==='img'&&!!c.getAttribute('aria-label')}"); await titles()
     await tab('#solo'); await K.press('Enter'); assert await at()=='hname','the focus follows into the party room'; await titles()
     for name,c in(('Nef12','knight'),('Ilsa','mage')): await tab('#hname',True); await K.type(name); await tab(f'.cls[data-k={c}]'); await K.press('Space'); await tab('#addb'); await K.press('Enter')
@@ -236,7 +250,7 @@ async def keys(pg,phone):
     await tab('#startb'); await K.press('Enter'); S=await state(pg); h=S['heroes'][0]; cur=[h['x'],h['y']]; assert S['phase']=='play' and await at()=='cv' and await shown(); await titles()
     assert (await said())=='Nef12, knight, 38 of 38 HP, chosen.' and 'The party descends' in await said('log'),await said()
     # walk. Up and down go straight, and nothing scrolls the page on a wide screen
-    f=node("const S=%s,h=S.heroes[0],P=L.paths(S,h);let b=0;P.d.forEach((d,i)=>{if(d>P.d[b]&&d<4&&L.canEnd(S,i%%W,i/W|0,h)){const T=JSON.parse(JSON.stringify(S));L.apply(T,'solo',{t:'move',h:h.id,x:i%%W,y:i/W|0});if(T.mode==='explore')b=i}});const v=L.vis(S),u=S.foes.find(f=>S.seen[I(f.x,f.y)]!=='1');console.log(JSON.stringify({c:[b%%W,b/W|0],d:P.d[b],u:[u.x,u.y]}))"%json.dumps(S))
+    f=await node("const S=%s,h=S.heroes[0],P=L.paths(S,h);let b=0;P.d.forEach((d,i)=>{if(d>P.d[b]&&d<4&&L.canEnd(S,i%%W,i/W|0,h)){const T=JSON.parse(JSON.stringify(S));L.apply(T,'solo',{t:'move',h:h.id,x:i%%W,y:i/W|0});if(T.mode==='explore')b=i}});const v=L.vis(S),u=S.foes.find(f=>S.seen[I(f.x,f.y)]!=='1');console.log(JSON.stringify({c:[b%%W,b/W|0],d:P.d[b],u:[u.x,u.y]}))"%json.dumps(S))
     y0=await pg.evaluate('scrollY'); await to(*f['u']); assert await said()=='Unseen.' and await pg.locator('#foe').is_hidden(),'an unseen hex must give nothing away'
     if phone: # the cursor stays in sight on a small screen
         s=await pg.evaluate("([x,y])=>{const c=document.querySelector('#cv').getBoundingClientRect(),m=document.querySelector('#mapw').getBoundingClientRect(),h=document.querySelector('.hint').getBoundingClientRect(),q=Math.sqrt(3),s=c.width/(1.8+q*26.5);const X=c.left+.9*s+s*q*(x+.5*(y&1))+s*q/2,Y=c.top+.9*s+s+1.5*s*y;return X>=m.left&&X<=m.right&&Y>=m.top&&Y<=h.top&&Y>=0&&Y<=innerHeight}",f['u']); assert s,'the cursor is out of sight'
@@ -245,9 +259,9 @@ async def keys(pg,phone):
     await pg.screenshot(path=f'/tmp/hexdelve-k1_{"mobile" if phone else "desktop"}.png'); await K.press('Home'); cur=[h['x'],h['y']]
     await to(*f['c']); n=f['d']; assert await said()==f'Floor. Can be reached in {n} step{"s" if n>1 else ""}.',await said(); await K.press('Enter'); h=(await state(pg))['heroes'][0]; assert [h['x'],h['y']]==f['c'],'Enter walks there'; assert 'chosen' in await said()
     # a fight: more things to look at, one of them a foe on a hex that was seen once but is out of sight
-    S=node("""const S=%s,m=L.mapOf(S),v=L.vis(S);const free=[...v].filter(i=>m.t[i]&&!S.heroes.some(h=>h.x===i%%W&&h.y===(i/W|0))&&!L.occupied(S,i%%W,i/W|0)),far=m.t.findIndex((t,i)=>t&&!v.has(i)),g=free.pop(),c=free.pop(),r=free.pop(),wall=[...v].find(i=>!m.t[i]);
+    S=await node("""const S=%s,m=L.mapOf(S),v=L.vis(S);const free=[...v].filter(i=>m.t[i]&&!S.heroes.some(h=>h.x===i%%W&&h.y===(i/W|0))&&!L.occupied(S,i%%W,i/W|0)),far=m.t.findIndex((t,i)=>t&&!v.has(i)),g=free.pop(),c=free.pop(),r=free.pop(),wall=[...v].find(i=>!m.t[i]);
       S.foes.push({id:'far',kind:'brute',x:far%%W,y:far/W|0,hp:30,mhp:30,dmg:1,arm:0,awake:false,g:2,st:{}},{id:'g',kind:'bat',el:'fast',x:g%%W,y:g/W|0,hp:9,mhp:12,dmg:1,arm:0,awake:true,g:1,st:{root:2}});S.loot=[{k:'chest',x:c%%W,y:c/W|0}];S.traps=[r];S.tf=S.seed+':'+S.floor;S.vault=S.haven=-1;
-      console.log(JSON.stringify({S,far,g,c,r,wall,pre:L.previewTxt(S,S.heroes[0],'strike',S.foes[0]),hurt:L.heroTakes(S.heroes[0],L.runeDmg(S))}))"""%json.dumps(fight())); D=S; S=D['S']; await fresh(S); h=S['heroes'][0]; cur=[h['x'],h['y']]; xy=lambda i:(i%26,i//26)
+      console.log(JSON.stringify({S,far,g,c,r,wall,pre:L.previewTxt(S,S.heroes[0],'strike',S.foes[0]),hurt:L.heroTakes(S.heroes[0],L.runeDmg(S))}))"""%json.dumps(await fight())); D=S; S=D['S']; await fresh(S); h=S['heroes'][0]; cur=[h['x'],h['y']]; xy=lambda i:(i%26,i//26)
     assert await at()=='cv' and await said()=='Brann, knight, 38 of 38 HP, chosen.'
     await to(*xy(D['far'])); t=await said(); assert t.startswith('Floor. Out of sight now.') and 'rute' not in t and await pg.locator('#foe').is_hidden(),t
     await to(*xy(D['g'])); t=await said(); assert t.startswith('Fast cave bat, elite, 9 of 12 HP. Rooted: can’t move for 2 turns.') and 'hex' in t,t; assert await pg.locator('#foe').is_visible(),'the card follows the cursor'
@@ -270,41 +284,71 @@ async def keys(pg,phone):
     # a click or a tap shows no cursor, the next key does, from there
     f=S['foes'][0]; b=await pg.evaluate("([x,y])=>{const c=document.querySelector('#cv');c.scrollIntoView({block:'center'});document.querySelector('#mapw').scrollTo(0,0);const r=c.getBoundingClientRect(),q=Math.sqrt(3),s=r.width/(1.8+q*26.5);return[r.left+.9*s+s*q*(x+.5*(y&1))+s*q/2,r.top+.9*s+s+1.5*s*y]}",[h['x'],h['y']])
     await (pg.touchscreen.tap(*b) if phone else pg.mouse.click(*b)); assert await at()=='cv' and not await shown(),'a click must not show the cursor'; old=await said(); await K.press('ArrowRight'); assert await shown() and await said()!=old
-    # numbers stand still when motion is unwelcome. The outermost pixels are left out: they are only half covered, so each repaint darkens them a little
-    look=lambda:pg.evaluate("()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>{const c=document.querySelector('#cv'),d=document.createElement('canvas');d.width=c.width-4;d.height=c.height-4;d.getContext('2d').drawImage(c,0,0);r(d.toDataURL())})))"); await pg.emulate_media(reduced_motion='reduce'); await pg.wait_for_timeout(1400); await K.press('1'); await K.press('Enter'); await pg.wait_for_timeout(150); a=await look(); await pg.wait_for_timeout(150); assert a==await look(),'numbers must not move'; await pg.wait_for_timeout(1300); assert a!=await look(),'and then go away'
+    # numbers stand still when motion is unwelcome, and go away after 1.3 s. The blow and both pictures happen inside the page. Should the machine still be too slow to look twice at one number, the blow is struck again
+    await pg.emulate_media(reduced_motion='reduce'); T=await state(pg); T['heroes'][0]['ap']=2
+    for _ in range(3):
+        await fresh(T); await K.press('1')
+        a,b,ms=await pg.evaluate("()=>new Promise(r=>{const c=document.querySelector('#cv'),shot=f=>setTimeout(()=>requestAnimationFrame(()=>requestAnimationFrame(()=>f(c.toDataURL()))),150),t0=performance.now();c.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));shot(a=>shot(b=>r([a,b,performance.now()-t0])))})")
+        if ms<1250: break
+    else: raise AssertionError(f'three blows, and never two pictures in time: {ms:.0f} ms')
+    assert a==b,'numbers must not move'; await pg.wait_for_timeout(1300); assert a!=await look(pg),'and then go away'
     # the last blow: the focus goes to the button, and the key held down does not press it
-    W=fight(); W['foes'][0].update(kind='warden',hp=1); await fresh(W); await K.press('1'); await K.down('Enter'); await K.down('Enter'); assert (await state(pg))['phase']=='won' and await at()=='ovb'; await K.up('Enter'); await pg.screenshot(path=f'/tmp/hexdelve-k4_{"mobile" if phone else "desktop"}.png'); await K.press('Enter'); assert (await state(pg))['phase']=='lobby' and await at()=='hname'
+    W=await fight(); W['foes'][0].update(kind='warden',hp=1); await fresh(W); await K.press('1'); await K.down('Enter'); await K.down('Enter'); assert (await state(pg))['phase']=='won' and await at()=='ovb'; await K.up('Enter'); await pg.screenshot(path=f'/tmp/hexdelve-k4_{"mobile" if phone else "desktop"}.png'); await K.press('Enter'); assert (await state(pg))['phase']=='lobby' and await at()=='hname'
 # What the keyboard layer must not do: lose a mouse player's card, turn another player's move into a step, or take typing for shortcuts
 async def manners(desk,pg):
-    F=foes(); S=F['S']; f=S['foes'][0]; await load(desk,json.dumps(S)); await desk.evaluate("scrollTo(0,0)"); await desk.click('[data-fk=skstrike]')
-    x,y=await desk.evaluate("([x,y])=>{const r=document.querySelector('#cv').getBoundingClientRect(),q=Math.sqrt(3),s=r.width/(1.8+q*26.5);return[r.left+.9*s+s*q*(x+.5*(y&1))+s*q/2,r.top+.9*s+s+1.5*s*y]}",[f['x'],f['y']]); await desk.mouse.click(x,y); await desk.wait_for_timeout(100)
+    F=await foes(); S=F['S']; f=S['foes'][0]; await load(desk,json.dumps(S)); await desk.evaluate("scrollTo(0,0)"); await desk.click('[data-fk=skstrike]')
+    x,y=await desk.evaluate("([x,y])=>{const r=document.querySelector('#cv').getBoundingClientRect(),q=Math.sqrt(3),s=r.width/(1.8+q*26.5);return[r.left+.9*s+s*q*(x+.5*(y&1))+s*q/2,r.top+.9*s+s+1.5*s*y]}",[f['x'],f['y']]); await desk.mouse.click(x,y); await settle(desk)
     hp=(await state(desk))['foes'][0]['hp']; assert hp<f['hp'] and await desk.locator('#foe').is_visible() and f'HP {hp}/' in await desk.text_content('#foe'),'a mouse player keeps the card after a blow'
-    S['phase']='won'; await load(desk,json.dumps(S)); await desk.evaluate("location.hash=''"); await desk.wait_for_timeout(100); await desk.click('#solo'); assert await desk.evaluate("()=>document.activeElement.id")=='ovb','the end screen takes the focus again'
+    S['phase']='won'; await load(desk,json.dumps(S)); await desk.evaluate("location.hash=''"); await desk.click('#solo'); assert await desk.evaluate("()=>document.activeElement.id")=='ovb','the end screen takes the focus again'
     on=lambda:pg.evaluate("()=>document.activeElement.dataset.fk||document.activeElement.id"); put=lambda T:pg.evaluate("s=>window.__set('g/abcde',s)",T); rev=0
-    async def push(T,**o): nonlocal rev; rev+=1; T={**json.loads(json.dumps(T)),**o,'rev':rev}; await put(T); await pg.wait_for_timeout(80)
-    W=fight(True); W['bag']=[{'id':'b1','slot':'armor','base':'Scale Mail','rar':0,'ilvl':1,'n':'Scale Mail','af':[],'st':{'arm':1}}]; at=[W['heroes'][0]['x'],W['heroes'][0]['y']]; where=lambda:pg.evaluate("()=>{const h=window.__get('g/abcde').heroes[0];return[h.x,h.y]}")
+    async def push(T,**o): nonlocal rev; rev+=1; T={**json.loads(json.dumps(T)),**o,'rev':rev}; await put(T); await settle(pg)
+    W=await fight(True); W['bag']=[{'id':'b1','slot':'armor','base':'Scale Mail','rar':0,'ilvl':1,'n':'Scale Mail','af':[],'st':{'arm':1}}]; at=[W['heroes'][0]['x'],W['heroes'][0]['y']]; where=lambda:pg.evaluate("()=>{const h=window.__get('g/abcde').heroes[0];return[h.x,h.y]}")
     for key in('ArrowLeft','ArrowRight','ArrowUp','ArrowDown'):
-        await push(W,mode='explore',round=0,foes=[]); await pg.evaluate("location.hash='party-abcde'"); await pg.wait_for_timeout(150); await pg.keyboard.press('Tab'); await pg.focus('#cv'); await pg.keyboard.press('Home'); await pg.keyboard.press(key); await pg.focus('[data-fk=eqb1]')
+        await push(W,mode='explore',round=0,foes=[]); await pg.evaluate("location.hash='party-abcde'"); await pg.wait_for_selector('[data-fk=eqb1]'); await settle(pg); await pg.keyboard.press('Tab'); await pg.focus('#cv'); await pg.keyboard.press('Home'); await pg.keyboard.press(key); await pg.focus('[data-fk=eqb1]')
         await push(W); assert await on()=='cv'; await pg.keyboard.press('Enter'); await pg.wait_for_timeout(150); assert await where()==at,'an Enter meant for a button that just went must not move the hero'
     await push(W,phase='lobby',foes=[],mode='explore'); await pg.focus('#hname'); await pg.keyboard.type('Ma'); await push(W); await pg.keyboard.type('e1f'); assert await on()=='cv' and await pg.locator('#actions [aria-pressed=true]').count()==0,'the rest of a name is no shortcut'
+# The map covers its canvas to the last device pixel, so painting it again and again leaves every pixel as the first paint did
+async def edges(open_):# sizes at which the last rows really ended inside a pixel, one for each ratio
+    S=json.dumps(await fight())
+    for w,r in((1280,1),(1320,1.25),(1111,1.5),(1280,2),(375,3)):
+        pg=await open_(viewport={'width':w,'height':800},device_scale_factor=r); await load(pg,S)
+        # A map that is sized anew starts on an empty canvas. The page paints it at once, and as its observer is the older one, ours then sees the first paint. Twenty more follow
+        d=await pg.evaluate("""async()=>{const c=document.querySelector('#cv'),box=document.querySelector('#mapw'),frame=()=>new Promise(r=>requestAnimationFrame(r)),px=()=>new Uint32Array(c.getContext('2d').getImageData(0,0,c.width,c.height).data.buffer);
+          box.style.width=box.clientWidth-40+'px';const a=await new Promise(r=>new ResizeObserver((_,o)=>{o.disconnect();r(px())}).observe(box));
+          for(let i=0;i<20;i++){document.dispatchEvent(new Event('visibilitychange'));await frame();await frame()}
+          const b=px(),rows={};let thin=0;for(let i=0;i<b.length;i++){if(b[i]>>>24<255)thin++;if(b[i]!==a[i]){const y=i/c.width|0;rows[y]=(rows[y]||0)+1}}return{size:[c.width,c.height],changed:rows,thin}}""")
+        assert not d['changed'],f'painting again changes the map at width {w}, ratio {r}: {d}'; assert d['thin']==0,f'see-through pixels at width {w}, ratio {r}: {d}'; await pg.context.close()
+async def narrow(phone):
+    for id in('home','lobby'):
+        await phone.evaluate("()=>localStorage.clear()"); await phone.goto(PAGE); await settle(phone)
+        if id=='lobby': await phone.tap('#solo'); await phone.tap('#addb')
+        assert await phone.locator('#'+id).is_visible() and await wide(phone)<=0,id+' scrolls sideways at 375px'; await phone.screenshot(path=f'/tmp/hexdelve-s7_{id}_mobile.png',full_page=True)
+DESK=dict(viewport={'width':1280,'height':860}); PHONE=dict(viewport={'width':375,'height':780},has_touch=True,is_mobile=True); SMALL=dict(viewport={'width':375,'height':780})
+# Each section: what it runs, and the pages it gets. The slow ones first
+SECTIONS={'keyboard':(keys,DESK,False),'keyboard, phone':(keys,PHONE,True),'map caches':(caches,DESK,DESK),'map edges':(edges,'open'),'loot':(loot,DESK,False),'loot, 375px':(loot,SMALL,True),'manners':(manners,DESK,dict(DESK,mock=MOCK)),'level-up':(level,DESK,False),'level-up, phone':(level,PHONE,True),
+  'combat':(combat,DESK,False),'combat, phone':(combat,PHONE,True),'foe card':(inspector,DESK,False),'foe card, phone':(inspector,PHONE,True),'floors':(themes,DESK,False),'floors, phone':(themes,PHONE,True),'opening':(opening,DESK),'online':(online,dict(DESK,mock=MOCK)),'odd saves':(oddsaves,DESK),'stairs':(stairs,DESK),'home and lobby, 375px':(narrow,PHONE)}
 async def main():
-    t0=time.time(); errs=[]
+    t0=time.time(); errs=[]; bad=[]; pick=sys.argv[1:] or list(SECTIONS); gate=asyncio.Semaphore(6)
     async with async_playwright() as p:
         b=await p.chromium.launch()
         async def page(mock=None,**o):
-            pg=await (await b.new_context(**o)).new_page(); pg.set_default_timeout(5000); pg.on('pageerror',lambda e:errs.append(str(e)))
+            pg=await (await b.new_context(**o)).new_page(); pg.set_default_timeout(20000); pg.on('pageerror',lambda e:errs.append(str(e)))
             pg.on('console',lambda m:errs.append('console: '+m.text+' '+(m.location or {}).get('url','')) if m.type=='error' and 'fonts.g' not in (m.location or {}).get('url','') else None)
             await pg.route('**/fonts.googleapis.com/**',lambda r:r.abort()); await pg.add_init_script(DICE); await pg.goto('about:blank')
             if mock: await pg.add_init_script(mock)
-            await pg.goto(PAGE); await pg.wait_for_timeout(200); return pg
-        side=asyncio.gather(keys(await page(viewport={'width':1280,'height':860}),False),keys(await page(viewport={'width':375,'height':780},has_touch=True,is_mobile=True),True))# runs beside the rest to save time
-        desk=await page(viewport={'width':1280,'height':860}); phone=await page(viewport={'width':375,'height':780},has_touch=True,is_mobile=True)
-        await opening(desk); print('opening ok'); await combat(desk,False); await combat(phone,True); print('combat ok'); await stairs(desk); print('floor 2 ok'); await level(desk,False); await level(phone,True); print('level-up ok'); await themes(desk,False); await themes(phone,True); print('floors ok'); await caches(desk,await page(viewport={'width':1280,'height':860})); print('map caches ok'); await inspector(desk,False); await inspector(phone,True); print('foe card ok')
-        for id in('home','lobby'):
-            await phone.evaluate("()=>localStorage.clear()"); await phone.goto(PAGE); await phone.wait_for_timeout(150)
-            if id=='lobby': await phone.tap('#solo'); await phone.tap('#addb')
-            assert await phone.locator('#'+id).is_visible() and await wide(phone)<=0,id+' scrolls sideways at 375px'; await phone.screenshot(path=f'/tmp/hexdelve-s7_{id}_mobile.png',full_page=True)
-        await online(await page(MOCK,viewport={'width':1280,'height':860})); print('online ok'); await manners(desk,await page(MOCK,viewport={'width':1280,'height':860})); print('manners ok'); await loot(desk); await side; print('keyboard ok'); await b.close()
-    assert not errs,'page errors: '+'; '.join(dict.fromkeys(errs))
-    print(f'PASS: no page errors, {time.time()-t0:.0f} s')
+            await pg.goto(PAGE); await settle(pg); return pg
+        async def one(n):
+            async with gate:
+                t=time.time(); f,*args=SECTIONS[n]; pgs=[]
+                try:
+                    for k,a in enumerate(args):
+                        if a=='open': args[k]=page
+                        elif isinstance(a,dict): args[k]=await page(**a); pgs.append(args[k])
+                    await f(*args); print(f'ok  {n} ({time.time()-t:.0f} s)',flush=True)
+                except Exception as e: bad.append(n); print(f'FAIL {n}: {type(e).__name__} {str(e)[:700]}\n'+''.join(traceback.format_tb(e.__traceback__)[1:4])[:1500],flush=True)
+                for pg in pgs: await pg.context.close()
+        await asyncio.gather(*[one(n) for n in pick]); await b.close()
+    if errs: print('FAIL page errors: '+'; '.join(dict.fromkeys(errs)))
+    if bad or errs: sys.exit('FAIL: '+', '.join(bad or ['page errors']))
+    print(f'PASS: {len(pick)} sections, no page errors, {time.time()-t0:.0f} s')
 asyncio.run(main())

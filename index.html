@@ -755,7 +755,9 @@ function hexPath(g,cx,cy,s){g.beginPath();for(let i=0;i<6;i++){const a=Math.PI/1
 function sizeCanvas(cv,s){const G=geo(s),dpr=window.devicePixelRatio||1;cv.width=Math.round(G.w*dpr);cv.height=Math.round(G.h*dpr);cv.style.width=G.w+'px';cv.style.height=G.h+'px';return G}
 // The map is drawn in layers, so a moving pointer only repaints what is under it: the floor, lit hexes and marks for the pointer, then everything standing on the floor, then floating numbers
 function penOf(cv,G){const g=cv.getContext('2d'),dpr=cv.width/G.w;g.setTransform(dpr,0,0,dpr,0,0);g.imageSmoothingEnabled=false;return g}
-function drawFloor(g,G,S,o){const s=G.s,m=mapOf(S),all=!!o.all,V=o.vis||new Set(),K=LOOK[themeOf(S.floor)],q=s*.11,busy=new Set([...S.loot.map(l=>I(l.x,l.y)),...S.traps]),tint=new Map();for(const [n,c] of[[S.vault,'rgba(244,197,66,.13)'],[S.haven,'rgba(170,215,255,.14)']])if(m.rooms[n])m.rooms[n].cells.forEach(([x,y])=>tint.set(I(x,y),c));g.fillStyle='#0d0a18';g.fillRect(0,0,G.w,G.h);
+function drawFloor(g,G,S,o){const s=G.s,m=mapOf(S),all=!!o.all,V=o.vis||new Set(),K=LOOK[themeOf(S.floor)],q=s*.11,busy=new Set([...S.loot.map(l=>I(l.x,l.y)),...S.traps]),tint=new Map();for(const [n,c] of[[S.vault,'rgba(244,197,66,.13)'],[S.haven,'rgba(170,215,255,.14)']])if(m.rooms[n])m.rooms[n].cells.forEach(([x,y])=>tint.set(I(x,y),c));
+  // The background covers whole device pixels. G.w and G.h end inside the last ones, which would leave that row see-through
+  g.save();g.resetTransform();g.fillStyle='#0d0a18';g.fillRect(0,0,g.canvas.width,g.canvas.height);g.restore();
   for(let y=0;y<H;y++)for(let x=0;x<W;x++){const i=I(x,y);if(!all&&S.seen[i]!=='1'&&!V.has(i))continue;const [cx,cy]=G.c(x,y);
     if(m.t[i]){hexPath(g,cx,cy,s*.98);g.fillStyle=K.floor[(i*7+x*3+y)%4];g.fill();if(tint.has(i)){g.fillStyle=tint.get(i);g.fill()}g.strokeStyle=K.line;g.lineWidth=1;g.stroke();const d=busy.has(i)?-1:mark(S,i,9);if(d>=0)glyph(g,K.deco[d],K.inks,cx,cy+s*.15,q);if(S.traps.includes(i)){hexPath(g,cx,cy,s*.8);g.fillStyle='#4a1712';g.fill();g.strokeStyle='#ff8a3c';g.lineWidth=Math.max(1.5,s*.07);g.setLineDash([s*.3,s*.14]);g.stroke();g.setLineDash([]);glyph(g,RUNE,{r:'#ffb04d'},cx,cy,s*.13)}}
     else{const edge=nb(x,y).some(([a,b])=>m.t[I(a,b)]);if(!edge)continue;hexPath(g,cx,cy,s);g.fillStyle=K.side;g.fill();hexPath(g,cx,cy-s*.25,s*.8);g.fillStyle=K.top;g.fill();const d=mark(S,i,22);if(d>=0)glyph(g,K.wall[d],K.inks,cx,cy-s*.25,q)}
@@ -993,7 +995,8 @@ function marks(){if(hover<0||S.phase!=='play')return{};const h=selHero(),x=hover
 const inView=f=>!!f&&f.hp>0&&view().has(I(f.x,f.y));
 function cardFoe(){if(!S||S.phase!=='play')return null;const f=hover>=0&&!touch&&foeAt(S,hover%W,(hover/W)|0);return inView(f)?f:S.foes.find(x=>x.id===pinned&&inView(x))||null}
 const area=memo(()=>[S,skillSel?null:cardFoe()],()=>{const f=cardFoe();if(!f||skillSel)return null;return{hit:threat(S,f).hit.filter(i=>S.seen[i]==='1')}});
-function paint(){if(!S||S.phase==='lobby'||!G||$('#game').hidden)return;const g=penOf($('#cv'),G);g.drawImage(ground(),0,0,G.w,G.h);drawMarks(g,G,{hl:lit(),area:area(),...marks()});g.drawImage(units(),0,0,G.w,G.h);if(onMap()&&cur>=0&&S.phase==='play')drawCursor(g,G,cur);drawFx(g,G,floats)}
+// Layers are copied pixel for pixel. The ground has no see-through pixel, so nothing of the last paint is left to build up
+function paint(){if(!S||S.phase==='lobby'||!G||$('#game').hidden)return;const g=penOf($('#cv'),G),lay=c=>{g.save();g.resetTransform();g.drawImage(c,0,0);g.restore()};lay(ground());drawMarks(g,G,{hl:lit(),area:area(),...marks()});lay(units());if(onMap()&&cur>=0&&S.phase==='play')drawCursor(g,G,cur);drawFx(g,G,floats)}
 // At most one paint a frame, and none while the tab is hidden
 let raf=0;function redraw(){if(!raf&&!document.hidden)raf=requestAnimationFrame(now=>{raf=0;floats=floats.filter(f=>now-f.t0<1300);paint();if(floats.length)redraw()})}
 document.addEventListener('visibilitychange',redraw);
