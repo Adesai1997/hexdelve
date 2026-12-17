@@ -47,3 +47,14 @@ Clear defects found that night were fixed at once (0e3482f, 812fdd7). These are 
 26. A foe standing unseen on explored floor leaves a gap in the lit hexes, which gives it away.
 27. On very slow connections (over a second per call) with three players acting at once, about a quarter to a third of the clicks end in "nothing was saved, try again". Waiting longer before giving up would help.
 28. Once the player who started a party is gone for good, nobody can remove the heroes others left behind there. Starting a new party is the way round it.
+
+## Found on the night of 2026-12-16 (proposals, not asked for by Alan)
+Clear defects found that night were fixed at once (c285fc0, 1f22e80). These are product choices: wait for Alan's word.
+29. Fairer turns for three or more busy players. Waiting players would ask for a turn with a short note in a new document of the party database, `lk/<code>-w`. Built and tested on the mock on branch goodnight/2026-12-16-turn-notes, not shipped, as it makes the page write a new kind of document. A plain pause is live instead, with nearly the same numbers, so it is only worth it if online play still feels unfair.
+30. Skills that can do nothing still cost AP and cooldown: Prayer with everyone healthy, Frost nova with no foe in reach, Mend on a healthy hero. Grey them out, refuse them, or leave it?
+31. An area skill fires at an empty hex when a partner kills the target first. Refuse it when no foe is left there?
+32. Cooldowns stand still while a hero is down. Let them run on?
+33. A hero revived in the middle of a round has no AP, yet the round waits for that player to end their turn.
+34. Going home from a finished online run takes the party off "Your parties", though the heroes stay in it and may be in the next run.
+35. Above about 1.1 seconds a call, every online action asks for the lease twice, so it takes about 7 seconds. Remembering the longer lease would halve that, but a page closed halfway would then hold the others up for longer. Goes with 27.
+36. The log says who was hit, not for how much. Screen readers now hear the health that is left.

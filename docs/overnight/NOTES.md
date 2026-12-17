@@ -55,6 +55,13 @@ Cloud sessions do not share a home folder, so the notes and the profile live her
 - behind() runs before every solo action and may swap S for the newer run in storage. blank, kept and inStore tell it which run may be replaced.
 - A log line whose k starts with h is a removed hero's id, not a colour. startRun keeps those lines, and roster() uses them to tell the player. No other log kind may start with h.
 - S.solo is set by startSolo alone. It is what allows giving up a run, so party data must never bring it in (migrate drops it).
+- enemyPhase and intent both play the round through foesAct, so a foe card can't drift from the real turn. Keep it that way.
+- Double taps: twice() (same spot, any button), doubled() (party room), tapC (same hex on the map) and gaveWay() (the map came up under the finger). Keep them separate; one guard for the whole page broke five test sections.
+- A button that panels rebuild needs a data-fk: focus and a press cut in two by an update are both found again by it.
+- Online turns: after a few quick saves change() pauses so that others find a gap (streak, theirs, mates). Whoever waits stands back for up to 0.4 s at first, so a handover takes a little longer than a second.
+- The page writes g/<code> and lk/<code> only. A new kind of document in the live database needs Alan's word.
+- The mock in tests/online.py starts its random numbers over on a reload, so the page hands out old action ids again. Use some up after a reload, or actions count as already done.
+- In UI tests, stop(pg) holds the page's clock, so a double tap does not depend on the machine's load.
 - Read the clock for the ledger. Do not estimate times.
 
 ## Git rules (Alan's standing rules, from his git-sync skill)
