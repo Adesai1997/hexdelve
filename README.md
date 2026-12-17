@@ -13,13 +13,13 @@ Turn-based co-op dungeon crawler on a hex grid for up to six heroes, built as a 
 node tests/all.js              # every suite below side by side, about 70 s on two cores. Name suites to run only those: node tests/all.js rules ui_smoke
 node tests/sim.js 12          # bot-plays 72 runs; fails on exceptions, two living units on one hex, runs that never end, or an odd win rate
 node tests/loot.js             # loot rules: seeded generation, caps, equip round trips, old saves, hostile actions
-node tests/rules.js            # fallen heroes, resting foes, solo rules, giving up a solo run, who may remove whose hero, End turn question, who may end a round, elites, intents, damage previews
+node tests/rules.js            # fallen heroes, resting foes, solo rules, giving up a solo run, who may remove whose hero, End turn question, who may end a round, elites, foe cards against the real enemy turn, damage previews
 node tests/upgrades.js         # level-up choices: offers, effects, queue across floors, old saves
 node tests/floors.js           # themes, poison and fire, vaults, havens, runes, and maps that never change for a seed
 node tests/saves.js            # real saves of every shipped version load unchanged and play on; fails when a saved state changes shape without a new save version
 node tests/odd.js              # odd or hostile party data, thousands of mutated saves, names with odd characters, and skill texts against what the skills do
-python3 tests/online.py       # two or three browsers on one mocked party database: leases, late writes, errors, offline, players who leave, heroes taken out of the party room, the way back into a party, one player in two tabs, a phone that sleeps
-python3 tests/ui_smoke.py     # headless Chromium: lobby, moves, combat, stairs, loot, foe card, level-ups, keyboard only play, a mocked online party, 375px, the map following the hero, scrollbars, resuming a saved run, giving one up, one run in two tabs, repainting at five pixel ratios; fails on page errors. Name sections to run only those
+python3 tests/online.py       # two or three browsers on one mocked party database: leases, late writes, errors, offline, players who leave, heroes taken out of the party room, the way back into a party, leaving while a save is in doubt, one player in two tabs, a phone that sleeps
+python3 tests/ui_smoke.py     # headless Chromium: lobby, moves, combat, stairs, loot, foe card, level-ups, keyboard only play, a mocked online party, 375px, the map following the hero, scrollbars, resuming a saved run, giving one up, one run in two tabs, double taps, a turned phone, repainting at five pixel ratios; fails on page errors. Name sections to run only those
 ```
 
 New suites in `tests/` are picked up by `all.js`. Helper files there must be added to its `HELPERS`.

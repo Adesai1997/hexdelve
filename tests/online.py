@@ -115,7 +115,7 @@ class Mine:
     def __getattr__(s,k): return getattr(NOW.get(),k)
     def __setattr__(s,k,v): setattr(NOW.get(),k,v)
 st=Mine()
-def moves(st,pg): pg.on('framenavigated',lambda f:[st.unsub(pg,x['id']) for x in list(st.subs) if x['page']==pg] if f.url.split('#')[0]!=getattr(pg,'at','') else setattr(pg,'at',f.url.split('#')[0]))
+def moves(st,pg): pg.on('request',lambda r:[st.unsub(pg,x['id']) for x in list(st.subs) if x['page']==pg] if r.is_navigation_request() else None)# a page that loads anew has no listeners left. A new #hash is no such thing
 async def second(pg,who):# one more tab in the same browser, so the same player
     p=await pg.context.new_page(); p.who=who; p.set_default_timeout(15000); p.on('pageerror',lambda e:errs.append(f'{who}: {e}')); return p
 async def anew(pg): p=await second(pg,pg.who); await pg.close(); await p.set_viewport_size(pg.viewport_size); return p# the page closed, and later opened again
@@ -363,7 +363,7 @@ async def goodbye():
     async def again(): await join('bye22',b); await b.tap('#addb'); await until(lambda:len(D('bye22')['heroes'])==2,'bob adds a hero'); await idle(b)
     await again(); st.fault('bob','set','throw',code='quota_exceeded'); await b.tap('#leave'); await toast(b,'You left, but your heroes are still in party BYE22.'); await home(b); await b.screenshot(path='/tmp/hexdelve-o5_left_mobile.png'); assert len(D('bye22')['heroes'])==2 and await backs(b)==['Go back to BYE22'] and await b.text_content('#where')=='Co-op dungeon crawl','the way back stays open'
     # another player has the lease for a moment. Who presses again meanwhile does not leave the heroes behind, and is told what is going on
-    await quiet_soon(b); await join('bye22',b); st.leases['lk/bye22']=('ghost',time.time()+1.6); await b.tap('#leave'); assert 'Leaving the party' in await net(b); await asyncio.sleep(1); assert await b.locator('#lobby').is_visible() and await net(b)!=''; await b.tap('#leave'); await home(b); await quiet(b); assert names('bye22')==['Brann'],'an impatient press must not abandon the hero'
+    await quiet_soon(b); await join('bye22',b); st.leases['lk/bye22']=('ghost',time.time()+1.6); await b.evaluate('()=>{window.__said=[]}'); await b.tap('#leave'); await sees(b,'Leaving the party'); await asyncio.sleep(1); assert await b.locator('#lobby').is_visible() and await net(b)!=''; await b.tap('#leave'); await home(b); await quiet(b); assert names('bye22')==['Brann'],'an impatient press must not abandon the hero'
     # what is still being saved comes first: a hero just added goes along, one just removed is gone, and a run just begun keeps them
     await join('bye22',b); st.fault('bob','set','slow',wait=1); await b.tap('#addb'); await b.tap('#leave'); assert await b.locator('#lobby').is_visible(); await home(b); await quiet(b); await asyncio.sleep(.5); assert names('bye22')==['Brann'] and await backs(b)==[],'a hero just added must not stay behind'
     await again(); st.fault('bob','set','slow',wait=.6); await b.tap('.hc .x'); await b.tap('#leave'); await home(b); await quiet(b); assert names('bye22')==['Brann']
@@ -459,7 +459,74 @@ async def wayback():
     for k in('null','never'): u=await browser_page('bob',use=k); await u.add_init_script("localStorage.setItem('hexdelve-parties',JSON.stringify([{c:'okay1',id:'solo',t:Date.now(),h:['h1']},{c:'okay1',id:'bob',t:Date.now(),h:['h1']}]))"); await u.goto(URL); await asyncio.sleep(.3); assert await backs(u)==[]; await u.context.close()
     u=await browser_page('bob'); await u.add_init_script("Object.defineProperty(window,'localStorage',{get(){throw new DOMException('no','SecurityError')}})"); await u.goto(URL); await online(u); await room('part6',R,u); await u.click('.brand'); await home(u); assert await backs(u)==[]; await join('part6',u); await u.click('#leave'); await home(u); await until(lambda:names('part6')==['Brann'],'leaving works all the same'); await u.context.close(); await b.context.close()
 
-CASES={'flow':flow,'together':together,'leases':leases,'late write':lambda:late(False),'late write, writer gone':lambda:late(True),'errors':errors,'silence':silence,'mute':mute,'offline':offline,'access':access,'waiting':waiting,'two tabs':tabs,'asleep':asleep,'patience':patience,'leaving':goodbye,'taken out':taken,'confirmed':confirmed,'way back':wayback}
+# A hero was added and the connection dropped at once, so the page does not know of the hero. Leaving takes it along, or says what it can't know
+async def doubted():
+    async def case(c,back):
+        b=await browser_page('bob'); await room(c,[TWO[0]],b); st.fault('bob','set','lost'); st.unsub(b,next(x['id'] for x in st.subs if x['page']==b and '/' in x['path'])); await b.click('#addb')
+        await until(lambda:len(D(c)['heroes'])==2,'the hero is saved'); st.down.add('bob'); await b.evaluate("()=>window.__skip(14000)"); await toast(b,'The connection dropped while saving'); assert len((await S(b))['heroes'])==1; await b.evaluate("()=>{document.querySelector('#toast').hidden=true}")
+        if back: st.down.clear(); await b.click('#leave'); await home(b); await quiet(b); assert names(c)==['Brann'],'the hero must not stay behind'
+        else: await b.click('#leave'); await asyncio.sleep(.1); assert await b.locator('#lobby').is_visible(); await b.evaluate("()=>window.__skip(2600)"); await b.click('#leave'); await home(b); await toast(b,'your heroes may still be in party '+c.upper()); st.down.clear()
+        await b.context.close()
+    await case('doub1',True); await case('doub2',False)
+    # it was not saved, and a look at the store shows that: nothing left to ask for, so leaving is at once
+    b=await browser_page('bob'); await room('doub3',[TWO[0]],b); await b.evaluate("()=>{const t=setTimeout;window.setTimeout=(f,ms,...k)=>t(f,ms===3000?500:ms,...k)}"); st.fault('bob','set','throw',times=99); n=len(st.calls); await b.click('#addb'); await until(lambda:any(x[1:3]==('bob','set') for x in st.calls[n:]),'a try'); await b.evaluate("()=>window.__skip(14900)"); await toast(b,'The connection dropped while saving')
+    n=len(st.calls); await until(lambda:any(x[1:3]==('bob','get') for x in st.calls[n:]),'the look'); await asyncio.sleep(.3); await until(lambda:not st.open.get('bob'),'calls still open'); n=len(st.calls); await b.click('#leave'); await home(b); await quiet_soon(b); assert len(st.calls)==n and names('doub3')==['Brann']; await b.context.close()
+# The lists on the first screen change under the pointer and the focus
+async def lists():
+    a,c=await browser_page('ann'),await browser_page('cat'); await room('list1',TWO,a,created=int(time.time()*1000)); await c.goto(URL); join_=c.locator('#open button'); await until(join_.count,'the list'); txt=lambda x:until(lambda:c.evaluate("x=>document.querySelector('#open').textContent.includes(x)",x),x); at=lambda:c.evaluate("()=>{const a=document.activeElement;return a.closest('.orow')?a.closest('.orow').textContent.slice(0,5)+a.textContent:a.id}")
+    async def add(n): await a.click('#addb'); await until(lambda:len(D('list1')['heroes'])==n,'added'); await idle(a); await txt(f'{n} of 6 heroes')
+    await join_.scroll_into_view_if_needed(); r=await join_.bounding_box(); await c.mouse.move(r['x']+20,r['y']+20); await c.mouse.down(); await add(3); await c.mouse.up(); await until(lambda:c.locator('#lobby').is_visible(),'a click on Join must count when the row changes halfway'); await c.click('#leave'); await home(c); await until(join_.count,'the list')
+    await c.keyboard.press('Tab'); await join_.focus(); await asyncio.sleep(.4); await add(4); assert await at()=='LIST1Join','the focus must stay'; st.put('g/list2',dict(D('list1'),created=D('list1')['created']+1)); await txt('LIST2'); assert await at()=='LIST1Join' and await c.locator('#open b').all_text_contents()==['LIST2','LIST1']
+    st.put('g/list1',dict(D('list1'),phase='play')); await until(lambda:_is(join_.count(),1),'the run has begun'); assert await at()=='solo'; await c.context.close(); await a.context.close()
+    # "Your parties", while another tab of the same player is in one of them
+    b=await browser_page('bob'); d=await second(b,'bob'); await room('mine1',TWO,b); await room('mine2',TWO,b); await d.goto(URL); both=lambda *x:until(lambda:_is(backs(d),['Go back to '+y for y in x]),x); await both('MINE2','MINE1'); now=lambda:d.evaluate("()=>document.activeElement.textContent"); await d.bring_to_front(); await d.keyboard.press('Tab'); await d.focus('#mine .orow:nth-child(2) button'); await d.evaluate("()=>{window.n=0;new MutationObserver(m=>n+=m.length).observe(document.querySelector('#mine'),{childList:true,subtree:true})}")
+    old=await d.evaluate("()=>localStorage.getItem('hexdelve-parties')"); await b.evaluate("()=>T.act({t:'add',cls:'mage',name:''}).then(()=>T.act({t:'rm',id:T.S().heroes[2].id}))"); await until(lambda:d.evaluate("x=>localStorage.getItem('hexdelve-parties')!==x",old),'saved'); await asyncio.sleep(.3); assert await now()=='Go back to MINE1','the focus must stay'
+    await d.evaluate("()=>{n=0}"); await b.evaluate("()=>localStorage.setItem('hexdelve-parties',localStorage.getItem('hexdelve-parties')+' ')"); await asyncio.sleep(.2); assert await d.evaluate('n')==0,'nothing new, nothing redrawn'
+    await join('mine1',b); await both('MINE1','MINE2'); assert await now()=='Go back to MINE1','the button has moved, with the focus'; await b.evaluate("()=>T.act({t:'leave'})"); await both('MINE2'); assert await d.evaluate("()=>document.activeElement.id")=='solo'; await b.context.close()
+# A double click in the party room counts once, also when the first click is saved before the second comes. Keys are as fast as they like
+async def twofold():
+    a=await browser_page('ann'); R=[['knight','A1','ann'],['mage','A2','ann'],['rogue','B1','bob']]; n=lambda:a.locator('.hc').count()
+    async def fast(q): await a.evaluate("async q=>{const c=()=>document.querySelector(q).dispatchEvent(new MouseEvent('click',{detail:1,bubbles:true,cancelable:true}));c();while(T.busy())await new Promise(r=>setTimeout(r,5));c()}",q); await idle(a)
+    async def keys():
+        await a.focus('#hname')
+        for x in('K1','K2'): await a.keyboard.type(x); await a.keyboard.press('Enter'); await until(lambda:a.evaluate("x=>!T.busy()&&T.S().heroes.some(h=>h.name===x)&&!document.querySelector('#hname').value",x),x+', typed quickly')
+    await a.goto(URL+'#solo'); await a.click('#addb',click_count=2); assert await n()==1,'one hero for a double click'; await asyncio.sleep(.45); await a.click('#addb'); await keys(); assert await n()==4; await a.locator('.hc .x').first.dblclick(); assert await n()==3,'one hero less for a double click'
+    # two quick taps far from each other are two taps
+    await asyncio.sleep(.45); await a.evaluate("()=>{for(const y of[300,120])[...document.querySelectorAll('.hc .x')].pop().dispatchEvent(new PointerEvent('click',{detail:1,clientX:300,clientY:y,pointerType:'touch',bubbles:true,cancelable:true}))}"); assert await n()==1,'both taps count'
+    for _ in'ab': await asyncio.sleep(.45); await a.click('#addb')
+    assert await n()==3
+    for _ in'ab': await a.locator('.hc .x').first.focus(); await a.keyboard.press('Enter')
+    assert await n()==1,'keys are not held back'
+    await asyncio.sleep(.45); await room('twof1',R,a); await fast('.hc .x'); assert names('twof1')==['A2','B1']; await fast('#addb'); assert len(names('twof1'))==3; await keys(); d=await converged('twof1',a); assert names('twof1')[3:]==['K1','K2']
+    # two heroes with one id: the one that was clicked goes, and nobody else's is asked about
+    s=await room('twof2',R,a); s['heroes'][2]['id']=s['heroes'][0]['id']; s['rev']+=1; st.put('g/twof2',s); seen=lambda:until(lambda:a.evaluate("r=>T.S().rev===r",D('twof2')['rev']),'the new state'); await seen(); x=a.locator('.hc',has_text='B1').locator('.x'); await asyncio.sleep(.45); await x.focus(); await a.keyboard.press('Enter'); assert await a.locator('.hc.ask').all_text_contents()==['B1Tap × again to remove×'] and await x.evaluate("e=>e===document.activeElement"); await asyncio.sleep(.45); await a.keyboard.press('Enter'); await until(lambda:len(names('twof2'))==2,'removed'); assert names('twof2')==['A1','A2'],'the wrong hero was removed'
+    # an action from an older page names no player
+    s=dict(s,rev=D('twof2')['rev']+1,f=D('twof2')['f']); st.put('g/twof2',s); await seen(); await a.evaluate("id=>T.act({t:'rm',id})",s['heroes'][0]['id']); assert names('twof2')==['A2','B1']; assert not await a.evaluate("id=>T.act({t:'rm',id,o:'zed'})",s['heroes'][1]['id']); await a.context.close()
+# Taken out, and the line that says so is gone from the log by the time the player is back
+async def faded():
+    b=await browser_page('bob'); GONE='Your heroes are no longer in this party.'; list_=lambda:b.evaluate("()=>JSON.parse(localStorage.getItem('hexdelve-parties')||'[]').map(p=>p.c)")
+    async def ann(c,js): st.put('g/'+c,await node("const S=%s,out=()=>L.apply(S,'ann',{t:'rm',id:S.heroes.find(h=>h.owner==='bob').id}),go=()=>L.apply(S,'ann',{t:'start'}),talk=()=>{for(let i=0;i<45;i++)S.log.push({t:'x'+i,k:''});S.log=S.log.slice(-40)};%s;S.rev++;S.did=['zz'];S.fx=[];console.log(JSON.stringify(S))"%(json.dumps(D(c)),js)))
+    async def visit(c,js): await room(c,TWO,b); await b.evaluate("()=>{location.hash=''}"); await home(b); await ann(c,js); await join(c,b); await until(lambda:_without(c),'the list is put right')
+    async def _without(c): return c not in await list_()
+    hint=lambda:b.text_content('#hint'); lout=b.locator('#lout')
+    await visit('fade1','out();go();talk()'); t=await hint(); assert t.startswith(GONE+' You’re watching'),t; assert GONE in await b.evaluate("()=>new Promise(r=>setTimeout(()=>r(document.querySelector('#saylog').textContent),200))")
+    # told once, and not at all to a player who comes back to the run later
+    await b.reload(); await until(lambda:b.locator('#game').is_visible(),'again'); await converged('fade1',b); assert GONE not in await hint()
+    # a whole run went by, and the party is back in its room. A new hero ends the matter
+    await visit('fade2',"out();go();S.phase='lost';L.apply(S,'ann',{t:'lobby'})"); assert await lout.text_content()==GONE+' You can add heroes again.' and await lout.is_visible(); await b.click('#addb'); await until(lambda:len(names('fade2'))==2,'added'); await idle(b); assert await lout.is_hidden()
+    # a whole run went by and the next has begun, so the log is short and the line is gone all the same
+    await visit('fade7',"out();go();S.phase='lost';L.apply(S,'ann',{t:'lobby'});go()"); assert len(D('fade7')['log'])<20 and (await hint()).startswith(GONE)
+    # the player wanted to leave, but the heroes stayed, as they were told. Taken out after that is no leaving
+    await room('fade8',TWO,b,seed=5); st.fault('bob','set','throw',code='quota_exceeded'); await b.click('#leave'); await home(b); assert 'are still in party FADE8' in await b.text_content('#toast'); await ann('fade8','out();go();talk()'); await join('fade8',b); await until(lambda:_without('fade8'),'the list is put right'); assert (await hint()).startswith(GONE)
+    # the page was open but asleep meanwhile
+    await room('fade3',TWO,b); await ann('fade3','out();go();talk()'); await converged('fade3',b); assert (await hint()).startswith(GONE)
+    # the line is still there, or the player left by themselves, in a room where a run was before: in one of two tabs, or with a page closed too early to see it through
+    await visit('fade4','out();go()'); assert GONE not in await hint() and 'taken out of the party' in await hint()
+    await room('fade5',TWO,b,seed=5); d=await second(b,'bob'); await join('fade5',d); await b.locator('.hc .x').click(); await until(lambda:names('fade5')==['Brann'],'removed'); await converged('fade5',b,d); assert await d.locator('#lout').is_hidden() and await lout.is_hidden() and 'fade5' not in await list_()
+    await room('fade6',TWO,b,seed=5); st.fault('bob','set','slow',wait=.5); await b.click('#leave'); await until(lambda:st.writing.get(('bob','g/fade6')),'the write is sent'); b=await anew(b); lout=b.locator('#lout'); await until(lambda:names('fade6')==['Brann'],'left'); await b.goto(URL); await b.click('#mine .orow:has-text("FADE6") button'); await until(lambda:b.locator('#lobby').is_visible(),'open'); await converged('fade6',b); assert await lout.is_hidden() and 'fade6' not in await list_()
+    await b.context.close()
+
+CASES={'flow':flow,'together':together,'leases':leases,'late write':lambda:late(False),'late write, writer gone':lambda:late(True),'errors':errors,'silence':silence,'mute':mute,'offline':offline,'access':access,'waiting':waiting,'two tabs':tabs,'asleep':asleep,'patience':patience,'leaving':goodbye,'taken out':taken,'confirmed':confirmed,'way back':wayback,'in doubt':doubted,'lists':lists,'double click':twofold,'line gone':faded}
 async def main():
     global B; t0=time.time(); pick=sys.argv[1:] or list(CASES); bad=[]; gate=asyncio.Semaphore(3)
     async def one(n):

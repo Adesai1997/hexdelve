@@ -10,12 +10,18 @@ async def settle(pg): await pg.evaluate("()=>new Promise(r=>requestAnimationFram
 async def until(f,what,t=15):
     e=time.time()+t
     while not await f(): assert time.time()<e,'timed out: '+what; await asyncio.sleep(.03)
-# The page tells a double tap by its clock. stop() freezes it, soon() moves it on to where a slow second tap would come, and tick() lets it run again, so it is the same on any machine
+# The page tells a double tap by its clock. stop() freezes it, soon() moves it on to where a slow second tap would come, later() to where a tap of its own would, and tick() lets it run again, so it is the same on any machine
+# anew(): what comes next is not the second half of what came before. Scripts bring two far buttons under the pointer faster than any hand
+async def anew(pg): await pg.evaluate("()=>document.body.click()")
 async def stop(pg): await pg.evaluate("()=>{const t=performance.now();performance.now=()=>t}")
 async def soon(pg): await pg.evaluate("()=>{const t=performance.now()+300;performance.now=()=>t}")
-async def tick(pg): await pg.evaluate("()=>{delete performance.now}")
+async def later(pg): await pg.evaluate("()=>{const t=performance.now()+500;performance.now=()=>t}")
+async def tick(pg): await pg.evaluate("()=>{delete performance.now}"); await anew(pg)
 # The same dice on every run
 DICE="(()=>{let a=20261217;Math.random=()=>{a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}})()"
+# The lowest contrast of any text or placeholder in what q finds, with see-through layers worked in
+async def contrast(pg,q): return await pg.evaluate("""q=>{const P=c=>{const m=c.match(/[\\d.]+/g).map(Number);return m.length<4?[...m,1]:m},mix=(a,b)=>[0,1,2].map(i=>a[i]*a[3]+b[i]*(1-a[3])),L=c=>c.reduce((s,v,i)=>{v/=255;return s+[.2126,.7152,.0722][i]*(v<=.04045?v/12.92:((v+.055)/1.055)**2.4)},0);
+  return Math.min(...[...document.querySelectorAll(q)].flatMap(t=>[t,...t.querySelectorAll('*')]).filter(e=>e.placeholder||[...e.childNodes].some(n=>n.nodeType===3&&n.data.trim())).map(e=>{const w=e.placeholder?getComputedStyle(e,'::placeholder'):null,up=[];for(let p=e;p;p=p.parentElement)up.unshift(getComputedStyle(p));let bg=[0,0,0],o=w?+w.opacity:1;for(const c of up){bg=mix(P(c.backgroundColor),bg);o*=+c.opacity}const f=P((w||up[up.length-1]).color),a=L(mix([...f.slice(0,3),f[3]*o],bg)),b=L(bg);return(Math.max(a,b)+.05)/(Math.min(a,b)+.05)}))}""",q)
 # Just enough of the platform for online play: one document store, and player 'me'
 MOCK="""(()=>{const D={},subs={},snap=k=>({exists:!!D[k],data:()=>D[k],metadata:{fromCache:false}});window.__set=(k,v)=>{D[k]=v;(subs[k]||[]).forEach(f=>f(snap(k)))};window.__get=k=>D[k];
 const db={doc:k=>({get:async()=>snap(k),set:async v=>window.__set(k,JSON.parse(JSON.stringify(v))),onSnapshot:f=>{(subs[k]=subs[k]||[]).push(f);setTimeout(()=>f(snap(k)),5);return()=>{subs[k]=subs[k].filter(x=>x!==f)}},acquire:async()=>({acquired:true})}),collection:()=>({where:()=>({orderBy:()=>({limit:()=>({onSnapshot:f=>{f({docs:[]});return()=>{}}})})})})};
@@ -30,7 +36,7 @@ async def save(geared=False,v1=False):
       console.log(JSON.stringify({S,c}))"""%(str(geared).lower(),str(v1).lower()))
 async def load(pg,raw):
     await pg.evaluate("s=>localStorage.setItem('hexdelve-solo',s)",raw); await pg.reload(); await settle(pg)
-    if not await pg.locator('#home').is_hidden(): await pg.click('#solo')
+    if not await pg.locator('#home').is_hidden(): await pg.click('#solo'); await anew(pg)
     await settle(pg)
 async def click_cell(pg,x,y):
     await pg.locator('#cv').scroll_into_view_if_needed(); b=await pg.locator('#cv').bounding_box(); q=math.sqrt(3); s=b['width']/(1.8+q*26.5)
@@ -54,7 +60,7 @@ async def loot(pg,narrow):
     await pg.click('#find [data-fk=close]'); await pg.screenshot(path=f'/tmp/hexdelve-loot3_{tag}.png',full_page=True)
     assert await pg.locator('#bag [data-fk=eqb0]').is_disabled() and 'can’t use this' in await pg.text_content('#bag'),'class note missing'
     n=len((await state(pg))['bag']); await pg.click('#bag [data-fk=eqb1]'); S=await state(pg); assert S['heroes'][0]['eq']['armor']['id']=='b1' and len(S['bag'])==n
-    await stop(pg); await pg.click('#bag [data-fk=drb3]'); assert len((await state(pg))['bag'])==n
+    await anew(pg); await stop(pg); await pg.click('#bag [data-fk=drb3]'); assert len((await state(pg))['bag'])==n
     await soon(pg); await pg.click('#bag [data-fk=drb3]'); assert len((await state(pg))['bag'])==n,'a double tap must not drop'
     await tick(pg); await pg.wait_for_timeout(450); await pg.click('#bag [data-fk=drb3]'); assert len((await state(pg))['bag'])==n-1
     await pg.click('#selcard [data-fk=offarmor]'); S=await state(pg); assert S['heroes'][0]['eq']['armor'] is None and len(S['bag'])==n
@@ -91,6 +97,7 @@ async def fight(other=False):
 async def combat(pg,touch):
     tag='mobile' if touch else 'desktop'; press=(lambda q:pg.tap(q)) if touch else (lambda q:pg.click(q)); S=await fight(); f=S['foes'][0]; body=S['heroes'][2]; await load(pg,json.dumps(S)); fk=lambda:pg.evaluate("()=>document.activeElement.dataset.fk||''")
     ask=lambda:pg.locator('#endq').count()
+    c=await contrast(pg,'.prow.dn'); assert c>=4.5,f'a fallen hero in the list: {c:.2f}'; assert await pg.evaluate("()=>{const c=q=>getComputedStyle(document.querySelector(q)).color;return c('.prow.dn')!==c('.prow:not(.dn)')}"),'the fallen look different'
     # attack through the UI
     await press('[data-fk=skstrike]'); await click_cell(pg,f['x'],f['y']); T=await state(pg); assert T['foes'][0]['hp']==83 and T['heroes'][0]['ap']==1,'Strike must land'; assert 'AP 1/2' in await pg.text_content('#selcard')
     # the question: asked once, says who, and a double tap is not an answer
@@ -302,6 +309,8 @@ async def manners(desk,pg):
     x,y=await desk.evaluate("([x,y])=>{const r=document.querySelector('#cv').getBoundingClientRect(),q=Math.sqrt(3),s=r.width/(1.8+q*26.5);return[r.left+.9*s+s*q*(x+.5*(y&1))+s*q/2,r.top+.9*s+s+1.5*s*y]}",[f['x'],f['y']]); await desk.mouse.click(x,y); await settle(desk)
     hp=(await state(desk))['foes'][0]['hp']; assert hp<f['hp'] and await desk.locator('#foe').is_visible() and f'HP {hp}/' in await desk.text_content('#foe'),'a mouse player keeps the card after a blow'
     S['phase']='won'; await load(desk,json.dumps(S)); await desk.evaluate("location.hash=''"); await desk.click('#solo'); assert await desk.evaluate("()=>document.activeElement.id")=='ovb','the end screen takes the focus again'
+    W=await fight(); await load(desk,json.dumps(W)); await desk.click('.brand'); await settle(desk); assert await desk.locator('#home').is_visible()
+    for k in'?3n': await desk.keyboard.press(k); await settle(desk); assert await state(desk)==W and await desk.locator('#home').is_visible(),k+' must not reach the run behind the start page'
     on=lambda:pg.evaluate("()=>document.activeElement.dataset.fk||document.activeElement.id"); put=lambda T:pg.evaluate("s=>window.__set('g/abcde',s)",T); rev=0
     async def push(T,**o): nonlocal rev; rev+=1; T={**json.loads(json.dumps(T)),**o,'rev':rev}; await put(T); await settle(pg)
     W=await fight(True); W['bag']=[{'id':'b1','slot':'armor','base':'Scale Mail','rar':0,'ilvl':1,'n':'Scale Mail','af':[],'st':{'arm':1}}]; at=[W['heroes'][0]['x'],W['heroes'][0]['y']]; where=lambda:pg.evaluate("()=>{const h=window.__get('g/abcde').heroes[0];return[h.x,h.y]}")
@@ -324,7 +333,7 @@ async def narrow(phone):
     for id in('home','lobby'):
         await phone.evaluate("()=>localStorage.clear()"); await phone.goto(PAGE); await settle(phone)
         if id=='lobby': await phone.tap('#solo'); await phone.tap('#addb')
-        assert await phone.locator('#'+id).is_visible() and await wide(phone)<=0,id+' scrolls sideways at 375px'; await phone.screenshot(path=f'/tmp/hexdelve-s7_{id}_mobile.png',full_page=True)
+        assert await phone.locator('#'+id).is_visible() and await wide(phone)<=0,id+' scrolls sideways at 375px'; c=await contrast(phone,f'#{id} input'); assert c>=4.5,f'placeholder in {id}: {c:.2f}'; await phone.screenshot(path=f'/tmp/hexdelve-s7_{id}_mobile.png',full_page=True)
 # The map box shows the chosen hero by itself, and leaves the map alone while the player looks around. Two heroes at either end of a floor without foes, one of them beside the stairs, and a floor 2 that starts at the other end
 async def ends(other=False):
     return await node("""const other=%s,S=L.newState('solo','solo');S.solo=true;for(const c of['knight','mage'])L.apply(S,'solo',{t:'add',cls:c,name:c});L.apply(S,'solo',{t:'start'});
@@ -359,6 +368,49 @@ async def camera(pg,wide_):
         if not c: continue
         n+=1; y=await p.evaluate('scrollY'); await p.touchscreen.tap(*c[2:]); await settle(p); assert at(await state(p))==tuple(c[:2]); await p.touchscreen.tap(*c[2:]); await settle(p); assert at(await state(p))==tuple(c[:2]),'a double tap at the top edge must not walk twice'; assert await p.evaluate('scrollY')==y,'a step must not scroll the page'
     assert n,'no hex at the top edge could be tried'
+# A double click or tap does what one does, also when something else has come to lie under its second half. Keys and later clicks are not held back
+async def doubles(pg,phone):
+    async def twice(p,q=None,at=None):
+        if q: b=p.locator(q); await b.scroll_into_view_if_needed(); b=await b.bounding_box(); at=[b['x']+b['width']/2,b['y']+b['height']/2]
+        await stop(p)
+        if p is pg: await p.mouse.click(*at,click_count=2)
+        else: await p.touchscreen.tap(*at); await soon(p); await p.touchscreen.tap(*at)
+        await settle(p); return at
+    for p in(pg,phone):
+        # gear: worn and taken off once
+        S=(await save(geared=True))['S']; worn=lambda T:[(T['heroes'][0]['eq'][s] or {}).get('id') for s in('weapon','armor','trinket')]
+        for q,want in(('eqb1',['w0','b1','w2']),('eqb2',['b2','w1','w2']),('offweapon',[None,'w1','w2']),('offarmor',['w0',None,'w2'])):
+            await load(p,json.dumps(S)); await twice(p,f'[data-fk={q}]'); assert worn(await state(p))==want,f'{q} twice: {worn(await state(p))}'
+        await p.focus('[data-fk=eqb1]'); await p.keyboard.press('Enter'); assert worn(await state(p))==['w0','b1','w2'],'a key need not wait'
+        # a skill: picked and kept, put away by a click of its own
+        await load(p,json.dumps(await fight())); on=lambda:p.locator('[data-fk=skstrike]').get_attribute('aria-pressed'); at=await twice(p,'[data-fk=skstrike]'); assert await on()=='true','a double click must leave the skill picked'
+        await later(p); await p.mouse.click(*at); assert await on()=='false','a later click puts it away'
+    # the map behind a panel or a screen that closes. First the hexes that lie under a button, then a dungeon where the hero could walk to one of them
+    await pg.set_viewport_size({'width':1280,'height':720}); under=lambda b:pg.evaluate("b=>{const r=document.querySelector('#cv').getBoundingClientRect(),k=Math.sqrt(3),s=r.width/(1.8+k*26.5),o=[];for(let y=0;y<18;y++)for(let x=0;x<26;x++){const X=r.left+.9*s+s*k*(x+.5*(y&1))+s*k/2,Y=r.top+.9*s+s+1.5*s*y;if(X>b.x+4&&X<b.x+b.width-4&&Y>b.y+4&&Y<b.y+b.height-4)o.push([x,y,X,Y])}return o}",b); place=lambda S:(S['heroes'][0]['x'],S['heroes'][0]['y'])
+    S=(await save())['S']; S['heroes'][0].update(lvl=2,pick=['tough','power','bash'])
+    q='#lvl [data-fk=uppower]'
+    await load(pg,json.dumps(S)); await pg.click('.side [data-fk=lvl]'); cs=await under(await pg.locator(q).bounding_box()); assert cs,'no hex under '+q
+    D=await node("const S=%s,h=S.heroes[0];let c;for(let k=1;!c&&k<3000;k++){S.seed=S.lseed=S.useed=k;L.populate(S);S.foes=[];S.traps=[];S.loot=[];S.mode='explore';S.seen='1'.repeat(W*H);const P=L.paths(S,h);c=%s.find(([x,y])=>P.d[I(x,y)]>0&&L.canEnd(S,x,y,h))}console.log(JSON.stringify({S,c}))"%(json.dumps(S),json.dumps(cs)))
+    await load(pg,json.dumps(D['S'])); await pg.click('.side [data-fk=lvl]'); await later(pg); await twice(pg,at=D['c'][2:]); assert await pg.locator('#lvl').is_hidden() and place(await state(pg))==place(D['S']),q+' twice must not walk the hero off'
+    await later(pg); await pg.mouse.click(*D['c'][2:]); assert place(await state(pg))==tuple(D['c'][:2]),'a later click walks there'
+    # the same when the dungeon takes the place of the party room, which is one column here, so that its button lies where a run begins
+    await pg.set_viewport_size({'width':850,'height':860})
+    async def room(): await pg.evaluate("()=>localStorage.clear()"); await pg.goto('about:blank'); await pg.goto(PAGE); await pg.click('#solo'); await pg.click('#addb'); await pg.evaluate("()=>{document.body.style.paddingBottom='600px';document.querySelector('#startb').scrollIntoView({block:'center'})}"); return await pg.locator('#startb').bounding_box()
+    b=await room(); await pg.click('#startb'); await settle(pg); cs=await under(b); assert cs,f'no hex under the start button: {b}'
+    D=await node("const R=L.newState('solo','solo');let o;R.solo=true;L.apply(R,'solo',{t:'add',cls:'knight',name:''});for(let k=0;!o&&k<3000;k++){L.Math.random=()=>(k+.5)/1e9;const S=JSON.parse(JSON.stringify(R));L.apply(S,'solo',{t:'start'});const h=S.heroes[0],P=L.paths(S,h),c=S.mode==='explore'&&%s.find(([x,y])=>P.d[I(x,y)]>0&&L.canEnd(S,x,y,h));if(c)o={k,c,at:[h.x,h.y]}}console.log(JSON.stringify(o))"%json.dumps(cs))
+    await room(); await pg.evaluate("v=>{Math.random=()=>v}",(D['k']+.5)/1e9); await later(pg); await twice(pg,at=D['c'][2:])
+    S=await state(pg); assert S['seed']==D['k'] and await pg.locator('#game').is_visible() and list(place(S))==D['at'],'a double click on Enter the dungeon must not walk the hero off'
+    await later(pg); await pg.mouse.click(*D['c'][2:]); assert list(place(await state(pg)))==D['c'][:2],'a later click walks there'
+# A phone that is turned in a fight still shows the chosen hero. The page stays where it is, and so does the map when only the address bar comes or goes
+async def turned(pg):
+    S=await node("const S=%s,c=L.mapOf(S).rooms.flatMap(r=>r.cells).sort((a,b)=>b[1]-a[1])[0],h=S.heroes[0];S.foes[0].x=h.x;S.foes[0].y=h.y;[h.x,h.y]=c;console.log(JSON.stringify(S))"%json.dumps(await fight())); h=S['heroes'][0]
+    for keys_ in(False,True):
+        await pg.set_viewport_size({'width':375,'height':667}); await load(pg,json.dumps(S)); assert await seen(pg,h['x'],h['y'])
+        if keys_: await pg.keyboard.press('Tab'); await pg.focus('#cv')
+        await pan(pg,0,0); here=await box(pg); await pg.set_viewport_size({'width':375,'height':610}); await settle(pg); assert await box(pg)==here and not await seen(pg,h['x'],h['y']),'the address bar must not move the map'
+        await pg.evaluate("scrollTo(0,30)"); await pg.set_viewport_size({'width':667,'height':375}); await settle(pg); assert await seen(pg,h['x'],h['y']),'the hero is out of sight once the phone is turned'; assert await pg.evaluate('scrollY')==30,'the page must stay where it is'; await pg.screenshot(path='/tmp/hexdelve-c5_turned.png')
+    # a window made a little narrower leaves the map where the player has put it
+    await pg.set_viewport_size({'width':375,'height':667}); await load(pg,json.dumps(S)); await pan(pg,0,0); here=await box(pg); await pg.set_viewport_size({'width':374,'height':667}); await settle(pg); assert await box(pg)==here and not await seen(pg,h['x'],h['y']),'the map must stay where the player has put it'
 # A run that starts out of sight, in phone landscape. Every screen opens at its top
 async def tops(pg):
     y=lambda:pg.evaluate('scrollY'); down=lambda:pg.evaluate('scrollTo(0,9999)'); k=await node("let k=1;for(;;k++){const r=L.getMap(k,1).rooms[0];if(r.y>=11)break}console.log(k)")
@@ -367,6 +419,9 @@ async def tops(pg):
     await pg.screenshot(path='/tmp/hexdelve-c3_start_landscape.png'); assert await seen(pg,S['heroes'][0]['x'],S['heroes'][0]['y']),'the hero is out of sight at the start'
     S['phase']='won'; await load(pg,json.dumps(S)); await down(); await pg.tap('#ovb'); await settle(pg); assert await pg.locator('#lobby').is_visible() and await y()==0; await down(); await pg.tap('#leave'); await settle(pg); assert await pg.locator('#home').is_visible() and await y()==0
     await down(); await pg.go_back(); await settle(pg); assert await pg.locator('#lobby').is_visible() and await y()==0,'back opens the party room at its top'
+    # the end screen in a window too short for it: everything can be scrolled to
+    await pg.set_viewport_size({'width':320,'height':256}); await load(pg,json.dumps({**S,'phase':'lost'})); await pg.screenshot(path='/tmp/hexdelve-c4_end_short.png')
+    for q,to in(('#ovt',0),('#ovb',9999)): b=await pg.evaluate("([q,to])=>{document.querySelector('#over').scrollTo(0,to);const r=document.querySelector(q).getBoundingClientRect();return[r.top,r.bottom]}",[q,to]); assert b[0]>=0 and b[1]<=256,f'{q} is cut off: {b}'
 # With others in the party: their steps and other news leave the map where it is, also while my own step is on its way
 async def company(pg):
     F=await ends(True); S=F['S']; me,you=S['heroes']; put=lambda:pg.evaluate("s=>window.__set('g/abcde',s)",S); n=await node("const S=%s,m=L.mapOf(S);console.log(JSON.stringify(m.rooms[m.rooms.length-1].cells[0]))"%json.dumps(S))
@@ -431,7 +486,7 @@ async def tabs(pg):
     # saved by a page newer than this one can read: one action is refused, a double tap counts as one, and then the player may go on. A run that is only broken, or whose count is no number, stands in nobody's way
     pin=pg.locator('[data-fk=skhold]'); d=await state(pg); hold=lambda o:put({**o,'heroes':[{**h,'ap':2,'cd':{}} for h in o['heroes']]})
     async def ready(): await hold({**S,'rev':20}); await pg.reload(); await settle(pg); assert await pin.is_enabled()
-    await ready(); n={**S,'rev':30,'v':99,'phase':'camp'}; await put(n); await pin.click(); await told(NEWER,'a run this page cannot read'); assert await state(pg)==n; await pin.click(); assert await state(pg)==n,'a double tap'; await pg.wait_for_timeout(450); await pin.click(); assert (await state(pg))['rev']==21,'it must never block for good'
+    await ready(); n={**S,'rev':30,'v':99,'phase':'camp'}; await put(n); await pin.dblclick(); await told(NEWER,'a run this page cannot read'); assert await state(pg)==n,'a double tap'; await pg.wait_for_timeout(450); await pin.click(); assert (await state(pg))['rev']==21,'it must never block for good'
     for what,o in(('broken',{'rev':30,'phase':'camp'}),('newer, odd rev',{'rev':'30','v':99,'phase':'camp'}),('odd rev',{'rev':'30'})):
         await ready(); await pg.evaluate("()=>{document.querySelector('#toast').hidden=true}"); await put({**S,**o}); await pin.click(); assert (await state(pg))['rev']==21 and await toast.is_hidden(),what
     # the chest the other tab has opened does not open here a second time
@@ -477,7 +532,7 @@ BLOCKED="Object.defineProperty(window,'localStorage',{get(){throw new DOMExcepti
 DESK=dict(viewport={'width':1280,'height':860}); PHONE=dict(viewport={'width':375,'height':780},has_touch=True,is_mobile=True); SMALL=dict(viewport={'width':375,'height':780}); LOW=dict(viewport={'width':375,'height':667},has_touch=True,is_mobile=True); FLAT=dict(LOW,viewport={'width':667,'height':375})
 # Each section: what it runs, and the pages it gets. The slow ones first
 SECTIONS={'keyboard':(keys,DESK,False),'keyboard, phone':(keys,PHONE,True),'map caches':(caches,DESK,DESK),'map edges':(edges,'open'),'loot':(loot,DESK,False),'loot, 375px':(loot,SMALL,True),'manners':(manners,DESK,dict(DESK,mock=MOCK)),'level-up':(level,DESK,False),'level-up, phone':(level,PHONE,True),
-  'combat':(combat,DESK,False),'combat, phone':(combat,PHONE,True),'foe card':(inspector,DESK,False),'foe card, phone':(inspector,PHONE,True),'floors':(themes,DESK,False),'floors, phone':(themes,PHONE,True),'opening':(opening,DESK),'online':(online,dict(DESK,mock=MOCK)),'map follows':(camera,LOW,FLAT),'map follows, online':(company,dict(LOW,mock=MOCK)),'screens open at the top':(tops,FLAT),'scrollbars':(bars,'open'),'giving up':(giveup,DESK,False),'giving up, phone':(giveup,LOW,True),'saved run':(saved,DESK,dict(DESK,mock=BLOCKED)),'one run, two tabs':(tabs,DESK),'odd saves':(oddsaves,DESK),'stairs':(stairs,DESK),'home and lobby, 375px':(narrow,PHONE)}
+  'combat':(combat,DESK,False),'combat, phone':(combat,PHONE,True),'foe card':(inspector,DESK,False),'foe card, phone':(inspector,PHONE,True),'floors':(themes,DESK,False),'floors, phone':(themes,PHONE,True),'opening':(opening,DESK),'online':(online,dict(DESK,mock=MOCK)),'map follows':(camera,LOW,FLAT),'map follows, online':(company,dict(LOW,mock=MOCK)),'screens open at the top':(tops,FLAT),'double taps':(doubles,DESK,LOW),'a turned phone':(turned,LOW),'scrollbars':(bars,'open'),'giving up':(giveup,DESK,False),'giving up, phone':(giveup,LOW,True),'saved run':(saved,DESK,dict(DESK,mock=BLOCKED)),'one run, two tabs':(tabs,DESK),'odd saves':(oddsaves,DESK),'stairs':(stairs,DESK),'home and lobby, 375px':(narrow,PHONE)}
 async def main():
     t0=time.time(); errs=[]; bad=[]; pick=sys.argv[1:] or list(SECTIONS); gate=asyncio.Semaphore(6)
     async with async_playwright() as p:

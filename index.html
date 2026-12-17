@@ -18,7 +18,7 @@ h2,#waitt{font-size:26px;margin:28px 0 12px}h3{font-size:18px;margin:18px 0 8px}
 .btn:hover{filter:brightness(1.08)}.btn:disabled{opacity:.45;cursor:not-allowed}
 .btn.ghost{background:transparent;color:var(--ink);border-color:var(--line)}.btn.big{font-size:18px;padding:12px 22px}
 :focus-visible{outline:3px solid var(--gold);outline-offset:2px}
-input{font:16px Inter,sans-serif;min-height:44px;padding:8px 12px;border-radius:10px;border:2px solid var(--line);background:var(--bg);color:var(--ink)}
+input{font:16px Inter,sans-serif;min-height:44px;padding:8px 12px;border-radius:10px;border:2px solid var(--line);background:var(--bg);color:var(--ink)}::placeholder{color:var(--mute);opacity:1}
 .note{color:var(--mute);font-size:14px}
 [hidden]{display:none!important}
 .vh{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
@@ -160,12 +160,12 @@ claude-header{display:block;background:var(--bg2);border-bottom:1px solid var(--
 .sk[aria-pressed=true]{border-color:var(--acc)}.sk:disabled{opacity:.4;cursor:not-allowed}
 .turn{overflow-wrap:anywhere;margin-top:14px;padding:12px;border-radius:12px;background:var(--bg);display:grid;gap:8px}
 .prow{display:grid;grid-template-columns:12px minmax(0,1fr) 70px;gap:8px;align-items:center;width:100%;min-height:44px;padding:6px;border:0;border-radius:8px;background:none;color:inherit;text-align:left;cursor:pointer;font:14px/1.55 Inter,sans-serif}
-.prow:hover,.prow.on{background:var(--bg3)}.prow>i{width:12px;height:12px;border-radius:50%}.prow.dn{opacity:.5}
+.prow:hover,.prow.on{background:var(--bg3)}.prow>i{width:12px;height:12px;border-radius:50%}.prow.dn{color:var(--mute)}.prow.dn>i{opacity:.4}
 .prow,.log{overflow-wrap:anywhere}
 .log{list-style:none;margin:0;padding:0;font-size:13px;color:var(--mute);max-height:240px;overflow:auto}
 .log li{padding:3px 0;border-bottom:1px solid var(--bg3)}.log .warn{color:var(--acc)}.log .loot{color:var(--gold)}.log .good{color:var(--ally)}.log .big{color:var(--ink);font-weight:600}.log .bad{color:var(--acc);font-weight:700}
-.over{position:fixed;inset:0;background:rgba(10,6,20,.8);display:grid;place-items:center;z-index:5;padding:20px}
-.ovc{background:var(--bg2);border:2px solid var(--gold);border-radius:18px;padding:28px;max-width:440px;text-align:center}
+.over{position:fixed;inset:0;background:rgba(10,6,20,.8);display:grid;overflow:auto;z-index:5;padding:20px}
+.ovc{margin:auto;background:var(--bg2);border:2px solid var(--gold);border-radius:18px;padding:28px;max-width:440px;text-align:center}
 .ovc h2{font-size:44px;margin:0 0 10px;color:var(--gold)}
 .toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:10px;font-weight:600;z-index:9;max-width:90vw}
 /* foe card */
@@ -183,7 +183,7 @@ claude-header{display:block;background:var(--bg2);border-bottom:1px solid var(--
 .ibtns{display:flex;gap:8px;margin-top:8px;flex-wrap:wrap}
 .btn.sm{font-size:14px;padding:6px 14px}
 .bagd{margin-top:18px}.bagd summary{font-family:var(--px);font-weight:700;font-size:18px;min-height:44px;display:flex;align-items:center;cursor:pointer}
-.bagd summary::before{content:'▸';width:20px}.bagd[open] summary::before{content:'▾'}
+.bagd summary::-webkit-details-marker{display:none}.bagd summary::before{content:'▸';width:20px}.bagd[open] summary::before{content:'▾'}
 .keys{display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px 14px;margin:8px 0 10px;font-size:14px}.keys dt{font-weight:600}.keys dd{margin:0;color:var(--mute)}
 .find{position:fixed;left:20px;bottom:20px;width:min(420px,calc(100vw - 40px));max-height:70vh;overflow:auto;z-index:4;background:var(--bg2);border:2px solid var(--gold);border-radius:14px;padding:16px;box-shadow:0 10px 40px rgba(0,0,0,.5)}
 .find h2{margin:0;color:var(--gold);font-size:20px}
@@ -556,12 +556,12 @@ function dropItem(S,uid,id){const i=S.bag.findIndex(b=>b.id===id);if(!idle(S)||i
 // Every point of damage goes through one of these two, so what the page foretells is what happens. n: damage before armor
 const foeTakes=(f,n)=>{let d=n-(f.arm||0);if(f.st.vuln)d=Math.ceil(d*1.5);return Math.max(1,d)};
 const heroTakes=(h,n)=>Math.max(1,n-h.arm-(h.st.guard?2:0));
-function hurt(S,h,d){h.hp-=d;fx(S,h.x,h.y,'-'+d,'#ff4f6d');if(h.hp<=0){h.hp=0;h.down=true;h.ap=0;h.mp=0;cure(h);log(S,`${h.name} falls!`,'bad')}}
+function hurt(S,h,d){h.hp-=d;fx(S,h.x,h.y,'-'+d,'#ff4f6d');if(h.hp<=0){h.hp=0;h.down=true;h.ap=0;h.mp=0;h.st={};log(S,`${h.name} falls!`,'bad')}}
 function slain(S,f,how){f.hp=0;log(S,`${foeName(f)} ${how}.`,'good');if(FO[f.kind].boss){S.phase='won';log(S,'The Bone Warden crumbles. The Depths are yours.','big')}else dropLoot(S,f.x,f.y,elite(f)?{q:1,min:1}:{p:.03*FO[f.kind].c});if(f.el==='explosive')burst(S,f)}
 // Foes first, then heroes. A foe caught in it may burst in turn. Each dies only once, so a chain always ends, and it stops at once when the boss falls: that is a win, whoever else lies there
 const blast=f=>Math.round(f.dmg*1.5);
 function burst(S,f){const n=blast(f),by=u=>hd(u.x,u.y,f.x,f.y)===1;fx(S,f.x,f.y,'burst','#f08a3c');log(S,`${foeName(f)} bursts.`,'warn');
-  for(const o of S.foes.filter(o=>o.hp>0&&by(o))){if(S.phase!=='play')return;if(o.hp<=0)continue;const d=foeTakes(o,n);o.hp-=d;fx(S,o.x,o.y,'-'+d,'#ff4f6d');if(o.hp<=0)slain(S,o,'is caught in the blast')}
+  for(const o of S.foes.filter(o=>o.hp>0&&by(o))){if(S.phase!=='play')return;if(o.hp<=0)continue;if(!o.awake)wake(S,new Set([I(o.x,o.y)]));const d=foeTakes(o,n);o.hp-=d;fx(S,o.x,o.y,'-'+d,'#ff4f6d');if(o.hp<=0)slain(S,o,'is caught in the blast')}
   if(S.phase==='play')for(const h of live(S).filter(by))if(!h.down)hurt(S,h,heroTakes(h,n))}
 const flanks=(S,h,sk,t)=>sk.flank&&(S.heroes.length===1||S.heroes.some(o=>o!==h&&!o.down&&hd(o.x,o.y,t.x,t.y)===1))?sk.flank:0;
 // What a skill would do to a foe. crit: chance in percent. kills: 'yes', 'crit' (only with one) or ''
@@ -579,7 +579,7 @@ function ended(S){if(S.phase==='play'&&!live(S).length){S.phase='lost';log(S,'Th
 function cleanup(S){S.foes=S.foes.filter(f=>f.hp>0);if(!ended(S)&&S.mode==='combat'&&!S.foes.some(f=>f.awake))endCombat(S)}
 function pickup(S,h){const l=S.loot.find(o=>o.x===h.x&&o.y===h.y&&!o.used&&o.k!=='stairs');if(!l)return;l.used=true;
   if(l.k==='chest')openChest(S,h);
-  else{S.heroes.forEach(o=>{if(!o.down)o.hp=Math.min(o.mhp,o.hp+Math.ceil(o.mhp*.5))});log(S,`${h.name} touches the shrine. The party is restored.`,'loot');fx(S,h.x,h.y,'restored','#4fd1c5');rise(S,S.heroes.filter(o=>o.down),o=>o.mhp*.3)}}
+  else{S.heroes.forEach(o=>{if(!o.down)o.hp=Math.min(o.mhp,o.hp+Math.ceil(o.mhp*.5))});log(S,`${h.name} touches the shrine. It heals the party for half of max HP${S.heroes.some(o=>o.down)?' and lifts the fallen to 30%':''}.`,'loot');fx(S,h.x,h.y,'healed','#4fd1c5');rise(S,S.heroes.filter(o=>o.down),o=>o.mhp*.3)}}
 
 // Ways lead around runes: one can be the end of a walk, never a step on it
 function paths(S,h){const m=mapOf(S),lim=S.mode==='combat'?h.mp:999,d=new Int16Array(W*H).fill(-1),p=new Int32Array(W*H).fill(-1),s=I(h.x,h.y),q=[s];d[s]=0;
@@ -657,8 +657,8 @@ function stepToward(S,f,t){const m=mapOf(S),s=I(f.x,f.y),src=cellsWithin(t.x,t.y
   if(df[best]!==0){let k=runes.find(k=>src.includes(k));if(k==null&&best===s)k=runes.find(k=>dg[k]>=0&&dg[k]<dg[s]);if(k!=null)best=k}
   f.x=best%W;f.y=(best/W)|0}
 function attack(S,f,t){const b=FO[f.kind],hits=(b.boss?live(S).filter(h=>hd(h.x,h.y,f.x,f.y)===1):[t]).map(h=>({id:h.id,n:h.name,d:heroTakes(h,f.dmg),h}));
-  for(const x of hits){hurt(S,x.h,x.d);if(b.ail&&!x.h.down)ail(x.h,b.ail,b.ad,b.at)}
   log(S,`${foeName(f)} ${b.ail?b.ail==='burn'?'throws embers at':'puffs spores at':b.r>1?'shoots':b.boss?'cleaves':'hits'} ${hits.map(x=>x.n).join(', ')}.`);
+  for(const x of hits){hurt(S,x.h,x.d);if(b.ail&&!x.h.down)ail(x.h,b.ail,b.ad,b.at)}
   if(f.el==='vampiric'){const n=Math.min(f.mhp-f.hp,hits.reduce((a,x)=>a+x.d,0));if(n>0){f.hp+=n;fx(S,f.x,f.y,'+'+n,'#57b85a')}}
   return hits.map(x=>({id:x.id,n:x.n,d:x.d,down:x.h.down}))}
 const tick=f=>{if(f.st.root)f.st.root--;if(f.st.vuln)f.st.vuln--};
@@ -675,28 +675,30 @@ function foeTurn(S,f,near){const m=mapOf(S),b=FO[f.kind],o={k:'none',calls:0,hit
   const t=chooseTarget(S,f);
   if(t){o.k='go';o.at={id:t.id,n:t.name};if(!fcanHit(S,f,f.x,f.y,t)&&!f.st.root){stepToward(S,f,t);o.rune=spring(S,f)}if(fcanHit(S,f,f.x,f.y,t))o.hits=attack(S,f,t)}
   tick(f);return o}
-// What a foe would do if the round ended now and nobody acted before it: its real turn, played on a copy. x, y: where it would end up
-function intent(S,f){if(!f.awake)return{k:'asleep',calls:0,hits:[],x:f.x,y:f.y};const T=clone(S),g=T.foes[S.foes.indexOf(f)];ailing(T);const o=foeTurn(T,g,onGuard(T));return{...o,x:g.x,y:g.y}}
-// Hexes a foe can walk to this coming turn, and those it could then hit
-function threat(S,f){if(!f.awake||f.st.stun)return{go:[],hit:[]};const m=mapOf(S),w=foeSteps(S,f),go=f.st.root?[I(f.x,f.y)]:[...w.q,...w.runes],hit=new Set();for(const c of go)for(const k of seenFrom(m,c%W,(c/W)|0,FO[f.kind].r))if(m.t[k])hit.add(k);return{go,hit:[...hit]}}
+// What the heroes suffer and then the foes' turns, always in the order of S.foes, until the run is over. A foe woken on the way waits for the next round
+// last: stop after this foe and return what it did. Nothing comes back when it did not live to have its turn, or the run ended before
+function foesAct(S,last){ailing(S);if(ended(S))return;const near=onGuard(S);for(const f of S.foes.filter(f=>f.awake)){const o=f.hp>0?foeTurn(S,f,near):undefined;if(f===last)return o;if(ended(S))return}}
+// What a foe would do if the round ended now: its real turn, played on a copy after those of the foes before it. x, y: where it would end up
+function intent(S,f){if(!f.awake)return{k:'asleep',calls:0,hits:[],x:f.x,y:f.y};const T=clone(S),g=T.foes[S.foes.indexOf(f)],o=foesAct(T,g)||{k:'none',calls:0,hits:[]};return{...o,x:g.x,y:g.y}}
+// Hexes a foe can walk to this coming turn, and those it could then hit. Foes that can walk or die before it is their turn do not stand in its way, and the hex its card has it end on is always in: a hero who falls before its turn opens a way too
+function threat(S,f){if(!f.awake||f.st.stun)return{go:[],hit:[]};const m=mapOf(S),i=S.foes.indexOf(f),stays=(o,k)=>k>=i||!o.awake||(o.st.root||o.st.stun)&&!(o.st.poison&&o.hp<=o.st.pd),w=foeSteps({...S,foes:S.foes.filter(stays)},f),o=intent(S,f),go=f.st.root?[I(f.x,f.y)]:[...new Set([...w.q,...w.runes,I(o.x,o.y)])],hit=new Set();for(const c of go)for(const k of seenFrom(m,c%W,(c/W)|0,FO[f.kind].r))if(m.t[k])hit.add(k);return{go,hit:[...hit]}}
 // The same in words, for the page
 function effects(u){const s=u.st||{},o=[];
   if(s.stun)o.push('Stunned: loses its next '+(s.stun>1?turnsN(s.stun):'turn')+'.');if(s.root)o.push(`Rooted: can’t move for ${turnsN(s.root)}.`);if(s.poison)o.push(`Poisoned: ${s.pd||0} damage a turn, ${turnsN(s.poison)} left.`);if(s.burn)o.push(`On fire: ${s.bd||0} damage a turn, ${turnsN(s.burn)} left.`);if(s.vuln)o.push(`Doomed: takes 50% more damage from hits, ${turnsN(s.vuln)} left.`);
   if(s.guard)o.push('Guarding: +2 armor this round.');if(s.taunt)o.push('Taunting: foes within 5 go for this hero this round.');return o}
 const listN=a=>a.length<2?a.join(''):a.slice(0,-1).join(', ')+' and '+a[a.length-1];
 function intentTxt(S,f){const o=intent(S,f),far=o.x!==f.x||o.y!==f.y,n=o.at&&o.at.n,call=o.calls?'Likely to call up servants. ':'';
+  // Why it waits or cannot come closer stays unsaid, as the reason may be a foe out of sight
   switch(o.k){case'asleep':return'Asleep. It has not noticed you.';case'rest':return'Likely to lose track of you and settle down.';case'poison':return`Likely to die of poison before it acts${f.el==='explosive'?', and to burst':''}.`;case'stun':return'Stunned, so it loses its coming turn.';
     case'mend':{const w=S.foes.find(x=>x.id===o.w);return`Likely to mend ${w&&vis(S).has(I(w.x,w.y))?o.who:'a foe out of sight'} for ${o.n}.`}
-    case'go':if(!o.hits.length)return call+(f.st.root?`Likely to stay put: it is rooted and can’t reach ${n}.`:far?`Likely to ${o.rune?`cross a rune for ${o.rune} damage`:`move towards ${n}`}, but can’t attack this turn.`:`Likely to wait: its way to ${n} is blocked.`);
+    case'go':if(!o.hits.length)return call+(f.st.root?`Likely to stay put: it is rooted and can’t reach ${n}.`:far?`Likely to ${o.rune?`cross a rune for ${o.rune} damage`:`move towards ${n}`}, but can’t attack this turn.`:`Likely to wait: it can’t get any closer to ${n}.`);
       {const dn=o.hits.filter(x=>x.down);return`${call}Likely to ${o.rune?`cross a rune for ${o.rune} damage and attack`:far?'come and attack':'attack'} ${listN(o.hits.map(x=>`${x.n} for ${x.d}`))} damage${FO[f.kind].ail&&dn.length<o.hits.length?FO[f.kind].ail==='burn'?' and set them on fire':' and poison them':''}.${dn.length?` That would bring down ${listN(dn.map(x=>x.n))}.`:''}`}}
   return'Likely to wait.'}
 function previewTxt(S,h,id,f){const p=preview(S,h,id,f);if(!p)return'';const why=[p.flank&&`flank +${p.flank}`,f.arm&&`armor -${f.arm}`,f.st.vuln&&'doom +50%'].filter(Boolean).join(', ');
   let s=`${SK[id].n}: ${p.d} damage${why?` (${why})`:''}${p.crit?`, or ${p.max} with a crit (${p.crit}% chance)`:''}. ${p.kills==='yes'?'That kills it.':(p.kills?'A crit would kill it. ':'')+`Leaves it at ${f.hp-p.d} HP.`}`;
   if(p.kills&&f.el==='explosive'){const by=live(S).filter(o=>hd(o.x,o.y,f.x,f.y)===1);const then=p.kills==='crit'?'Its burst would then':'Its burst would';s+=by.length?` ${then} hit ${listN(by.map(o=>`${o.name} for ${heroTakes(o,blast(f))}`))}.`:` ${then} reach no hero.`}
   return s}
-function enemyPhase(S){log(S,`Enemy turn, round ${S.round}.`,'warn');ailing(S);if(ended(S))return;const near=onGuard(S);
-  for(const f of S.foes.slice()){if(f.hp<=0||!f.awake)continue;foeTurn(S,f,near);if(ended(S)){S.foes=S.foes.filter(f=>f.hp>0);return}}
-  S.foes=S.foes.filter(f=>f.hp>0);
+function enemyPhase(S){log(S,`Enemy turn, round ${S.round}.`,'warn');foesAct(S);S.foes=S.foes.filter(f=>f.hp>0);if(S.phase!=='play')return;
   if(!S.foes.some(f=>f.awake)){endCombat(S);return}
   S.round++;S.ready={};
   S.heroes.forEach(h=>{if(h.down){h.ap=0;h.mp=0;return}h.ap=apMax(S.heroes.length);h.mp=h.mv;for(const k in h.cd)if(--h.cd[k]<=0)delete h.cd[k];if(h.st.guard)h.st.guard--;if(h.st.taunt)h.st.taunt--});
@@ -710,7 +712,8 @@ const mayRemove=(S,uid,h)=>h.owner===uid||!!uid&&S.by===uid;
 const spot=a=>Number.isInteger(a.x)&&Number.isInteger(a.y)&&inb(a.x,a.y);
 function step(S,uid,a){switch(a.t){
   case'add':if(S.phase!=='lobby'||S.heroes.length>=6||!has(CL,a.cls))return false;S.heroes.push(mkHero(uid,heroName(a.name,a.cls),a.cls));return true;
-  case'rm':{if(S.phase!=='lobby')return false;const i=S.heroes.findIndex(h=>h.id===a.id&&mayRemove(S,uid,h));if(i<0)return false;const h=S.heroes.splice(i,1)[0];
+  // o: the hero's player, as odd data may hold two heroes with one id. Older pages don't send it
+  case'rm':{if(S.phase!=='lobby')return false;const i=S.heroes.findIndex(h=>h.id===a.id&&(a.o==null||h.owner===a.o)&&mayRemove(S,uid,h));if(i<0)return false;const h=S.heroes.splice(i,1)[0];
     // The line is how the page of the hero's player knows that it was somebody else. It carries the hero's id, which starts with an h as no other kind of line does, and outlives the start of a run
     if(h.owner!==uid)log(S,`${h.name} was taken out of the party.`,h.id);return true}
   case'leave':if(S.phase!=='lobby'||!S.heroes.some(h=>h.owner===uid))return false;S.heroes=S.heroes.filter(h=>h.owner!==uid);return true;
@@ -856,13 +859,15 @@ const newLines=(a,b)=>{for(let k=0;;k++)if(a.slice(k).every((l,i)=>b[i]&&b[i].t=
 const who=()=>S&&S.solo?'solo':me;
 const mine=h=>h&&h.owner===who();
 
-let out=0;const told=new Set();// out: how many of this player's heroes somebody else has taken out of the party on screen, until they add one again. told: the ids of all those already counted
-const outTxt=()=>`Your ${out>1?out+' heroes were':'hero was'} taken out of the party by the player who started it.`;
+let out=0,met=false;const told=new Set();// out: how many of this player's heroes somebody else has taken out of the party on screen, until they add one again. -1: they are gone, and nothing says why. met: the store has confirmed a copy since the party was opened. told: the ids of all those already counted
+const outTxt=()=>out<0?'Your heroes are no longer in this party.':`Your ${out>1?out+' heroes were':'hero was'} taken out of the party by the player who started it.`;
 let kept=null,warned=false;// kept: the solo run, when it could not be saved
 // Which of this player's heroes are in T, compared with S, and with the list in storage, which knows those they had when they last closed the page. Returns true if some were taken out.
 // The line with the hero's id is proof enough, also in a copy from an earlier visit. Only a confirmed copy can show that no hero is left there
 function roster(T,fresh){const my=T.heroes.filter(h=>h.owner===me).map(h=>h.id),had=new Set([...ours().filter(p=>p.c===code).flatMap(p=>p.h),...fresh?[]:S.heroes.filter(mine).map(h=>h.id)]),gone=[...had].filter(i=>!my.includes(i)&&!told.has(i)&&T.log.some(l=>l.k===i));
-  if(fresh||my.some(i=>!S.heroes.some(h=>h.id===i)))out=0;if(gone.length){gone.forEach(i=>told.add(i));out+=gone.length;speak('',[outTxt()])}if(my.length||sure)remember(code,my);return gone.length>0}
+  // The line goes with a full log, and with the way back to the party room, as a run with another seed shows. So if one can have been lost since this page last looked, say that they are gone. Else they left by themselves
+  const lost=sure&&!leaving&&had.size&&!my.length&&(!met||fresh||S.seed!==T.seed)&&(T.log.length>39||T.phase==='lobby'&&T.seed!==1||ours().some(p=>p.c===code&&p.s&&p.s!==T.seed))&&T.did[T.did.length-1]!==lastDid&&!ours().some(p=>p.c===code&&p.left)&&!T.log.some(l=>had.has(l.k));if(sure)met=true;
+  if(fresh||my.some(i=>!S.heroes.some(h=>h.id===i)))out=0;if(gone.length){gone.forEach(i=>told.add(i));out=Math.max(out,0)+gone.length}if(lost)out=-1;if(lost||gone.length)speak('',[outTxt()]);if(my.length||sure)remember(code,my,!!leaving,T.seed);return lost||gone.length>0}
 // force: take T even if it is no newer than what is on screen. stored: T comes from storage, so it is not new to this player and needs no saving
 function setState(T,force,stored){const fresh=!S||S.code!==T.code||S.created!==T.created,c=fresh?1:ver(T,S);if(c<0&&!force)return;const news=c!==0||force;if(news)moved=performance.now();
   // did holds the last 20 actions, so a move is only missing from it if too few came after it to push it out
@@ -897,7 +902,7 @@ const soft=e=>!!e&&!!e.code&&!DEAD.includes(e.code);// worth another try. An err
 const lim=(f,ms)=>new Promise((ok,no)=>{const t=setTimeout(()=>no({code:'timeout'}),Math.max(1,ms));Promise.resolve().then(f).then(v=>{clearTimeout(t);ok(v)},e=>{clearTimeout(t);no(e)})});
 const ver=(a,b)=>(a.f||0)-(b.f||0)||(a.rev||0)-(b.rev||0);
 const real=sn=>!(sn.metadata&&(sn.metadata.fromCache||sn.metadata.hasPendingWrites));
-let hold=0,easing=null,lastDid='';
+let hold=0,easing=null,lastDid='',doubt='';// doubt: the action of which nobody knows yet whether it was saved
 // One line for both: the action being saved, else the state of the connection
 const net={act:'',link:''};function say(k,x){net[k]=x;const s=net.act||net.link;document.querySelectorAll('.net').forEach(e=>{if(e.textContent!==s)e.textContent=s})}
 const free=()=>!busy||(say('act','Still saving. That click was not used.'),false);
@@ -923,7 +928,7 @@ async function change(a,id,tell){const st=stateRef,lk=lockRef,end=performance.no
   }catch(e){if(!soft(e))throw e;err=e;tell('Connection trouble, trying again…');if(e.code==='resource_exhausted')nap=Math.max(nap,1500);await sleep(Math.min(nap*(.7+.6*Math.random()),Math.max(0,left())));nap=Math.min(nap*2,4000)}
   throw{code:sent?'unsure':err?err.code:'busy'}}
 // One more look at the store, when the outcome of a write is not known or the store has been silent. While the page says that something is wrong, it goes on looking
-let lookT=0;const look=ms=>{const st=stateRef;clearTimeout(lookT);lookT=setTimeout(()=>{if(st&&st===stateRef)again(()=>st.get()).then(sn=>{if(st===stateRef)onParty(sn)}).catch(e=>{if(st===stateRef&&soft(e)&&(net.link||!S))look(30000)})},ms)};
+let lookT=0;const look=ms=>{const st=stateRef;clearTimeout(lookT);lookT=setTimeout(()=>{if(st&&st===stateRef)again(()=>st.get()).then(sn=>{if(st===stateRef){if(real(sn))doubt='';onParty(sn)}}).catch(e=>{if(st===stateRef&&soft(e)&&(net.link||!S))look(30000)})},ms)};
 // Runs change() as the one thing this tab is saving. Other clicks are refused meanwhile, never kept for later
 async function save(a,id,f){const my=busy={};let late=false,cur=!a?'Catching up with the party…':a.t==='leave'?LEAVING:S.phase==='lobby'?'Saving…':'Saving your move…',base=cur;const tell=x=>{cur=x||base;if(busy===my&&(late||x)){late=true;say('act',cur)}},tm=setTimeout(()=>tell(''),200);
   try{const r=await change(a,id,tell);if(busy===my)return f(r)}
@@ -933,18 +938,18 @@ async function act(a){if(!S)return false;
   if(!free())return false;if(canWrite===false){toast(READONLY);return false}
   disarm();panned=false;panT=-1e4;const id=uidStr(),from=S,st=stateRef;
   try{return await save(a,id,r=>{if(r.gone){vanish();return false}if(r.odd){toast(ODD);return false}
-      if(r.ok)lastDid=id;sure=true;if(r.T!==S)setState(r.T);if(!r.ok&&ver(r.T,from)>0)toast('The party has moved on, so that is no longer possible.');return r.ok})||false}
-  catch(e){if(st!==stateRef)return false;toast(errMsg(e));if(canWrite===false)render();if(e&&e.code==='unsure')look(3000);if(!e||!e.code)console.error(e);return false}}
+      doubt='';if(r.ok)lastDid=id;sure=true;if(r.T!==S)setState(r.T);if(!r.ok&&ver(r.T,from)>0)toast('The party has moved on, so that is no longer possible.');return r.ok})||false}
+  catch(e){if(st!==stateRef)return false;toast(errMsg(e));if(canWrite===false)render();if(e&&e.code==='unsure'){doubt=id;look(3000)}if(!e||!e.code)console.error(e);return false}}
 
 // Out of the party room, together with one's own heroes. What is still being saved goes first, or a hero just added would stay behind.
-// Whatever comes of it, the player gets away. A normal leave can take two seconds, so only a press after that means: go at once. leaving.wait: the save before it is not over
+// Whatever comes of it, the player gets away. A normal leave can take two seconds, so only a press after that means: go at once. leaving.wait: the save before it is not over. With an action in doubt there may be a hero of theirs that is not on screen
 const LEAVING='Leaving the party…';let leaving=null;
-async function leave(){const st=stateRef,c=code,own=()=>!!S&&S.heroes.some(mine),go=x=>{leaving=null;if(!x)remember(c,[]);location.hash='';route();if(x)toast(`You left, but your heroes ${x} in party ${c.toUpperCase()}.`,6000)};
+async function leave(){const st=stateRef,c=code,own=()=>!!S&&S.heroes.some(mine),go=x=>{leaving=null;if(!x)remember(c,[]);else if(x==='are still'&&own())remember(c,S.heroes.filter(mine).map(h=>h.id),false,S.seed);location.hash='';route();if(x)toast(`You left, but your heroes ${x} in party ${c.toUpperCase()}.`,6000)};
   if(!st){S=null;location.hash='';route();return}
-  if(leaving){if(performance.now()-leaving.t>2500)go(leaving.wait||own()?'may still be':'');return}
-  const my=leaving={t:performance.now(),wait:!!busy},after=my.wait;disarm();say('act',LEAVING);while(busy&&leaving===my)await sleep(50);if(leaving!==my)return;my.wait=false;
+  if(leaving){if(performance.now()-leaving.t>2500)go(leaving.wait||doubt||own()?'may still be':'');return}
+  const my=leaving={t:performance.now(),wait:!!busy},after=my.wait||!!doubt;disarm();if(own())remember(c,S.heroes.filter(mine).map(h=>h.id),true,S.seed);say('act',LEAVING);while(busy&&leaving===my)await sleep(50);if(leaving!==my)return;my.wait=false;
   if(!S||S.phase!=='lobby'||canWrite===false||!after&&!own()){go(own()?'are still':'');return}
-  say('act',LEAVING);let x;try{x=await save({t:'leave'},uidStr(),r=>r.ok||r.gone||r.T&&!r.T.heroes.some(mine)?'':'are still')}catch(e){x=e&&e.code==='unsure'?'may still be':'are still';if(!e||!e.code)console.error(e)}
+  say('act',LEAVING);let x;try{x=await save({t:'leave'},uidStr(),r=>r.ok||r.gone||r.T&&!r.T.heroes.some(mine)?'':'are still')}catch(e){x=e&&e.code==='unsure'||!own()?'may still be':'are still';if(!e||!e.code)console.error(e)}
   if(leaving===my)go(x)}
 
 // Every copy of the party the store sends. Ours still on their way are left to act(), which knows whether they were saved
@@ -953,7 +958,7 @@ const twin=(a,b)=>ver(a,b)===0&&a.did[a.did.length-1]===b.did[b.did.length-1];
 function onParty(sn){const cached=!!sn.metadata.fromCache;if(sn.metadata.hasPendingWrites){if(S&&!busy)say('link','Your last move is still being saved…');return}
   clearTimeout(loadT);if(cached)awaitStore();else say('link','');
   if(!sn.exists){if(!cached)vanish();return}
-  const T=loadState(sn.data());if(!T){if(S)toast(ODD);else{$('#waitt').textContent='Party '+code.toUpperCase()+' can’t be opened';$('#waitp').textContent=ODD}return}
+  const T=loadState(sn.data());if(!T){if(S)toast(ODD);else{$('#waitt').textContent='Party '+code.toUpperCase()+' can’t be opened';$('#waitp').textContent=ODD}return}if(!cached&&T.did.includes(doubt))doubt='';
   if(S&&S.created===T.created){const c=ver(T,S);if(cached&&c<=0)return;
     if(twin(T,S)){const first=!sure;sure=true;dropBack();if(first&&roster(T))render();return}// what came from an earlier visit is now confirmed. All else is as it was
     // Older than what we have seen: a late write landed on top. A member puts the newer state back, the others give them time and then follow the store
@@ -978,7 +983,7 @@ function route(){const h=location.hash.slice(1);
   if(S&&S.solo&&h==='solo'){behind();show(S.phase==='lobby'?'lobby':'game');render();return}
   if(h==='solo'){startSolo(false);return}// a reload: go on with the saved run, or start a new party if there is none
   if(code&&S&&(S.phase==='won'||S.phase==='lost'))remember(code,[]);closeParty();if(S&&!S.solo)S=null;show('home');homeInit()}
-function closeParty(){arm(null);out=0;leaving=null;[loadT,subT].forEach(clearTimeout);dropBack();clearInterval(tickT);if(unsub){unsub();unsub=null}if(busy){busy=null;hold++}code=stateRef=lockRef=null;sure=false;lastDid='';say('act','');say('link','')}
+function closeParty(){arm(null);out=0;met=false;leaving=null;[loadT,subT].forEach(clearTimeout);dropBack();clearInterval(tickT);if(unsub){unsub();unsub=null}if(busy){busy=null;hold++}code=stateRef=lockRef=null;sure=false;lastDid=doubt='';say('act','');say('link','')}
 function closeHome(){clearTimeout(openT);if(openUnsub){openUnsub();openUnsub=null}}
 function openParty(c){if(code===c)return;closeParty();closeHome();S=null;show('wait');
   if(!/^[a-z0-9]{5}$/.test(c)){$('#waitt').textContent='That is not a party code';$('#waitp').textContent='Party codes are five letters or numbers.';return}
@@ -995,25 +1000,29 @@ function startSolo(fresh){let T=null;if(!fresh){try{T=loadState(JSON.parse(local
   if(!T){T=newState('solo','solo');if(!fresh)blank=T}T.solo=true;closeParty();closeHome();S=T;seeFound(true);location.hash='solo';show(S.phase==='lobby'?'lobby':'game');render()}
 
 // ===== the way back: parties in which this player has a hero, the last one first. Kept in this browser and only for convenience, so every access may fail
-// c: code, id: the player, t: when they last saw it, h: ids of their heroes there
+// c: code, id: the player, t: when they last saw it, h: ids of their heroes there, left: they asked to leave, so if the heroes are gone that is why, s: the seed of the party then, which is another one once a new run has begun
 const MINE='hexdelve-parties';
 function parties(){try{const a=JSON.parse(localStorage.getItem(MINE));return a.filter(p=>isObj(p)&&typeof p.c==='string'&&/^[a-z0-9]{5}$/.test(p.c)&&typeof p.id==='string'&&Math.abs(Date.now()-p.t)<14*864e5&&Array.isArray(p.h)&&p.h.length)}catch(e){return[]}}
 const ours=()=>parties().filter(p=>p.id===me);
 // h empty: forget the party
-function remember(c,h){const a=parties(),b=a.filter(p=>p.id!==me||p.c!==c);let n=0;if(h.length)b.unshift({c,id:me,t:Date.now(),h});else if(a.length===b.length)return;
+function remember(c,h,left,s){const a=parties(),b=a.filter(p=>p.id!==me||p.c!==c);let n=0;if(h.length)b.unshift({c,id:me,t:Date.now(),h,left,s});else if(a.length===b.length)return;
   try{localStorage.setItem(MINE,JSON.stringify(b.filter(p=>p.id!==me||n++<3)))}catch(e){}}
-function drawMine(){const a=online?ours():[];$('#minebox').hidden=!a.length;$('#mine').replaceChildren(...a.map(p=>{const r=el('div','orow'),b=el('button','btn ghost','Go back to '+p.c.toUpperCase());b.onclick=()=>location.hash='party-'+p.c;r.append(el('span','',`${heroesN(p.h.length)} of yours · last there ${ago(p.t)}`),b);return r}))}
+// Rows of parties: code, text, label of the button, heading. A row that is there already stays the same element in its place, or a click halfway and the focus would be lost
+function partyRows(box,a){const f=document.activeElement,was=[...box.children],rows=a.map(([c,x,label,head])=>{let r=was.find(r=>r.dataset.c===c);if(!r){r=el('div','orow');r.dataset.c=c;const b=el('button','btn ghost',label);b.onclick=()=>location.hash='party-'+c;if(head)r.append(el('b','',head));r.append(el('span'),b)}
+    const s=r.querySelector('span');if(s.textContent!==x)s.textContent=x;return r});
+  was.forEach(r=>rows.includes(r)||r.remove());rows.forEach((r,i)=>{if(box.children[i]!==r)box.insertBefore(r,box.children[i]||null)});if(f!==document.activeElement&&box.contains(f))f.focus({preventScroll:true})}
+function drawMine(){const a=online?ours():[];$('#minebox').hidden=!a.length;partyRows($('#mine'),a.map(p=>[p.c,`${heroesN(p.h.length)} of yours · last there ${ago(p.t)}`,'Go back to '+p.c.toUpperCase()]))}
 window.addEventListener('storage',e=>{if(e.key===MINE&&!$('#home').hidden)refocus(drawMine,'#solo')});
 
 // ===== home
 let pvDone=false,openT=0;
-const noList=()=>{clearTimeout(openT);$('#open').replaceChildren(el('p','note','Open parties can’t be listed right now. Join with a code instead.'))};
+const openNote=x=>refocus(()=>$('#open').replaceChildren(el('p','note',x)),'#solo'),noList=()=>{clearTimeout(openT);openNote('Open parties can’t be listed right now. Join with a code instead.')};
 function homeInit(){$('#where').textContent='Co-op dungeon crawl';$('#netnote').textContent=online===null?'Connecting. You can play solo meanwhile.':online?(canWrite===false?'This page is shared with you read-only, so you can watch parties but not play. Ask its owner to add you as a Contributor.':'Online. Friends with access to this page can join with your code.'):'Online play isn’t available in this view, so parties stay on this device.';
   $('#openbox').hidden=online===false;drawMine();drawPreview();
-  if(online&&!openUnsub){openT=setTimeout(noList,10000);openUnsub=db.collection('g').where('phase','==','lobby').orderBy('created','desc').limit(30).onSnapshot(sn=>{if(!sn.docs.length&&!real(sn))return;clearTimeout(openT);const box=$('#open');box.replaceChildren();
+  if(online&&!openUnsub){openT=setTimeout(noList,10000);openUnsub=db.collection('g').where('phase','==','lobby').orderBy('created','desc').limit(30).onSnapshot(sn=>{if(!sn.docs.length&&!real(sn))return;clearTimeout(openT);
       const rows=sn.docs.map(d=>({...d.data(),code:d.id})).filter(d=>d.created>Date.now()-864e5*2).slice(0,8);
-      if(!rows.length){box.append(el('p','note','No open parties right now. Start one and share the code.'));return}
-      for(const d of rows){const r=el('div','orow');r.append(el('b','',String(d.code).toUpperCase()),el('span','',`${(d.heroes||[]).length} of 6 heroes · started ${ago(d.created)}`));const b=el('button','btn ghost','Join');b.onclick=()=>location.hash='party-'+d.code;r.append(b);box.append(r)}},
+      if(!rows.length){openNote('No open parties right now. Start one and share the code.');return}
+      refocus(()=>partyRows($('#open'),rows.map(d=>[d.code,`${(d.heroes||[]).length} of 6 heroes · started ${ago(d.created)}`,'Join',String(d.code).toUpperCase()])),'#solo')},
     ()=>{openUnsub=null;noList()})}}
 const ago=t=>{const m=Math.round((Date.now()-t)/6e4);return m<1?'just now':m<60?m+' min ago':m<2880?Math.round(m/60)+' h ago':Math.round(m/1440)+' days ago'};
 function drawPreview(){const cv=$('#pv'),w=cv.parentElement.clientWidth;if(!w)return;const s=w/(SQ*(W+.5)+1.8),G2=sizeCanvas(cv,s);cv.style.width='100%';cv.style.height='auto';
@@ -1021,6 +1030,8 @@ function drawPreview(){const cv=$('#pv'),w=cv.parentElement.clientWidth;if(!w)re
   const g=penOf(cv,G2);drawFloor(g,G2,drawPreview.P,{all:true});drawUnits(g,G2,drawPreview.P,{all:true})}
 
 // ===== lobby
+// The second half of a double click or double tap, which would take out or add one hero more. A mouse counts its clicks, a finger may not. Keys have no count, and Enter in the name field sends the button a click like that too
+const lastTap={},doubled=(e,k)=>{const t=performance.now();if(!e.detail)return false;if(t-lastTap[k]<400&&(e.detail>1||e.pointerType!=='mouse'&&near(e)))return true;lastTap[k]=t;return false};
 function renderLobby(){const L=S;$('#lcode').textContent=L.solo?'SOLO':String(L.code).toUpperCase();$('#copyc').hidden=!!L.solo;
   $('#lsub').textContent=L.solo?'A party on this device. Add up to six heroes and play them all yourself.':'Friends open this page and enter the code to join. Each player adds their own heroes.';
   $('#where').textContent=L.solo?'Solo party':'Party '+String(L.code).toUpperCase();
@@ -1028,9 +1039,9 @@ function renderLobby(){const L=S;$('#lcode').textContent=L.solo?'SOLO':String(L.
   const box=$('#lheroes'),fk=document.activeElement.dataset.fk;box.replaceChildren();
   $('#lout').hidden=!out;$('#lout').textContent=out?outTxt()+' You can add heroes again.':'';
   if(!L.heroes.length)box.append(el('div','empty','No heroes yet. Add one below.'));
-  for(const h of L.heroes){const k='out:'+h.id,ask=isArmed(k),c=el('div','hc'+(ask?' ask':''));c.style.setProperty('--oc',ownerColor(L,h.owner));c.append(spriteCanvas(h.cls,4));const t=el('div');t.append(el('b','',h.name),el('small','',ask?'Tap × again to remove':CL[h.cls].n+(L.solo?'':mine(h)?' · you':' · ally')));c.append(t);
+  for(const h of L.heroes){const key=h.id+' '+h.owner,k='out:'+key,ask=isArmed(k),c=el('div','hc'+(ask?' ask':''));c.style.setProperty('--oc',ownerColor(L,h.owner));c.append(spriteCanvas(h.cls,4));const t=el('div');t.append(el('b','',h.name),el('small','',ask?'Tap × again to remove':CL[h.cls].n+(L.solo?'':mine(h)?' · you':' · ally')));c.append(t);
     // Somebody else's hero takes a second tap
-    if(mayRemove(L,who(),h)){const x=el('button','x','×');x.dataset.fk='rm'+h.id;x.setAttribute('aria-label',(ask?'Tap again to remove ':'Remove ')+h.name);x.onclick=()=>{if(mine(h))act({t:'rm',id:h.id});else if(!ask){arm(k);renderLobby()}else if(free()&&ripe())act({t:'rm',id:h.id})};c.append(x)}box.append(c)}
+    if(mayRemove(L,who(),h)){const x=el('button','x','×');x.dataset.fk='rm'+key;x.setAttribute('aria-label',(ask?'Tap again to remove ':'Remove ')+h.name);x.onclick=e=>{if(doubled(e,'rm'))return;if(mine(h))act({t:'rm',id:h.id,o:h.owner});else if(!ask){arm(k);renderLobby()}else if(free()&&ripe())act({t:'rm',id:h.id,o:h.owner})};c.append(x)}box.append(c)}
   const rb=fk&&[...box.querySelectorAll('[data-fk]')].find(x=>x.dataset.fk===fk);if(rb)rb.focus({preventScroll:true});
   const cb=$('#classes');if(!cb.childElementCount)for(const k in CL){const c=CL[k],b=el('button','cls');b.type='button';b.dataset.k=k;b.append(spriteCanvas(k,4),el('b','',c.n),el('span','',`${c.role} · ${c.hp} HP · move ${c.mv}`),el('em','',c.sk.map(s=>SK[s].n).join(' · ')));b.onclick=()=>{pickCls=k;renderLobby()};cb.append(b)}
   cb.querySelectorAll('.cls').forEach(b=>b.setAttribute('aria-pressed',b.dataset.k===pickCls));
@@ -1077,7 +1088,7 @@ function render(){if(S)refocus(draw,S.phase==='lobby'?'#hname':'#cv')}
 function draw(){
   if(S.phase==='lobby'){show('lobby');renderLobby();return}
   show('game');$('#where').textContent=S.solo?'Solo run':'Party '+String(S.code).toUpperCase();
-  ensureSel();if(!curFor){fitIn='';fitMap()}const seek=follow();
+  ensureSel();if(!curFor){fitIn='';fitMap();gaveWay()}const seek=follow();
   $('#gfloor').textContent=`Floor ${S.floor} of ${FLOORS}`;$('#gtheme').textContent=THEME[themeOf(S.floor)];const gm=$('#gmode');gm.textContent=S.mode==='combat'?`Combat · round ${S.round}`:'Exploring';gm.className='pill'+(S.mode==='combat'?' c':'');
   $('#gcode').textContent=S.solo?heroesN(S.heroes.length):`Code ${String(S.code).toUpperCase()} · ${heroesN(S.heroes.length)}`;
   renderSide();renderFind();renderPick();if(seek)bring(seek);redraw();
@@ -1118,7 +1129,7 @@ function compare(it,old){const p=el('div','cmp');p.append(el('span','note',old?`
   const d=Object.keys(ST).map(k=>[k,(it.st[k]||0)-(old&&old.st[k]||0)]).filter(x=>x[1]);
   if(!d.length)p.append(el('span','','no difference'));d.forEach(([k,v],i)=>{if(i)p.append(', ');p.append(el('span',v>0?'plus':'minus',statTxt(k,v)))});return p}
 function itemInfo(it){const d=el('div');d.append(el('b','r'+it.rar,it.n),el('small','',itemKind(it)+' · level '+it.ilvl),el('span','',itemTxt(it)));return d}
-const smBtn=(t,ghost,fk,fn)=>{const b=el('button','btn sm'+(ghost?' ghost':''),t);b.type='button';b.dataset.fk=fk;b.onclick=fn;return b};
+const smBtn=(t,ghost,fk,fn)=>{const b=el('button','btn sm'+(ghost?' ghost':''),t);b.type='button';b.dataset.fk=fk;b.onclick=e=>{if(!twice(e))fn()};return b};
 function renderGear(h,box){for(const s of SLOTS){const it=h.eq[s],g=el('div','gear'+(it?'':' none')),name=s[0].toUpperCase()+s.slice(1);
     if(!it){g.append(el('div','',name+': empty'));box.append(g);continue}
     g.append(itemInfo(it));if(mine(h)&&S.phase==='play'){const b=smBtn('Take off',true,'off'+s,()=>act({t:'unequip',h:h.id,slot:s}));b.setAttribute('aria-label','Take off '+it.n);b.disabled=!!gearLock(h)||S.bag.length>=BAG;g.append(b)}box.append(g)}}
@@ -1148,7 +1159,7 @@ function seePick(fresh){const P=choosers(),k=h=>S.seed+h.id+h.pick+h.due,news=P.
   if(fresh||!P.length)pickFor=null;else if((news||pickFor)&&!P.some(h=>h.id===pickFor)){pickFor=(P.find(h=>h.id===sel)||P[0]).id;pickNew=true}}
 function openPick(h){pickFor=h.id;pickNew=true;renderPick()}
 function closePick(){pickFor=null;renderPick();focusOn('lvl')}
-function renderPick(){const box=$('#lvl'),P=choosers(),h=S.mode==='explore'&&!find&&P.find(x=>x.id===pickFor),held=box.contains(document.activeElement);box.hidden=!h;if(!h){box.replaceChildren();if(held&&!find){const b=document.querySelector('.side button:not([disabled]),.side summary');if(b)b.focus({preventScroll:true})}return}
+function renderPick(){const box=$('#lvl'),P=choosers(),h=S.mode==='explore'&&!find&&P.find(x=>x.id===pickFor),held=box.contains(document.activeElement);if(!h&&!box.hidden)gaveWay();box.hidden=!h;if(!h){box.replaceChildren();if(held&&!find){const b=document.querySelector('.side button:not([disabled]),.side summary');if(b)b.focus({preventScroll:true})}return}
   const fk=box.contains(document.activeElement)?document.activeElement.dataset.fk||'':null,top=el('div','lvh'),n=P.length-1+P.reduce((a,x)=>a+x.due,0),t=el('h2','',`${h.name} has reached level ${h.lvl-h.due}`),ch=el('div');t.id='lvlt';
   top.append(spriteCanvas(h.cls,4),t,el('span','note','Choose one upgrade.'+(n?` ${n} more choice${n>1?'s':''} after this.`:'')));box.replaceChildren(top);ch.setAttribute('role','group');ch.setAttribute('aria-labelledby','lvlt');
   // The next choice, of this hero or another, opens in the same place, so a double tap must not take it. Keys send no detail and need no wait
@@ -1194,7 +1205,7 @@ function drawSide(){clearInterval(tickT);const h=selHero(),sc=$('#selcard'),ac=$
     else if(S.mode==='combat'&&S.ready[who()])hint='Your turn is over. The dungeon answers once everyone has ended theirs.';
     else if(S.mode==='combat'){
       for(const id of[...CL[h.cls].sk,'revive']){const k=skOf(h,id),b=el('button','sk');b.type='button';b.append(el('b','',k.n),el('span','',k.ap+' AP'),el('small','',(h.cd[id]?`Ready in ${h.cd[id]} round${h.cd[id]>1?'s':''}. `:'')+skTxt(h,id)));b.disabled=!skillOk(S,h,id)||!canAct(S,who());b.setAttribute('aria-pressed',skillSel===id);
-        b.onclick=e=>{if(k.tg==='self'){act({t:'skill',h:h.id,s:id,x:h.x,y:h.y});return}skillSel=skillSel===id?null:id;arm(null);renderSide();redraw();if(skillSel&&(keyed||!e.detail))land()};b.dataset.fk='sk'+id;ac.append(b)}
+        b.onclick=e=>{if(twice(e))return;if(k.tg==='self'){act({t:'skill',h:h.id,s:id,x:h.x,y:h.y});return}skillSel=skillSel===id?null:id;arm(null);renderSide();redraw();if(skillSel&&(keyed||!e.detail))land()};b.dataset.fk='sk'+id;ac.append(b)}
       hint=skillSel?`Pick a lit hex for ${SK[skillSel].n}. Any other hex cancels.`:'Pick a lit hex to move, a foe to look at it, or a skill.'}
     else{hint='Tap or click a lit hex to walk there. Combat starts the moment foes see you.';const stx=S.loot.find(l=>l.k==='stairs');if(stx&&stx.x===h.x&&stx.y===h.y){const b=el('button','btn big','Descend to floor '+(S.floor+1));b.onclick=()=>act({t:'descend',h:h.id});ac.append(b);hint='The stairs lead down. Everyone comes along.'}}}
   else if(h&&S.phase==='play')hint='That hero belongs to another player.';
@@ -1217,9 +1228,14 @@ cv.addEventListener('mousemove',e=>{if(!G)return;const same=e.clientX===mx&&e.cl
 cv.addEventListener('mouseleave',()=>{if(hover>=0&&!onMap()){hover=-1;renderCard();redraw()}});
 // A tap sends mouse events too. Those must not count as hovering, or the card could not be closed
 for(const k of['pointerdown','pointermove'])cv.addEventListener(k,e=>{touch=e.pointerType==='touch'});
-// The map may jump under a double tap. Its second half must not count for the hex that came to lie there
-let jumpT=-1e4,tapX=0,tapY=0;
-cv.addEventListener('click',e=>{if(!S||S.phase!=='play'||!G)return;const twice=performance.now()-jumpT<400&&Math.hypot(e.clientX-tapX,e.clientY-tapY)<30;tapX=e.clientX;tapY=e.clientY;if(twice)return;const c=cellAt(cv,G,e);if(c>=0)cur=c;hit(c)});
+// Under a double tap the map may jump, a button may make way for another, and a panel or a screen for the map. Its second half must not count for what came to lie there
+// jumpT: when the map last moved or came up. tapT, tapX, tapY, tapMap: the last click and whether it was on the map, noted once everything else has seen it. Keys send no detail and need no wait
+let jumpT=-1e4,tapT=-1e4,tapX=0,tapY=0,tapMap=false;
+const near=e=>Math.hypot(e.clientX-tapX,e.clientY-tapY)<30,twice=e=>e.detail>0&&performance.now()-tapT<400&&near(e);
+document.addEventListener('click',e=>{const on=e.target===cv;if(twice(e))return;if(!on&&!e.detail){tapX=-99;return}tapT=performance.now();tapX=e.clientX;tapY=e.clientY;tapMap=on;gaveWay()});
+// What was clicked may have made way for the map, at once or after a slow save
+function gaveWay(){if(!tapMap)jumpT=performance.now()}
+cv.addEventListener('click',e=>{if(!S||S.phase!=='play'||!G||performance.now()-jumpT<400&&near(e))return;jumpT=-1e4;const c=cellAt(cv,G,e);if(c>=0)cur=c;hit(c)});
 // What a click, a tap or Enter on hex c does
 function hit(c){disarm();if(c<0)return;const x=c%W,y=(c/W)|0,h=selHero();
   if(skillSel&&h){if(validTarget(S,h,skillSel,x,y)){if(!free())return;const s=skillSel;skillSel=null;renderSide();redraw();act({t:'skill',h:h.id,s,x,y})}else{skillSel=null;renderSide();redraw()}return}
@@ -1244,10 +1260,10 @@ let panned=false,panT=-1e4,held=0,boxAt='',seekT=0;
 const boxPos=()=>{const m=$('#mapw');return m.scrollLeft+','+m.scrollTop};
 // Shows the chosen hero, once the player has let go of the map. A step is not worth it when they have moved the map since their last action. Only a map that has just come up may scroll the page as well, as the player may be reading the panel, and then not away from what has the keyboard
 function bring(how){clearTimeout(seekT);const h=S&&S.phase!=='lobby'&&!$('#game').hidden&&selHero(),a=document.activeElement;if(!h||how==='step'&&panned)return;if(held||performance.now()-panT<300){seekT=setTimeout(bring,100,how);return}const fresh=how==='new';toView(I(h.x,h.y),fresh&&!(keyed&&a&&a.closest('.side')),fresh)}
-// Scrolls the map box until hex i shows clear of the hint line, in the part of the box that is on screen and above an open panel, if that has any room. page: scrolls the page too, if the hex is still off screen. mid: to the middle in any case
+// Scrolls the map box until hex i shows clear of the hint line, in the part of the box that is on screen and above an open panel, if that has any room. page: scrolls the page too, if the hex is still off screen. mid: to the middle in any case. page 0: never scrolls the page, not even for the keyboard cursor
 function toView(i,page,mid){const m=$('#mapw'),[x,y]=G.c(i%W,(i/W)|0),s=G.s,top=m.getBoundingClientRect().top,low=Math.min(innerHeight,...['#find','#lvl'].map(q=>$(q).getBoundingClientRect()).filter(r=>r.width>innerWidth/2).map(r=>r.top)),end=m.clientHeight-$('.hint').offsetHeight,was=boxPos();let a=clamp(-top,0,end),b=clamp(low-top,0,end);if(b-a<s*6){a=0;b=end}
   if(mid||x<m.scrollLeft+s||x>m.scrollLeft+m.clientWidth-s)m.scrollLeft=x-m.clientWidth/2;if(mid||y<m.scrollTop+a+s*2||y>m.scrollTop+b-s*1.5)m.scrollTop=y-(a+b)/2;boxAt=boxPos();if(boxAt!==was)jumpT=performance.now();
-  if(page||onMap()){const Y=cv.getBoundingClientRect().top+y;if(Y<s*2||Y>innerHeight-s*2){m.scrollIntoView({block:'nearest',inline:'nearest'});if(m.getBoundingClientRect().top!==top){jumpT=performance.now();toView(i,page,mid)}}}}// now that more of the box is on screen
+  if(page||page!==0&&onMap()){const Y=cv.getBoundingClientRect().top+y;if(Y<s*2||Y>innerHeight-s*2){m.scrollIntoView({block:'nearest',inline:'nearest'});if(m.getBoundingClientRect().top!==top){jumpT=performance.now();toView(i,page,mid)}}}}// now that more of the box is on screen
 // Hexes worth aiming the picked skill at, nearest first. A blast aims at foes, else beside them. A heal starts with the wounded
 function targets(){const h=selHero();if(!h||!skillSel)return[];const sk=skOf(h,skillSel),xy=i=>[i%W,(i/W)|0],foe=i=>inView(foeAt(S,...xy(i))),well=i=>{const a=sk.tg==='ally'&&mendAt(S,...xy(i));return a&&!a.down&&a.hp>=a.mhp?1:0};let T=[...lit().keys()];
   if(sk.tg==='hex'&&!sk.tp){const on=T.filter(foe);T=on.length?on:T.filter(i=>cellsWithin(...xy(i),sk.aoe).some(c=>foe(I(...c))))}
@@ -1290,7 +1306,7 @@ cv.addEventListener('keydown',e=>{if(e.ctrlKey||e.metaKey||e.altKey||!S||S.phase
     const p=pinned,s=skillSel,off=s&&!validTarget(S,selHero(),s,cur%W,(cur/W)|0);hit(cur);if(pinned&&pinned!==p)speak(cardTxt());else if(onMap())tellHex(off?SK[s].n+' put away.':'');return}
   byKeys(true);if(!a){follow(true);go(cur);return}
   const x=cur%W+a[0],y=((cur/W)|0)+a[1];if(inb(x,y))go(I(x,y));else tellHex('Edge of the map.')});
-document.addEventListener('keydown',e=>{if(!S||S.phase!=='play'||e.ctrlKey||e.metaKey||e.altKey||e.target.closest('input'))return;const h=selHero(),k=e.key.toLowerCase();
+document.addEventListener('keydown',e=>{if(!S||S.phase!=='play'||$('#game').hidden||e.ctrlKey||e.metaKey||e.altKey||e.target.closest('input'))return;const h=selHero(),k=e.key.toLowerCase();
   if(k.length===1&&performance.now()-typed<1500){typed=performance.now();return}
   if(k==='escape'&&find)closeFind();
   else if(k==='escape'&&!$('#lvl').hidden)closePick();
@@ -1301,11 +1317,13 @@ document.addEventListener('keydown',e=>{if(!S||S.phase!=='play'||e.ctrlKey||e.me
   else if(k==='n')nextUp();
   else if(k==='e'){if(focusOn('end')||focusOn('endno')||focusOn('endnow'))document.activeElement.scrollIntoView({block:'nearest'})}
   else if(/^[1-4]$/.test(k)&&h&&mine(h)){const id=[...CL[h.cls].sk,'revive'][+k-1];if(skillOk(S,h,id)&&canAct(S,who())){if(SK[id].tg==='self')act({t:'skill',h:h.id,s:id,x:h.x,y:h.y});else{skillSel=id;arm(null);renderSide();redraw();if(keyed)land()}}else if(keyed)speak(notNow(h,id))}});
-new ResizeObserver(()=>{if(S&&S.phase!=='lobby'&&!$('#game').hidden){fitMap();paint();placeCard()}}).observe($('#mapw'));
+// A phone that is turned keeps the chosen hero in view, and so does a window of another width unless the player has moved the map. The height alone tells nothing, as address bars come and go
+new ResizeObserver(()=>{if(S&&S.phase!=='lobby'&&!$('#game').hidden){const[w,v]=fitIn.split('x'),h=selHero();fitMap();if(h&&+w!==innerWidth&&(!panned||+w>+v!==innerWidth>innerHeight))toView(I(h.x,h.y),0);paint();placeCard()}}).observe($('#mapw'));
 new ResizeObserver(()=>{if(!$('#home').hidden)drawPreview()}).observe($('.pvw'));
 $('#newp').onclick=createParty;
 $('#solo').onclick=()=>startSolo(false);
 $('#joinf').addEventListener('submit',e=>{e.preventDefault();const c=$('#joinc').value.trim().toLowerCase();if(!/^[a-z0-9]{5}$/.test(c)){toast('Party codes are five letters or numbers.');return}if(online===false){toast('Online play isn’t available in this view.');return}location.hash='party-'+c});
+$('#addb').addEventListener('click',e=>{if(doubled(e,'add'))e.preventDefault()});
 $('#addf').addEventListener('submit',e=>{e.preventDefault();const n=$('#hname'),v=n.value;act({t:'add',cls:pickCls,name:v}).then(ok=>{if(ok&&n.value===v)n.value=''})});
 $('#startb').onclick=()=>act({t:'start'});
 $('#leave').onclick=leave;
