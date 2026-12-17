@@ -5,14 +5,14 @@ from playwright.async_api import async_playwright, Error as PWError
 HERE=pathlib.Path(__file__).resolve().parent; HTML=pathlib.Path(os.environ.get('PAGE',HERE.parent/'index.html')).read_text(encoding='utf-8'); URL='http://hexdelve.test/'
 SHORTEN=os.environ.get('SHORTEN','1')=='1'; random.seed(7)
 # The page keeps its state to itself, so the copy under test hands out a few names. Nothing else is changed
-HOOK="window.T={S:()=>S,busy:()=>!!busy,act,paths,canEnd,validTarget,skillOk,SK,CL,cellsWithin,skRange,live,W,H};\n"
+HOOK="window.T={S:()=>S,floats:()=>floats,busy:()=>!!busy,act,paths,canEnd,validTarget,skillOk,SK,CL,cellsWithin,skRange,live,W,H};\n"
 at=HTML.index('// ===== start:'); HTML=HTML[:at]+HOOK+HTML[at:]
 class DbError(Exception):
     def __init__(s,code): super().__init__(code); s.code=code
 
 class Store:
     """Documents, leases and listeners. Every reply takes a while, and faults can be set per client"""
-    def __init__(s): s.docs={}; s.vers={}; s.leases={}; s.subs=[]; s.faults=[]; s.calls=[]; s.down=set(); s.ro=set(); s.overlap=[]; s.writing={}; s.cache={}; s.log=[]; s.open={}
+    def __init__(s): s.docs={}; s.vers={}; s.leases={}; s.subs=[]; s.faults=[]; s.calls=[]; s.down=set(); s.ro=set(); s.overlap=[]; s.writing={}; s.cache={}; s.log=[]; s.open={}; s.old=set()
     def lag(s): return random.uniform(.008,.03)
     # op: acquire, get or set. kind: throw (code), slow (wait, then do it), hang (never answers), lost (done, but the reply is an error), stale (get: an unconfirmed copy)
     def fault(s,who,op,kind,times=1,**k): s.faults.append(dict(who=who,op=op,kind=kind,times=times,**k))
@@ -21,7 +21,8 @@ class Store:
             if f['who']==who and f['op']==op and f['times']>0: f['times']-=1; return f
         return {}
     async def call(s,who,op,path,arg):
-        s.calls.append((time.time(),who,op,path)); f=s.take(who,op)
+        s.calls.append((time.time(),who,op,path)); f={} if path.endswith('-w') else s.take(who,op)# faults are for the party and its lease, not for the note by which a player asks for a turn
+        if path.endswith('-w') and who in s.old: op='get'# a page from before there was such a note
         if op=='set':
             if s.writing.get((who,path)): s.overlap.append((who,path))
             s.writing[who,path]=s.writing.get((who,path),0)+1
@@ -56,7 +57,7 @@ class Store:
         raw=json.dumps(data,ensure_ascii=False,separators=(',',':'))
         if len(raw.encode())>256*1024: raise DbError('invalid_argument')
         if data is None: s.docs.pop(path,None)
-        else: s.docs[path]=json.loads(raw); s.log.append((who,'set',data.get('rev'),data.get('f')))
+        else: s.docs[path]=json.loads(raw); path.endswith('-w') or s.log.append((who,'set',data.get('rev'),data.get('f')))
         for x in list(s.subs):
             if x['path']==path or x['path']==path.split('/')[0]: s.send(x)
     def answer(s,x):
@@ -230,6 +231,47 @@ async def leases():
     # closed after the write was sent: it lands, once, and the page finds it there on its return
     a=await browser_page('ann'); await join('halfw',a); st.fault('ann','set','slow',wait=.6); await strike(a); await until(lambda:st.writing.get(('ann','g/halfw')),'the write is sent'); await asyncio.sleep(.05); await a.reload(); await until(lambda:D('halfw')['foes'][0]['hp']==83,lambda:f'the write that was on its way {st.log[-6:]}'); await converged('halfw',a,b)
     for p in(a,b,g): await p.context.close()
+async def apart(f,*k,**o): NOW.set(Store()); stores.append(NOW.get()); await f(*k,**o)# with a store of its own, as a task
+said=lambda p:p.evaluate("()=>window.__said.join('|')")
+# One player who acts every 0.8 seconds leaves no gap between leases. The others get their turn all the same, and nobody is held up for those who don't ask
+async def turns():
+    WALK="i=>{const s=T.S(),h=s.heroes[i],P=T.paths(s,h),k=P.d.map((d,k)=>d===1&&T.canEnd(s,k%T.W,k/T.W|0,h)?k:-1).filter(k=>k>=0),q=k[Math.random()*k.length|0];return k.length?T.act({t:'move',h:h.id,x:q%T.W,y:q/T.W|0}):false}"; LET='Letting another player go first'
+    async def case(c,who,most=None,old=(),**edit):# most: how long the others may wait, or None if they do nothing
+        if most and not SHORTEN: most*=2
+        st.old|=set(old); P=[await browser_page(w) for w in['ann']+who]; await party(c,*P,heroes=(TWO+[['mage','Ilsa','cat']])[:len(P)],edit=lambda s:(s.update(did=['zz'] if most else [],**edit),s['foes'][0].update(hp=999,mhp=999),[h.update(ap=99,mp=99) for h in s['heroes']])); on=True; n=0
+        async def busy():
+            nonlocal n
+            while on: t=time.time(); n+=bool(await P[0].evaluate(WALK,0)); await asyncio.sleep(max(.02,.8-time.time()+t))
+        async def other(i):
+            for _ in range(2 if len(P)<3 and not old else 1):
+                t=time.time()
+                while not await P[i].evaluate(WALK,i): assert time.time()-t<most,f'{c}: {P[i].who} got no turn'# a hex that somebody else has just taken
+                assert time.time()-t<most,f'{c}: {P[i].who} waited {time.time()-t:.1f} s for a turn'; await asyncio.sleep(.3)
+        a=asyncio.ensure_future(busy()); await asyncio.sleep(1.5 if most else 6.5)
+        try: await asyncio.gather(*[other(i) for i in range(1,len(P)) if most])
+        finally: on=False; await a
+        x=await said(P[0])
+        if most: assert LET in x and 'Waiting for another player’s move' in await said(P[1]),x
+        else: assert LET not in x and n>6,f'{n} saves, {x}'
+        await converged(c,*P)
+        for p in P: await p.context.close()
+    await asyncio.gather(apart(case,'turn2',['bob'],7),apart(case,'turn0',['bob'])); await asyncio.gather(apart(case,'turn3',['bob','cat'],10),apart(case,'turno',['bob'],12,['bob']))# the last one has an older page, which can't ask
+# The store answers, but somebody else has the lease: that is no outage. One that begins meanwhile is
+async def blame():
+    async def case(c,skip,text):
+        a=await browser_page('ann'); await party(c,a); st.leases['lk/'+c]=('ghost',time.time()+60); await strike(a); await sees(a,'Waiting for'); st.fault('ann','acquire','hang',times=99); await a.evaluate("m=>window.__skip(m)",skip); await toast_after(a,text,12); await idle(a); assert D(c)['rev']==10; await a.context.close()
+    async def own():# the renewal of this page's own lease is slow, so the page is in its own way and no other player is to blame
+        a=await browser_page('ann'); await party('blam3',a); st.fault('ann','get','slow',wait=.3); await strike(a); await until(lambda:'lk/blam3' in st.leases,'the lease'); st.fault('ann','acquire','slow',wait=3.6); await idle(a); await a.evaluate("()=>{window.__said=[]}"); await strike(a); await sees(a,'Waiting for the last save to finish'); await idle(a); assert 'another' not in await said(a); assert (await converged('blam3',a))['foes'][0]['hp']==76; await a.context.close()
+    await asyncio.gather(apart(case,'blam1',13200,'Other players kept the party busy'),apart(case,'blam2',9500,'Could not reach the party'),apart(own))
+# An older write on top of a newer state is put back. The numbers that float up over the map have been seen by then
+async def seenfx():
+    P=[await browser_page(w) for w in('ann','bob','gus')]; a=P[0]; await party('fxtwo',*P); old=json.loads(json.dumps(D('fxtwo'))); num=lambda:asyncio.gather(*[p.evaluate("()=>[...F].map(f=>f.s)") for p in P])
+    for p in P: await p.evaluate("()=>{window.F=new Set();setInterval(()=>T.floats().forEach(f=>F.add(f)),10)}")
+    await strike(a); await converged('fxtwo',*P); new=json.loads(json.dumps(D('fxtwo'))); assert await num()==[['-7']]*3
+    st.put('g/fxtwo',dict(old,rev=old['rev']+1,f=0)); await until(lambda:D('fxtwo')['foes'][0]['hp']==83,'put back'); await converged('fxtwo',*P); assert await num()==[['-7']]*3,f'shown twice: {await num()}'
+    # an old copy out of order, while the store holds the newest: nothing to write and nothing to show
+    await strike(a); await converged('fxtwo',*P); r=D('fxtwo')['rev']; x=next(x for x in st.subs if x['page']==a and x['path']=='g/fxtwo'); st.send(x,dict(id='fxtwo',exists=True,data=new,fromCache=False),0); await asyncio.sleep(1.8); await converged('fxtwo',*P); assert D('fxtwo')['rev']==r and await num()==[['-7']*2]*3,f'shown twice: {await num()}'
+    for p in P: await p.context.close()
 # A write that takes longer than its lease and lands on top of another player's move
 async def late(close):
     c='lateb' if close else 'latea'; a,b,g=[await browser_page(w) for w in('ann','bob','gus')]; await party(c,a,b,g); st.fault('ann','set','slow',wait=5.2); await strike(a); await asyncio.sleep(.4)
@@ -302,6 +344,10 @@ async def waiting():
     await a.click('[data-fk=end]'); await a.wait_for_timeout(450); await a.click('[data-fk=endyes]'); await until(lambda:D('waits')['ready'],'ended'); await converged('waits',a,b); assert await a.locator('.wl li').all_text_contents()==['Tove, Sly','Ilsa']; assert await btn.is_disabled() and 'in 20 s' in await a.text_content('#turnbox')
     await skip(a,12000); await until(lambda:a.evaluate("()=>/in [78] s/.test(document.querySelector('#turnbox').textContent)"),'counts down'); await cell(b,*(await stepcell(b,1))); await idle(b); await converged('waits',a,b); assert await btn.is_disabled() and re.search(r'in (20|19) s',await a.text_content('#turnbox')),'a partner who is playing starts the wait again'
     await skip(a,21000); await until(btn.is_enabled,'the button opens',10); await a.screenshot(path='/tmp/hexdelve-o3_round.png'); await btn.click(); await until(lambda:D('waits')['round']==2,'the round is called'); d=await converged('waits',a,b); assert not d['away'],'a short wait marks nobody away'
+    # the partner has just acted, and this page has not heard of it yet: the round goes on, and the wait starts again. An older page doesn't say what it saw
+    await a.click('[data-fk=end]'); await a.wait_for_timeout(450); await a.click('[data-fk=endyes]'); await until(lambda:D('waits')['ready'],'ended'); await converged('waits',a,b); next(x for x in st.subs if x['page']==a and x['path']=='g/waits')['task'].cancel()
+    await cell(b,*(await stepcell(b,1))); await idle(b); await skip(a,21000); await until(btn.is_enabled,'the button opens',10); await btn.click(); await idle(a); d=await converged('waits',a,b); assert d['round']==2,'the round must not end over a partner who has just acted'; await toast(a,'Somebody has just acted, so the round goes on'); assert await btn.is_disabled() and re.search(r'in (20|19) s',await a.text_content('#turnbox')),'cut off'
+    assert await a.evaluate("()=>T.act({t:'force',r:2,now:Date.now()})"),'an older page may still end the round'; await until(lambda:D('waits')['round']==3,'the round is called'); await converged('waits',a,b)
     # everyone but the player who left has fallen. 'cat' never comes back; 'dan' has no hero here
     def falls(s):
         for h in s['heroes'][:3]: h.update(down=True,hp=0,ap=0,mp=0)
@@ -336,9 +382,9 @@ async def patience():
         b=await browser_page('bob'); s=await party('dying',b); st.cache['bob','g/dying']=dict(id='dying',exists=True,data=s); own=NOW.get(); sub,t=own.sub,[]
         def brief(page,who,*k):
             sub(page,who,*k)
-            if who=='bob': own.subs[-1]['task'].cancel(); t.append(time.time()); own.subs[-1]['task']=asyncio.ensure_future(turned(page,k[0]))
+            if who=='bob' and k[1]=='g/dying': own.subs[-1]['task'].cancel(); t.append(time.time()); own.subs[-1]['task']=asyncio.ensure_future(turned(page,k[0]))
         async def turned(page,i):
-            try: await page.evaluate("([i,v])=>window.__deliver(i,v)",[i,dict(own.cache['bob','g/dying'],fromCache=True)]); await asyncio.sleep(.1); own.subs[:]=[x for x in own.subs if x['page']!=page]; await page.evaluate("i=>window.__fail(i,'unavailable')",i)
+            try: await page.evaluate("([i,v])=>window.__deliver(i,v)",[i,dict(own.cache['bob','g/dying'],fromCache=True)]); await asyncio.sleep(.1); own.subs[:]=[x for x in own.subs if x['path']!='g/dying']; await page.evaluate("i=>window.__fail(i,'unavailable')",i)
             except PWError: pass# the page is closed
         own.sub=brief; await own.end('bob','unavailable'); await until(lambda:len(t)>2,'three tries'); assert t[2]-t[1]>3.5,f'the tries must get rarer: {[round(y-x,1) for x,y in zip(t,t[1:])]}'; del own.sub; await b.context.close()
     async def listing():
@@ -526,7 +572,7 @@ async def faded():
     await room('fade6',TWO,b,seed=5); st.fault('bob','set','slow',wait=.5); await b.click('#leave'); await until(lambda:st.writing.get(('bob','g/fade6')),'the write is sent'); b=await anew(b); lout=b.locator('#lout'); await until(lambda:names('fade6')==['Brann'],'left'); await b.goto(URL); await b.click('#mine .orow:has-text("FADE6") button'); await until(lambda:b.locator('#lobby').is_visible(),'open'); await converged('fade6',b); assert await lout.is_hidden() and 'fade6' not in await list_()
     await b.context.close()
 
-CASES={'flow':flow,'together':together,'leases':leases,'late write':lambda:late(False),'late write, writer gone':lambda:late(True),'errors':errors,'silence':silence,'mute':mute,'offline':offline,'access':access,'waiting':waiting,'two tabs':tabs,'asleep':asleep,'patience':patience,'leaving':goodbye,'taken out':taken,'confirmed':confirmed,'way back':wayback,'in doubt':doubted,'lists':lists,'double click':twofold,'line gone':faded}
+CASES={'flow':flow,'together':together,'leases':leases,'turns':turns,'blame':blame,'seen twice':seenfx,'late write':lambda:late(False),'late write, writer gone':lambda:late(True),'errors':errors,'silence':silence,'mute':mute,'offline':offline,'access':access,'waiting':waiting,'two tabs':tabs,'asleep':asleep,'patience':patience,'leaving':goodbye,'taken out':taken,'confirmed':confirmed,'way back':wayback,'in doubt':doubted,'lists':lists,'double click':twofold,'line gone':faded}
 async def main():
     global B; t0=time.time(); pick=sys.argv[1:] or list(CASES); bad=[]; gate=asyncio.Semaphore(3)
     async def one(n):

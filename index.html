@@ -722,7 +722,8 @@ function step(S,uid,a){switch(a.t){
   case'skill':return S.phase==='play'&&spot(a)&&useSkill(S,uid,a.h,a.s,a.x,a.y);
   // r: the round the player was looking at, so a click that arrives late cannot end the next one
   case'end':return(a.r==null||a.r===S.round)&&endTurn(S,uid);
-  case'force':return(a.r==null||a.r===S.round)&&forceRound(S,uid,a.now);
+  // rev: the state the player was looking at, so that nobody is cut off who has acted since. Older pages don't send it
+  case'force':return(a.r==null||a.r===S.round)&&(a.rev==null||a.rev===S.rev)&&forceRound(S,uid,a.now);
   case'descend':return descend(S,uid,a.h);
   case'equip':return equip(S,uid,a.h,a.id);
   case'unequip':return unequip(S,uid,a.h,a.slot);
@@ -908,24 +909,37 @@ const net={act:'',link:''};function say(k,x){net[k]=x;const s=net.act||net.link;
 const free=()=>!busy||(say('act','Still saving. That click was not used.'),false);
 // There is no release, but a renewal may ask for a shorter lease. That hands over to the next player within a second.
 // If it gets no answer it may still arrive and cut a later lease short, so from then on this tab goes by another name
-function ease(lk){const holder=me+'-'+TAB+'-'+hold;easing=lim(()=>lk.acquire({holder,ttlMs:1000}),3000).catch(e=>{if(e&&e.code==='timeout')hold++})}
+function ease(lk){const holder=me+'-'+TAB+'-'+hold;streak++;easing=lim(()=>lk.acquire({holder,ttlMs:1000}),3000).catch(e=>{if(e&&e.code==='timeout')hold++}).then(r=>{const n=performance.now();freeAt=clamp(got.t+Date.parse(r&&r.expiresAt)-got.e||0,n+1000,n+LEASE)})}
+// Turns for everyone. The holder may renew at once, so a player who clicks every second would leave the others no gap. Whoever is refused says so in a document next to the lease, which every page of the party listens to.
+// The holder then lets the lease run out before the next action, and those who have waited for less time stand back a little. Nobody else is slowed down.
+// A partner with an older page can't ask, so as long as others have acted lately, six quick saves in a row are followed by such a wait as well.
+// freeAt: when the last lease has run out for sure, also if the store didn't shorten it. Told from two answers of the store, as its clock may differ from ours. streak: saves in a row without a gap or an action of somebody else. theirs: when such an action was last seen. got: the last full lease, n its holder, t its end by our clock and e by the store's. asks: who waits, with which action and since when
+let freeAt=0,streak=0,theirs=-1e9,asking=false,askAt=0,offAsk=null,got={};const asks=new Map();
+const mates=()=>!!S&&S.heroes.some(h=>!mine(h)&&!S.away[h.owner]),askRef=()=>db.doc('lk/'+code+'-w');
+const before=x=>[...asks.values()].some(q=>performance.now()-q.t<3000&&q.from<x&&!(S&&S.did.includes(q.id)));// does anybody wait since before x?
+async function ask(id,from){if(asking||performance.now()<askAt)return;asking=true;askAt=performance.now()+2000;try{await askRef().set({by:TAB,id,w:Math.round(performance.now()-from)})}catch(e){}asking=false}
+function heed(){const st=stateRef;let first=true;asks.clear();if(offAsk)offAsk();offAsk=askRef().onSnapshot(sn=>{if(st!==stateRef||!real(sn))return;const d=sn.data(),t=performance.now();if(d&&d.by!==TAB&&!first)asks.set(d.by,{id:d.id,t,from:t-d.w});first=false},()=>{})}
 // Applies action a with this id to the newest state and saves it. Without an action it only puts back our newer state. Resolves {T,ok}, {gone}, {odd}, or {} when the player has left; throws a coded error when it gives up
-async function change(a,id,tell){const st=stateRef,lk=lockRef,end=performance.now()+GIVEUP,left=()=>end-performance.now(),here=()=>st===stateRef;let ttl=LEASE,nap=300,sent=false,err=null;// spent: by both clocks, as performance.now() stands still on a phone that sleeps
-  while(left()>0)try{
-    await easing;if(!here())return{};
-    const t0=performance.now(),d0=Date.now(),spent=()=>Math.max(performance.now()-t0,Date.now()-d0),r=await lim(()=>lk.acquire({holder:me+'-'+TAB+'-'+hold,ttlMs:ttl}),Math.min(ttl,left()));if(!here())return{};
-    if(!r.acquired){tell('Waiting for another player’s move…');await sleep(clamp(Date.parse(r.expiresAt)-Date.now()||400,150,500)+Math.random()*150);continue}
-    tell('');const sn=await lim(()=>st.get(),Math.min(ttl,left()));if(!here())return{};if(!real(sn))throw{code:'unavailable'};
+async function change(a,id,tell){const st=stateRef,lk=lockRef,from=performance.now(),end=from+GIVEUP,left=()=>end-performance.now(),here=()=>st===stateRef;let ttl=LEASE,nap=300,sent=false,err=null,full=false,t0=0;// full: somebody else had the lease. spent: by both clocks, as performance.now() stands still on a phone that sleeps
+  await easing;if(!here())return{};
+  const w=freeAt+700-performance.now();if(w<=0)streak=0;else if(before(1/0)||streak>5&&performance.now()-theirs<IDLE&&mates()){streak=0;tell('Letting another player go first…');await sleep(w);if(!here())return{}}// 700: whoever waits looks again within that time
+  while(left()>(full?1000:0))try{
+    t0=performance.now();const d0=Date.now(),spent=()=>Math.max(performance.now()-t0,Date.now()-d0),r=await lim(()=>lk.acquire({holder:me+'-'+TAB+'-'+hold,ttlMs:ttl}),Math.min(ttl,left()));if(!here())return{};
+    // Under another name, this page may be in its own way for a while
+    if(!r.acquired){const own=got.n!==hold&&performance.now()<got.t+1000;full=true;err=null;tell(own||!mates()?'Waiting for the last save to finish…':'Waiting for another player’s move…');if(!own)ask(id,from);const x=Date.parse(r.expiresAt)-Date.now()||400;await sleep((before(from)?clamp(x,0,1000)+500:clamp(x,150,500))+Math.random()*150);continue}
+    got={n:hold,t:performance.now()+ttl,e:Date.parse(r.expiresAt)};tell('');const sn=await lim(()=>st.get(),Math.min(ttl,left()));if(!here())return{};if(!real(sn))throw{code:'unavailable'};
     if(!sn.exists){ease(lk);return{gone:true}}
     const T=loadState(sn.data());if(!T){ease(lk);return{odd:true}}
+    const d=T.did[T.did.length-1];if(d&&d!==lastDid&&d!==id){streak=0;theirs=performance.now()}
     const N=S&&sure&&S.created===T.created&&ver(T,S)<0?clone(S):T;let ok=!a||N.did.includes(id),made=false;
     if(!ok&&apply(N,who(),a)){ok=made=true;N.did=[...N.did,id].slice(-20);N.at=Date.now()}
     if(N===T&&!made){ease(lk);return{T,ok}}
+    if(!made)N.fx=[];// everyone has seen those
     N.rev=Math.max(N.rev||0,T.rev||0)+1;N.f=Math.max(r.version||0,N.f+1,T.f+1);
     if(spent()>ttl/2){ttl=Math.min(ttl*2,16000);err={code:'timeout'};continue}// too slow to write safely: ask for a longer lease and read again
     sent=true;await lim(()=>st.set(N),clamp(left(),1000,6000));
     if(spent()<ttl){ease(lk);return{T:N,ok}}// later than that, somebody may have moved in between: go round again and look
-  }catch(e){if(!soft(e))throw e;err=e;tell('Connection trouble, trying again…');if(e.code==='resource_exhausted')nap=Math.max(nap,1500);await sleep(Math.min(nap*(.7+.6*Math.random()),Math.max(0,left())));nap=Math.min(nap*2,4000)}
+  }catch(e){if(!soft(e))throw e;if(full&&e.code==='timeout'&&performance.now()-t0<2000)break;err=e;tell('Connection trouble, trying again…');if(e.code==='resource_exhausted')nap=Math.max(nap,1500);await sleep(Math.min(nap*(.7+.6*Math.random()),Math.max(0,left())));nap=Math.min(nap*2,4000)}
   throw{code:sent?'unsure':err?err.code:'busy'}}
 // One more look at the store, when the outcome of a write is not known or the store has been silent. While the page says that something is wrong, it goes on looking
 let lookT=0;const look=ms=>{const st=stateRef;clearTimeout(lookT);lookT=setTimeout(()=>{if(st&&st===stateRef)again(()=>st.get()).then(sn=>{if(st===stateRef){if(real(sn))doubt='';onParty(sn)}}).catch(e=>{if(st===stateRef&&soft(e)&&(net.link||!S))look(30000)})},ms)};
@@ -938,7 +952,7 @@ async function act(a){if(!S)return false;
   if(!free())return false;if(canWrite===false){toast(READONLY);return false}
   disarm();panned=false;panT=-1e4;const id=uidStr(),from=S,st=stateRef;
   try{return await save(a,id,r=>{if(r.gone){vanish();return false}if(r.odd){toast(ODD);return false}
-      doubt='';if(r.ok)lastDid=id;sure=true;if(r.T!==S)setState(r.T);if(!r.ok&&ver(r.T,from)>0)toast('The party has moved on, so that is no longer possible.');return r.ok})||false}
+      doubt='';if(r.ok)lastDid=id;sure=true;if(r.T!==S)setState(r.T);if(!r.ok&&ver(r.T,from)>0)toast(a.t==='force'&&r.T.mode==='combat'&&r.T.round===a.r?'Somebody has just acted, so the round goes on.':'The party has moved on, so that is no longer possible.');return r.ok})||false}
   catch(e){if(st!==stateRef)return false;toast(errMsg(e));if(canWrite===false)render();if(e&&e.code==='unsure'){doubt=id;look(3000)}if(!e||!e.code)console.error(e);return false}}
 
 // Out of the party room, together with one's own heroes. What is still being saved goes first, or a hero just added would stay behind.
@@ -966,14 +980,14 @@ function onParty(sn){const cached=!!sn.metadata.fromCache;if(sn.metadata.hasPend
   dropBack();sure=!cached;setState(T,true)}
 function dropBack(){clearTimeout(backT);backT=0;back=null}
 async function putBack(){backT=0;const T=back,st=stateRef;if(!T||!S)return;if(busy){backT=setTimeout(putBack,400);return}
-  const use=x=>{if(st!==stateRef||!S)return;back=null;setState(x,true)};
+  const use=x=>{if(st!==stateRef||!S)return;back=null;if(!twin(x,S))setState(x,true)};
   if(canWrite===false||!S.heroes.some(mine)){use(T);return}
   try{await save(null,'',r=>{if(r.gone)vanish();else if(r.T)use(r.T)})}catch(e){if(back===T)use(T)}}
 function vanish(){if(code)remember(code,[]);dropBack();S=null;sure=false;arm(null);clearInterval(tickT);$('#waitt').textContent='No party called '+String(code).toUpperCase();$('#waitp').textContent='It may have been deleted. Check the code with whoever started it.';show('wait')}
 // The listener can stay silent while the store is out of reach, so say so after ten seconds. It only speaks up when something has changed, so ask as well, or the line would stay
 function awaitStore(){clearTimeout(loadT);loadT=setTimeout(()=>{if(S)say('link','The party can’t be reached. What you see may be out of date.');else $('#waitp').textContent='The party can’t be reached yet. Check the code, or wait a moment.';look(0)},10000)}
-function listen(nap){const st=stateRef;awaitStore();unsub=st.onSnapshot(sn=>{if(real(sn))nap=2000;if(st===stateRef)onParty(sn)},e=>{if(st!==stateRef)return;clearTimeout(loadT);unsub=null;const again=soft(e),x=again?'Connection trouble, trying again…':'Lost the connection to this party. Reload the page to go on.';
-    say('link',x);if(!S)$('#waitp').textContent=x;if(again)subT=setTimeout(()=>listen(Math.min(nap*2,30000)),nap)})}
+function listen(nap){const st=stateRef;awaitStore();const off=st.onSnapshot(sn=>{if(real(sn))nap=2000;if(st===stateRef)onParty(sn)},e=>{if(st!==stateRef)return;clearTimeout(loadT);unsub=offAsk;const again=soft(e),x=again?'Connection trouble, trying again…':'Lost the connection to this party. Reload the page to go on.';
+    say('link',x);if(!S)$('#waitp').textContent=x;if(again)subT=setTimeout(()=>listen(Math.min(nap*2,30000)),nap)});heed();unsub=()=>{off();offAsk()}}
 window.addEventListener('offline',()=>{if(code)say('link','You are offline. The party is still there when you are back.')});
 window.addEventListener('online',()=>{if(code){say('link','');awaitStore();look(0)}});
 
@@ -1192,7 +1206,7 @@ function waitList(os){const u=el('ul','wl');for(const o of os){const r=el('li'),
 // Ending the round for the others. The rules let a player do it as soon as their own turn is over. The page waits until nobody has acted for a while, so a tap can't cut a partner off
 const QUIET=20000,quiet=()=>performance.now()-moved,silence=quiet;let tickT=0;
 function callRound(tb,up,away){const b=el('button','btn ghost','End the round now'),n=el('div','note');b.type='button';b.dataset.fk='endnow';
-  b.onclick=()=>{if(free())act({t:'force',r:S.round,now:S.at+silence()})};
+  b.onclick=()=>{if(free())act({t:'force',r:S.round,rev:S.rev,now:S.at+silence()})};
   const upd=()=>{if(!S||!n.isConnected){clearInterval(tickT);return}const w=Math.ceil((away?0:up?QUIET-quiet():Math.max(QUIET-quiet(),IDLE-silence()))/1000);b.disabled=w>0;
     n.textContent=away?'Their player has gone quiet, so the round does not wait for them.':w>0?`If nobody acts, you can end the round without them in ${w<60?w+' s':`${w/60|0}:${String(w%60).padStart(2,'0')}`}. That keeps a slow partner from being cut off.`:'Nobody has acted for a while. You can end the round without them.'};
   tb.append(n,b);upd();tickT=setInterval(upd,1000)}
