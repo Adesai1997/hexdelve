@@ -63,6 +63,12 @@ Cloud sessions do not share a home folder, so the notes and the profile live her
 - The mock in tests/online.py starts its random numbers over on a reload, so the page hands out old action ids again. Use some up after a reload, or actions count as already done.
 - In UI tests, stop(pg) holds the page's clock, so a double tap does not depend on the machine's load.
 - Read the clock for the ledger. Do not estimate times.
+- Actions carry where they were made: tie() in act() adds k (seed:floor, from where(S)) to move, skill, end, force and lobby, and fc (the fight count) to end and force. step() refuses a k or fc that differs and takes actions without them, as old pages send none. A level-up pick carries of (the choices on screen) instead of k, so a choice left open over a descent still works.
+- S.fc counts fights (save version 4). Only startCombat raises it; pages before ecd4b58 keep it through their writes but never raise it, so a fight an old tab starts shares the last fight's count.
+- Every shipped migrate() starts from clone(o), so a field an older page doesn't know survives its writes.
+- tests/odd.js counts the page's loadState( callers (5 since 2026-12-17) and asks whether a new one needs solo. Raise the count only for a caller that must leave solo off.
+- Revive and Mend are refused on a body with nowhere to get up (liftable). rise(S,...,said) tells who really got up.
+- Two implementers on index.html at once: give each a git worktree (`git worktree add <scratch>/wt-x HEAD --detach`) and one named part of the file, then apply both diffs to the run branch. Plain `git apply` per file; `--3way` refuses once the tree has changes.
 
 ## Git rules (Alan's standing rules, from his git-sync skill)
 - Never commit on main. Each night works on `goodnight/<night-date>-hexdelve`, cut from origin/main; main only moves by fast-forward to a proven SHA (`git push origin <sha>:refs/heads/main`).

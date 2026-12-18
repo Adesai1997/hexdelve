@@ -58,3 +58,20 @@ Clear defects found that night were fixed at once (c285fc0, 1f22e80). These are 
 34. Going home from a finished online run takes the party off "Your parties", though the heroes stay in it and may be in the next run.
 35. Above about 1.1 seconds a call, every online action asks for the lease twice, so it takes about 7 seconds. Remembering the longer lease would halve that, but a page closed halfway would then hold the others up for longer. Goes with 27.
 36. The log says who was hit, not for how much. Screen readers now hear the health that is left.
+
+## Found on the night of 2026-12-17 (proposals, not asked for by Alan)
+Clear defects found that night were fixed at once (bf2ab81, 2a9c7ef, ecd4b58). These are product choices: wait for Alan's word.
+37. After a reload, a level-up choice that is waiting shows only its badge and button. Open the choice by itself once per page load?
+38. Gear with "poison on hit" quietly replaces a weaker poison from a skill (Bat swarm's 2 becomes 3), but the skill text still says 2. Show the dose that will land?
+39. Heal numbers float at their full size even when little or nothing is healed (Drain at full health, Mend on a slightly hurt ally). Show what was really healed?
+40. Doom mark says "+50% from hits, but not from poison", yet runes and bursts get the +50% too. Change the rule or the text?
+41. A chest opened in a fight puts the item on at once, though Equip is otherwise locked in a fight.
+42. A taunted Goblin shaman still mends instead of coming for the hero who taunts. Let taunt win, or say "foes that attack"?
+43. A walk that ends on a rune and starts a fight there still gets the between-fights rule (a rune never fells), which favours the player. Pick one rule.
+44. A move or skill sent just before a forced round counts in the next round, as only End turn and a forced round carry the round number.
+45. "Away" players are forgotten at the start of each run, so the first fight of every run waits two minutes again for a player who left in the last one.
+46. An open chest shows its panel in both tabs of one player, and a reload closes it; with a full bag, what was left behind is then only in the log.
+47. "Play solo on this device" doesn't say that it continues a saved run when there is one.
+48. On a desktop, the chest and level-up panels can cover the hero. "Back to the party room" says nothing to screen readers, and buttons say "Tap again" to keyboard users too.
+49. A party with a "created" time far in the future stays at the top of the open-party list for good. Ignore times more than a day ahead?
+50. A vault's guards and an elite are announced again each time their group wakes. Since 2026-12-17 the vault line only comes while a chest is left; the elite line needs a new saved field to stop repeating.
