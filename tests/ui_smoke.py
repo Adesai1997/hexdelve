@@ -51,7 +51,7 @@ async def loot(pg,narrow):
     # an old save with legacy items opens, plays, and the first find is worn at once
     f=await save(v1=True); await load(pg,json.dumps(f['S'])); assert 'Whetstone' in await pg.text_content('#selcard')
     await click_cell(pg,f['c']['x'],f['c']['y']); assert not await pg.locator('#find').is_hidden(),'chest dialog missing'
-    await pg.screenshot(path=f'/tmp/hexdelve-loot1_{tag}.png'); assert (await state(pg))['v']==3
+    await pg.screenshot(path=f'/tmp/hexdelve-loot1_{tag}.png'); assert (await state(pg))['v']==await node("console.log(L.newState('t','p').v)"),'brought up to the save version of this page'
     await pg.keyboard.press('Escape'); assert await pg.locator('#find').is_hidden(),'Escape must close the dialog'
     # full slots: compare, equip from the dialog or bag, drop takes two taps, take off
     f=await save(geared=True); await load(pg,json.dumps(f['S'])); await click_cell(pg,f['c']['x'],f['c']['y'])
@@ -161,6 +161,11 @@ async def level(pg,touch):
     C=await node("const S=%s,l=S.loot.find(l=>l.k==='chest'),m=L.mapOf(S);S.foes=[];S.seen='1'.repeat(W*H);S.heroes[1].pick=[];const n=L.cellsWithin(l.x,l.y,1).filter(([x,y])=>m.t[I(x,y)]&&L.hd(x,y,l.x,l.y)===1)[0];[S.heroes[0].x,S.heroes[0].y]=n;S.heroes[0].pick=['tough','power','bash'];S.heroes[0].up=[];console.log(JSON.stringify({S,l}))"%json.dumps(T))
     await load(pg,json.dumps(C['S'])); await press('[data-fk=lvl]'); await click_cell(pg,C['l']['x'],C['l']['y']); assert await pg.locator('#find').is_visible() and await box.is_hidden(),'the chest goes first'; await press('#find [data-fk=close]'); assert await box.is_visible(),'then the choice comes back'; await pg.wait_for_timeout(450)
     await press('[data-fk=uppower]'); T=await state(pg); assert T['heroes'][0]['up']==['power'] and await box.is_hidden() and await pg.locator('#party .badge').count()==0
+    # gear put on after the roll: Quick shadow takes the cooldown no lower than the trinket already does. It says so, and can still be chosen
+    N=json.loads(json.dumps(T)); h=N['heroes'][0]; h.update(cls='rogue',up=[],pick=['step','tough','power'],due=0,lvl=2); h['eq']['trinket']={'id':'q1','slot':'trinket','base':'Charm','rar':1,'ilvl':2,'n':'Ticking Charm','af':[],'st':{'cdr':1}}; N['heroes'][1]['pick']=[]
+    await load(pg,json.dumps(N)); await press('[data-fk=lvl]'); assert await box.is_visible() and 'cooldown 1 to 1 round' in await pg.text_content('[data-fk=upstep] small')
+    assert await box.locator('.nogain').all_text_contents()==['No gain with the gear worn now.'] and await box.locator('[data-fk=upstep] .nogain').is_visible() and await box.locator('[data-fk=upstep]').is_enabled(),'only the offer that gives nothing says so'
+    assert await wide(pg)<=0; await pg.screenshot(path=f'/tmp/hexdelve-l3_nogain_{tag}.png'); await pg.wait_for_timeout(450); await press('[data-fk=upstep]'); assert (await state(pg))['heroes'][0]['up']==['step'] and await box.is_hidden()
 # Floors: the name of the theme, a new foe on the card, sickness in the panel, and a rune that costs what the page says
 async def themes(pg,touch):
     tag='mobile' if touch else 'desktop'

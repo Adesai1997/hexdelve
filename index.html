@@ -158,7 +158,7 @@ claude-header{display:block;background:var(--bg2);border-bottom:1px solid var(--
 .hpb{height:8px;margin-top:3px;background:var(--bg);border-radius:5px;overflow:hidden}.hpb i{display:block;height:100%;background:var(--ally)}
 .stats{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0 4px}.chip{font-size:13px;padding:2px 8px;border-radius:6px;background:var(--bg3)}
 .sk{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 8px;width:100%;text-align:left;background:var(--bg3);border:2px solid transparent;color:var(--ink);border-radius:10px;padding:9px 12px;margin-top:8px;cursor:pointer;font:14px/1.35 Inter,sans-serif;min-height:44px}
-.sk b{font-size:15px}.sk small{grid-column:1/-1;color:var(--mute)}.sk span{color:var(--gold);font-weight:700}
+.sk b{font-size:15px}.sk small,.sk em{grid-column:1/-1;color:var(--mute)}.sk em{font-style:normal;font-weight:600;color:var(--gold)}.sk span{color:var(--gold);font-weight:700}
 .sk[aria-pressed=true]{border-color:var(--acc)}.sk:disabled{opacity:.4;cursor:not-allowed}
 .turn{overflow-wrap:anywhere;margin-top:14px;padding:12px;border-radius:12px;background:var(--bg);display:grid;gap:8px}
 .prow{display:grid;grid-template-columns:12px minmax(0,1fr) 70px;gap:8px;align-items:center;width:100%;min-height:44px;padding:6px;border:0;border-radius:8px;background:none;color:inherit;text-align:left;cursor:pointer;font:14px/1.55 Inter,sans-serif}
@@ -415,7 +415,8 @@ const cap1=s=>s[0].toUpperCase()+s.slice(1);
 const upGain=u=>UP[u].sk?SK[UP[u].sk].n+' '+Object.keys(UP[u].add).map(k=>{const v=UP[u].add[k];return(v>0?'+':'')+v+' '+{dmg:'damage',r:'range',aoe:'radius',cd:'cooldown',heal:'healing',flank:'flank bonus',poison:'poison',vuln:'doom turns'}[k]}).join(', ')+'.':Object.keys(UP[u].st).map(k=>statTxt(k,UP[u].st[k])).join(', ')+'.';
 const upTxt=(h,u)=>(UP[u].sk?SK[UP[u].sk].n+': ':'')+upDiff(h,u).map(([n,a,b,x],i)=>`${i||UP[u].sk?n:cap1(n)} ${a}${x==='%'?x:''} to ${b}${x==='%'||b!==1?x:x.replace(/s$/,'')}`).join(', ')+(UP[u].st&&UP[u].st.mhp?', and heals '+UP[u].st.mhp:'')+'.';
 // Three to choose from: one that changes a skill, one general, and one of either. What was taken before or would do nothing right now is left out
-function rollUps(R,h){const all=Object.keys(UP).filter(u=>upHas(h,u)&&!(UP[u].cls&&h.up.includes(u))&&upDiff(h,u).some(x=>x[1]!==x[2])),take=f=>{const p=all.filter(f);return p.length?all.splice(all.indexOf(pk(R,p)),1):[]};return[...take(u=>UP[u].cls),...take(u=>!UP[u].cls),...take(()=>true)]}
+const upVoid=(h,u)=>!upDiff(h,u).some(x=>x[1]!==x[2]);// would change no number, as things stand
+function rollUps(R,h){const all=Object.keys(UP).filter(u=>upHas(h,u)&&!(UP[u].cls&&h.up.includes(u))&&!upVoid(h,u)),take=f=>{const p=all.filter(f);return p.length?all.splice(all.indexOf(pk(R,p)),1):[]};return[...take(u=>UP[u].cls),...take(u=>!UP[u].cls),...take(()=>true)]}
 // One more level. The choice stays open for as long as its player likes; further ones wait in line as a number, h.due, and are rolled when their turn comes
 function offer(S,h){if(h.pick.length)h.due++;else h.pick=rollUps(roll(S),h)}
 // of: the choices the player was looking at, so a press that arrives after another one took them can't take one of the next. Older pages don't send it
@@ -431,8 +432,8 @@ const apMax=n=>n===1?3:2;// AP a round by party size: a lone hero gets one more
 // ===== game state (pure functions over a plain object)
 const uidStr=()=>Math.random().toString(36).slice(2,9);
 // Save version. Raise this number whenever a field is added or changes meaning, and add saves from the shipped version with tests/make_saves.js
-const SAVEV=3;
-function newState(code,by){return{v:SAVEV,code,by,phase:'lobby',created:Date.now(),seed:1,floor:1,mode:'explore',round:0,heroes:[],foes:[],loot:[],seen:'',ready:{},log:[],fx:[],rev:0,bag:[],rc:0,found:null,traps:[],vault:-1,haven:-1,tf:'',lseed:null,useed:null,at:0,f:0,did:[],away:{}}}
+const SAVEV=4;
+function newState(code,by){return{v:SAVEV,code,by,phase:'lobby',created:Date.now(),seed:1,floor:1,mode:'explore',round:0,heroes:[],foes:[],loot:[],seen:'',ready:{},log:[],fx:[],rev:0,bag:[],rc:0,found:null,traps:[],vault:-1,haven:-1,tf:'',lseed:null,useed:null,at:0,f:0,did:[],away:{},fc:0}}
 function mkHero(owner,name,cls){const h={id:'h'+uidStr(),owner,name,cls};resetHero(h);return h}
 function resetHero(h){const c=CL[h.cls];Object.assign(h,{lvl:1,hp:c.hp,mhp:c.hp,pow:c.pow,arm:c.arm,mv:c.mv,x:0,y:0,ap:0,mp:0,cd:{},st:{},down:false,up:[],pick:[],due:0,items:[],eq:{weapon:null,armor:null,trinket:null}})}
 // Brings any saved state up to the current shape. Pure and idempotent; baked stats and old item names stay as they are
@@ -461,6 +462,8 @@ if(!Number.isInteger(S.rc))S.rc=0;if(!isObj(S.ready)||Array.isArray(S.ready))S.r
     // up: upgrades taken. pick: those on offer, if any. due: choices still in line behind it. A tab on an older page starts a run without clearing them: more choices than levels gives that away
     const ids=k=>Array.isArray(h[k])?h[k].filter((u,i,a)=>typeof u==='string'&&upHas(h,u)&&(k==='up'||a.indexOf(u)===i)):[];h.up=ids('up');h.pick=ids('pick').slice(0,3);h.due=Number.isInteger(h.due)&&h.due>0?Math.min(h.due,9):0;if(h.up.length+h.due+(h.pick.length?1:0)>h.lvl-1){h.up=[];h.pick=[];h.due=0}}
   for(const k of['lseed','useed'])if(!Number.isFinite(S[k]))S[k]=null;// the run that gear and upgrades belong to
+  // fc: fights begun so far, so an End turn meant for one fight is not counted in the next. Older pages keep it as it is and begin fights without counting them
+  if(!Number.isSafeInteger(S.fc)||S.fc<0)S.fc=0;
   // The same for upgrades, under a seed of their own, as the pages that know about gear do not know about them
   if(S.phase==='play'&&S.useed!==S.seed){if(Number.isFinite(S.useed))S.heroes.forEach(h=>{if(h&&typeof h==='object'){h.up=[];h.pick=[];h.due=0}});S.useed=S.seed}
   // A tab still on the old page can start a new run without clearing gear. Its bonuses are not in the stats then, so drop it without subtracting
@@ -491,7 +494,7 @@ function reveal(S){const v=vis(S),a=S.seen.split('');v.forEach(i=>a[i]='1');S.se
 function wake(S,v){const g=new Set();S.foes.forEach(f=>{if(!f.awake&&v.has(I(f.x,f.y)))g.add(f.g)});let w=false;const up=[];S.foes.forEach(f=>{if(!f.awake&&g.has(f.g)){f.awake=true;w=true;if(elite(f)&&v.has(I(f.x,f.y)))up.push(f)}});if(w&&S.mode==='explore')startCombat(S);if(w&&g.has(S.vault)){const n=vaultChests(S);if(n)log(S,`A treasure vault. ${n>1?'Two chests':'One chest is left'}, and guards to match.`,'loot')}up.forEach(f=>log(S,`${foeName(f)}, an elite: ${elite(f).d}`,'warn'));return w}
 // Unopened chests in the vault room. Guards that wake again over an emptied vault are no news
 function vaultChests(S){const rm=mapOf(S).rooms[S.vault];return rm?S.loot.filter(l=>l.k==='chest'&&!l.used&&hd(l.x,l.y,rm.x,rm.y)<=rm.r).length:0}
-function startCombat(S){S.mode='combat';S.round=1;S.ready={};S.heroes.forEach(h=>{h.ap=h.down?0:apMax(S.heroes.length);h.mp=h.down?0:h.mv;h.cd={}});log(S,'Foes spotted. Combat begins.','warn')}
+function startCombat(S){S.mode='combat';S.round=1;S.fc=(Number.isSafeInteger(S.fc)?S.fc:0)+1;S.ready={};S.heroes.forEach(h=>{h.ap=h.down?0:apMax(S.heroes.length);h.mp=h.down?0:h.mv;h.cd={}});log(S,'Foes spotted. Combat begins.','warn')}
 function endCombat(S){S.mode='explore';S.ready={};S.heroes.forEach(h=>{if(!h.down)h.hp=Math.min(h.mhp,h.hp+Math.ceil(h.mhp*.3));h.cd={};h.st={}});log(S,'The chamber falls silent. The party catches its breath.','good');rise(S,S.heroes.filter(h=>h.down),h=>h.mhp*.25,true)}
 
 function mkFoe(S,kind,c,g,awake,el){const b=FO[kind],sc=scale(S.heroes.length),fl=1+.3*(S.floor-1),e=has(EL,el)?EL[el]:null,hp=Math.round(b.hp*sc.hp*fl*(e?ELHP:1));S.foes.push({id:'f'+uidStr(),kind,x:c[0],y:c[1],hp,mhp:hp,dmg:Math.round((b.dmg+(e?ELDMG:0)+S.floor-1)*sc.dmg),arm:(b.arm||0)+(e&&e.arm||0),awake:!!awake,g,st:{},...(e?{el}:{})})}
@@ -536,13 +539,13 @@ const stirs=(S,h,k)=>{const v=seenFrom(mapOf(S),k%W,(k/W)|0,sight(h));return S.f
 function setDown(S,h,by){const no=new Set(S.foes.filter(f=>f.hp>0).map(f=>I(f.x,f.y)));for(let k=0;k<W*H;k++)if(S.seen[k]!=='1')no.add(k);const d=field(S,by,no);let best=-1,bs=1e9;
   for(let k=0;k<W*H;k++)if(d[k]>=0&&!occupied(S,k%W,(k/W)|0)){let s=d[k]+(S.traps.includes(k)?1e5:0)+(S.loot.some(l=>!l.used&&I(l.x,l.y)===k)?1e4:0);if(s<bs&&(d[k]>12||stirs(S,h,k)))s+=1e6;if(s<bs){bs=s;best=k}}return best}
 // The one way back up. hp: health each hero wakes with. over: the fight has just ended, so those who would get up in sight of a sleeping foe are carried along
-// Everyone stands first, then new hexes are picked up, seen and woken as after a walk
-function rise(S,hs,hp,over){const moved=[],left=[],by=live(S).map(h=>I(h.x,h.y)),stand=(h,k)=>{if(k!==I(h.x,h.y)){h.x=k%W;h.y=(k/W)|0;moved.push(h)}h.down=false;h.hp=clamp(Math.ceil(hp(h)),1,h.mhp)},spot=h=>occupied(S,h.x,h.y)?freeHex(S,h):I(h.x,h.y);
+// Everyone stands first, then new hexes are picked up, seen and woken as after a walk. said(up): called with those who got up, before pickups and waking, so its line comes first
+function rise(S,hs,hp,over,said){const moved=[],left=[],by=live(S).map(h=>I(h.x,h.y)),stand=(h,k)=>{if(k!==I(h.x,h.y)){h.x=k%W;h.y=(k/W)|0;moved.push(h)}h.down=false;h.hp=clamp(Math.ceil(hp(h)),1,h.mhp)},spot=h=>occupied(S,h.x,h.y)?freeHex(S,h):I(h.x,h.y);
   for(const h of hs){const k=spot(h);if(k<0)continue;if(over&&stirs(S,h,k))left.push(h);else stand(h,k)}
   // With no free known floor near the party they get up where they fell, and whoever is still in sight of a foe wakes it: they were not brought to safety, so the log does not say so
   const safe=left.filter(h=>{let k=setDown(S,h,by);if(k<0)k=spot(h);if(k<0)return false;stand(h,k);return!stirs(S,h,k)});
   if(safe.length)log(S,`The party carried ${listN(safe.map(h=>h.name))} along, away from the sleeping foes.`,'good');
-  if(!hs.length)return;moved.forEach(h=>pickup(S,h));wake(S,reveal(S))}
+  if(said)said(hs.filter(h=>!h.down));if(!hs.length)return;moved.forEach(h=>pickup(S,h));wake(S,reveal(S))}
 function heal(S,t,n){if(t.down){rise(S,[t],()=>n);if(t.down)return;log(S,`${t.name} is back on their feet.`,'good')}else t.hp=Math.min(t.mhp,t.hp+n);fx(S,t.x,t.y,'+'+n,'#4fd1c5')}
 // Can a body get up at all? Only with no free floor anywhere it can be carried to does it stay down (as rise() finds)
 const liftable=(S,a)=>!occupied(S,a.x,a.y)||freeHex(S,a)>=0;
@@ -590,7 +593,9 @@ function ended(S){if(S.phase==='play'&&!live(S).length){S.phase='lost';log(S,'Th
 function cleanup(S){S.foes=S.foes.filter(f=>f.hp>0);if(!ended(S)&&S.mode==='combat'&&!S.foes.some(f=>f.awake))endCombat(S)}
 function pickup(S,h){const l=S.loot.find(o=>o.x===h.x&&o.y===h.y&&!o.used&&o.k!=='stairs');if(!l)return;l.used=true;
   if(l.k==='chest')openChest(S,h);
-  else{S.heroes.forEach(o=>{if(!o.down)o.hp=Math.min(o.mhp,o.hp+Math.ceil(o.mhp*.5))});log(S,`${h.name} touches the shrine. It heals the party for half of max HP${S.heroes.some(o=>o.down)?' and lifts the fallen to 30%':''}.`,'loot');fx(S,h.x,h.y,'healed','#4fd1c5');rise(S,S.heroes.filter(o=>o.down),o=>o.mhp*.3)}}
+  // A body with no free floor anywhere stays down, so the line names only those who got up
+  else{const hs=S.heroes.filter(o=>o.down);S.heroes.forEach(o=>{if(!o.down)o.hp=Math.min(o.mhp,o.hp+Math.ceil(o.mhp*.5))});
+    rise(S,hs,o=>o.mhp*.3,false,up=>{log(S,`${h.name} touches the shrine. It heals the party for half of max HP${!up.length?'':up.length===hs.length?' and lifts the fallen to 30%':` and lifts ${listN(up.map(o=>o.name))} to 30%`}.`,'loot');fx(S,h.x,h.y,'healed','#4fd1c5')})}}
 
 // Ways lead around runes: one can be the end of a walk, never a step on it
 function paths(S,h){const m=mapOf(S),lim=S.mode==='combat'?h.mp:999,d=new Int16Array(W*H).fill(-1),p=new Int32Array(W*H).fill(-1),s=I(h.x,h.y),q=[s];d[s]=0;
@@ -733,10 +738,10 @@ function step(S,uid,a){if(a.k!=null&&a.k!==where(S))return false;switch(a.t){
   case'start':if(S.phase!=='lobby'||!S.heroes.some(h=>h.owner===uid))return false;startRun(S);return true;
   case'move':return S.phase==='play'&&spot(a)&&doMove(S,uid,a.h,a.x,a.y);
   case'skill':return S.phase==='play'&&spot(a)&&useSkill(S,uid,a.h,a.s,a.x,a.y);
-  // r: the round the player was looking at, so a click that arrives late cannot end the next one
-  case'end':return(a.r==null||a.r===S.round)&&endTurn(S,uid);
+  // r: the round the player was looking at, so a click that arrives late cannot end the next one. fc: the fight, as a new one starts at round 1 again. Older pages send neither
+  case'end':return(a.r==null||a.r===S.round)&&(a.fc==null||a.fc===S.fc)&&endTurn(S,uid);
   // rev: the state the player was looking at, so that nobody is cut off who has acted since. Older pages don't send it
-  case'force':return(a.r==null||a.r===S.round)&&(a.rev==null||a.rev===S.rev)&&forceRound(S,uid,a.now);
+  case'force':return(a.r==null||a.r===S.round)&&(a.fc==null||a.fc===S.fc)&&(a.rev==null||a.rev===S.rev)&&forceRound(S,uid,a.now);
   case'descend':return descend(S,uid,a.h);
   case'equip':return equip(S,uid,a.h,a.id);
   case'unequip':return unequip(S,uid,a.h,a.slot);
@@ -892,8 +897,8 @@ function roster(T,fresh){const my=T.heroes.filter(h=>h.owner===me).map(h=>h.id),
 function setState(T,force,stored){const fresh=!S||S.code!==T.code||S.created!==T.created,c=fresh?1:ver(T,S);if(c<0&&!force)return;const news=c!==0||force;if(news)moved=performance.now();
   // did holds the last 20 actions, so a move is only missing from it if too few came after it to push it out
   const at=fresh?-1:S.did.indexOf(lastDid);if(at>=0&&!T.did.includes(lastDid)&&S.did.length-at+T.rev-S.rev<20){lastDid='';toast('Your last move was lost to a slow connection. Please make it again.')}
-  // The End turn question outlives other players' actions within the same round
-  const keep=isArmed('end')&&!fresh&&S.mode==='combat'&&T.mode==='combat'&&S.round===T.round&&S.floor===T.floor&&!T.ready[who()];
+  // The End turn question outlives other players' actions within the same round of the same fight
+  const keep=isArmed('end')&&!fresh&&S.mode==='combat'&&T.mode==='combat'&&S.round===T.round&&where(S)===where(T)&&S.fc===T.fc&&!T.ready[who()];
   if(c>0&&!fresh)speak('',T.phase==='lobby'?T.heroes.length!==S.heroes.length?[`${T.heroes.length} of 6 heroes in the party.`]:[]:tale(S,T));
   if(code)roster(T,fresh);
   if(T.phase==='lobby')skillSel=null;S=T;if(stored)inStore=T.created;if(!keep)arm(null);seeFound(fresh||stored);
@@ -963,14 +968,15 @@ async function save(a,id,f){const my=busy={};let late=false,cur=!a?'Catching up 
   try{const r=await change(a,id,tell);if(busy===my)return f(r)}
   finally{clearTimeout(tm);if(busy===my){busy=null;say('act','')}}}
 // Actions that only make sense on the run and floor where they were made. The party room has no run to tie them to
-const TIED=['move','skill','end','force','lobby'],tie=a=>S.phase!=='lobby'&&TIED.includes(a.t)&&a.k==null?{...a,k:where(S)}:a;
+// End turn and forcing a round are tied to the fight as well, as the next one on the same floor starts at round 1 again
+const TIED=['move','skill','end','force','lobby'],tie=a=>{if(S.phase==='lobby')return a;if(TIED.includes(a.t)&&a.k==null)a={...a,k:where(S)};if((a.t==='end'||a.t==='force')&&a.fc==null&&Number.isSafeInteger(S.fc))a={...a,fc:S.fc};return a};
 async function act(a){if(!S)return false;
   if(S.solo||!online){if(behind(true))return false;a=tie(a);arm(null);panned=false;panT=-1e4;const T=clone(S),ok=apply(T,who(),a);if(ok){T.rev=(T.rev||0)+1;setState(T)}else render();return ok}
   if(!free())return false;if(canWrite===false){toast(READONLY);return false}
   a=tie(a);disarm();panned=false;panT=-1e4;const id=uidStr(),from=S,st=stateRef;
   try{return await save(a,id,r=>{if(r.gone){vanish();return false}if(r.odd){toast(ODD);return false}
       // Back to the party room, pressed by two: the second finds the party there already, and that is all there is to see
-      doubt='';if(r.ok)lastDid=id;sure=true;if(r.T!==S)setState(r.T);if(!r.ok&&ver(r.T,from)>0&&!(a.t==='lobby'&&r.T.phase==='lobby'))toast(a.t==='force'&&r.T.mode==='combat'&&r.T.round===a.r&&a.k===where(r.T)?'Somebody has just acted, so the round goes on.':'The party has moved on, so that is no longer possible.');return r.ok})||false}
+      doubt='';if(r.ok)lastDid=id;sure=true;if(r.T!==S)setState(r.T);if(!r.ok&&ver(r.T,from)>0&&!(a.t==='lobby'&&r.T.phase==='lobby'))toast(a.t==='force'&&r.T.mode==='combat'&&r.T.round===a.r&&a.k===where(r.T)&&(a.fc==null||a.fc===r.T.fc)?'Somebody has just acted, so the round goes on.':'The party has moved on, so that is no longer possible.');return r.ok})||false}
   catch(e){if(st!==stateRef)return false;toast(errMsg(e));if(canWrite===false)render();if(e&&e.code==='unsure'){doubt=id;look(3000)}if(!e||!e.code)console.error(e);return false}}
 
 // Out of the party room, together with one's own heroes. What is still being saved goes first, or a hero just added would stay behind.
@@ -1204,7 +1210,8 @@ function renderPick(){const box=$('#lvl'),P=choosers(),h=S.mode==='explore'&&!fi
   const fk=box.contains(document.activeElement)?document.activeElement.dataset.fk||'':null,top=el('div','lvh'),n=P.length-1+P.reduce((a,x)=>a+x.due,0),t=el('h2','',`${h.name} has reached level ${h.lvl-h.due}`),ch=el('div');t.id='lvlt';
   top.append(spriteCanvas(h.cls,4),t,el('span','note','Choose one upgrade.'+(n?` ${n} more choice${n>1?'s':''} after this.`:'')));box.replaceChildren(top);ch.setAttribute('role','group');ch.setAttribute('aria-labelledby','lvlt');
   // The next choice, of this hero or another, opens in the same place, so a double tap must not take it. Keys send no detail and need no wait
-  for(const u of h.pick){const b=el('button','sk up');b.type='button';b.dataset.fk='up'+u;b.append(el('b','',UP[u].n),el('small','',upTxt(h,u)));b.onclick=e=>{if((!e.detail||performance.now()-pickAt>400)&&free())act({t:'pick',h:h.id,id:u,of:h.pick.join()})};ch.append(b)}
+  // Gear put on since the roll can leave an offer with nothing to add. It stays open to choose, as all three may be like that
+  for(const u of h.pick){const b=el('button','sk up');b.type='button';b.dataset.fk='up'+u;b.append(el('b','',UP[u].n),el('small','',upTxt(h,u)));if(upVoid(h,u))b.append(el('em','nogain','No gain with the gear worn now.'));b.onclick=e=>{if((!e.detail||performance.now()-pickAt>400)&&free())act({t:'pick',h:h.id,id:u,of:h.pick.join()})};ch.append(b)}
   const bt=el('div','ibtns');bt.append(smBtn('Choose later',true,'later',closePick));box.append(ch,bt);
   if(pickNew||fk!=null){const b=!pickNew&&fk&&[...box.querySelectorAll('[data-fk]')].find(x=>x.dataset.fk===fk);if(pickNew)pickAt=performance.now();pickNew=false;(b||box).focus({preventScroll:true})}}
 // Upgrades taken, and the way back to a choice put off

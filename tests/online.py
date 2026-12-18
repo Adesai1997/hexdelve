@@ -620,6 +620,15 @@ async def stale_move():
     assert await node("const S=%s,h=S.heroes[0];console.log(JSON.stringify(L.apply(S,'ann',{t:'move',h:h.id,x:%d,y:%d})))"%(json.dumps(s),x[0],x[1])),'the click must be a legal step on floor 2 as well'
     h0=[s['heroes'][0]['x'],s['heroes'][0]['y']]; await a.evaluate("()=>window.__wake()"); await idle(a); d=await converged(c,a,b)
     assert d['floor']==2 and [d['heroes'][0]['x'],d['heroes'][0]['y']]==h0,'a step clicked on floor 1 was taken on floor 2'; await until(lambda:moved_on(a),'ann is not told'); await a.context.close(); await b.context.close()
+async def stale_end2():
+    a,b=[await browser_page(w) for w in('ann','bob')]; c='sten2'; s=await party(c,a,b); fc=s['fc']; await watch_toasts(a)
+    st.fault('ann','acquire','slow',wait=1.5); await a.evaluate("()=>{T.act({t:'end',r:T.S().round})}"); await asyncio.sleep(.2)
+    # while ann's End turn is on its way, bob's last blow ends the fight and his next step wakes the next room: round 1 again, on the same floor
+    await restage(c,"S.foes=[];S.mode='explore';S.round=0;S.ready={};S.did=[...S.did,'b1'];S.f+=1"); await asyncio.sleep(.3)
+    await restage(c,"const r=m.rooms[1];S.foes=[{id:'g2',kind:'goblin',x:r.x,y:r.y,hp:30,mhp:30,dmg:1,arm:0,awake:false,g:2,st:{}}];L.wake(S,new Set([I(r.x,r.y)]));S.did=[...S.did,'b2'];S.f+=1")
+    await idle(a); d=await converged(c,a,b)
+    assert d['mode']=='combat' and d['round']==1 and d['fc']==fc+1 and d['ready']=={},f'the End turn of the last fight counted in the next: {d["ready"]}'; await until(lambda:moved_on(a),'ann is not told')
+    assert await a.locator('[data-fk=end]').count()>0,'ann can still end her turn in the new fight'; await a.context.close(); await b.context.close()
 async def tabs_pick():
     a,b=[await browser_page(w) for w in('ann','bob')]; c='tpick'; await party(c,a,b); a2=await second(a,'ann, tab 2'); await join(c,a2)
     # a choice whose next roll offers the same upgrade again, so a second press would take it twice
@@ -633,7 +642,7 @@ async def tabs_pick():
     await a2.click(f'[data-fk=up{u}]'); await a.click(f'[data-fk=up{u}]'); await asyncio.gather(idle(a),idle(a2)); d=await converged(c,a,a2,b); h=d['heroes'][0]
     assert h['up']==[u] and h['due']==0 and len(h['pick'])==3,f'one press, one upgrade: {h["up"]} {h["pick"]}'; await until(lambda:moved_on(a2),'tab 2 is not told'); assert not await moved_on(a)
     await a.context.close(); await b.context.close()
-CASES={'flow':flow,'together':together,'leases':leases,'turns':turns,'blame':blame,'seen twice':seenfx,'late write':lambda:late(False),'late write, writer gone':lambda:late(True),'errors':errors,'silence':silence,'mute':mute,'offline':offline,'access':access,'waiting':waiting,'two tabs':tabs,'asleep':asleep,'patience':patience,'leaving':goodbye,'taken out':taken,'confirmed':confirmed,'way back':wayback,'in doubt':doubted,'lists':lists,'double click':twofold,'line gone':faded,'stranger':stranger,'wrong code':wrongcode,'odd list':oddlist,'stale end':stale_end,'stale move':stale_move,'two tabs pick':tabs_pick}
+CASES={'flow':flow,'together':together,'leases':leases,'turns':turns,'blame':blame,'seen twice':seenfx,'late write':lambda:late(False),'late write, writer gone':lambda:late(True),'errors':errors,'silence':silence,'mute':mute,'offline':offline,'access':access,'waiting':waiting,'two tabs':tabs,'asleep':asleep,'patience':patience,'leaving':goodbye,'taken out':taken,'confirmed':confirmed,'way back':wayback,'in doubt':doubted,'lists':lists,'double click':twofold,'line gone':faded,'stranger':stranger,'wrong code':wrongcode,'odd list':oddlist,'stale end':stale_end,'stale move':stale_move,'stale end, next fight':stale_end2,'two tabs pick':tabs_pick}
 async def main():
     global B; t0=time.time(); pick=sys.argv[1:] or list(CASES); bad=[]; gate=asyncio.Semaphore(3)
     async def one(n):

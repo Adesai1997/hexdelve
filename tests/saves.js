@@ -4,8 +4,8 @@ const assert=require('assert'),fs=require('fs'),path=require('path');const L=req
 const plain=o=>JSON.parse(JSON.stringify(o)),same=(a,b,m)=>assert.deepStrictEqual(plain(a),plain(b),m);
 const test=(n,f)=>{f();console.log('ok  '+n)},DIR=path.join(__dirname,'saves'),ACTS=120;
 // The shape of a saved state at save version v. Written down so that a new field cannot slip in without a new version
-const SHAPE={v:3,
-  state:'solo? v code by phase created seed floor mode round heroes foes loot seen ready log fx rev bag rc found traps vault haven tf lseed useed at f did away',
+const SHAPE={v:4,
+  state:'solo? v code by phase created seed floor mode round heroes foes loot seen ready log fx rev bag rc found traps vault haven tf lseed useed at f did away fc',
   hero:'id owner name cls lvl hp mhp pow arm mv x y ap mp cd st down up pick due items eq',
   foe:'id kind x y hp mhp dmg arm awake g st el?',
   loot:'k x y used?',item:'id slot base rar ilvl n af st w?',found:'n h items eq lost',eq:'weapon armor trinket',line:'t k',fx:'x y s c',
@@ -30,7 +30,7 @@ test('the shape of a saved state is the one written down for this save version',
 const files=fs.readdirSync(DIR).filter(f=>f.endsWith('.json')).sort(),saves=files.flatMap(f=>{const j=JSON.parse(fs.readFileSync(path.join(DIR,f),'utf8'));return keys(j.states).map(n=>({id:`${j.rev}, ${n}`,S:j.states[n]}))});
 const HERO=['id','owner','name','cls','lvl','hp','mhp','pow','arm','mv','x','y','down','items'],STATE=['code','phase','created','seed','floor','mode','round','heroes','foes','loot','seen','log'];
 test(`${saves.length} saves of ${files.length} versions load with everything they had`,()=>{assert(files.length>=7&&saves.length>=49);for(const{id,S}of saves){const was=JSON.stringify(S),T=L.loadState(S);assert(T,id+': does not load');assert.strictEqual(JSON.stringify(S),was,id+': the input was changed');
-    assert.strictEqual(T.v,SHAPE.v,id);same(L.migrate(T),T,id+': migrating twice is not the same as once');shapes(T,id);
+    assert.strictEqual(T.v,SHAPE.v,id);assert.strictEqual(T.fc,'fc' in S?S.fc:0,id+': the fight counter');same(L.migrate(T),T,id+': migrating twice is not the same as once');shapes(T,id);
     for(const k of STATE)assert(k in S,`${id}: no ${k}`);for(const h of S.heroes)for(const k of HERO)assert(k in h,`${id}: no ${k}`);
     // Nothing that was there may differ. Only v moves on, solo is left to the page, and heroes may gain fields
     assert(!('solo' in T),id);for(const k of keys(S))if(!['v','solo','heroes'].includes(k))same(T[k],S[k],`${id}: ${k}`);assert.strictEqual(T.heroes.length,S.heroes.length);S.heroes.forEach((h,i)=>{for(const k of keys(h))same(T.heroes[i][k],h[k],`${id}: ${h.name}, ${k}`)})}
