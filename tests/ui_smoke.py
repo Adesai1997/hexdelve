@@ -68,6 +68,11 @@ async def loot(pg,narrow):
     assert await wide(pg)<=0
     # combat locks gear
     S['mode']='combat'; S['round']=1; await load(pg,json.dumps(S)); assert await pg.locator('#bag .btn:not([disabled])').count()==0 and 'fight is over' in await pg.text_content('#bag')
+    # caps across gear: the item says what it has, and what the hero would really gain beside it
+    f=await save(geared=True); S=f['S']; h=S['heroes'][0]; h['eq']['weapon']['st'].update(crit=30,leech=20); [h['eq']['trinket']['st'].pop(k,None) for k in('crit','leech')]; t=next(b for b in S['bag'] if b['id']=='b3'); t['st'].update(crit=30,leech=20)
+    await load(pg,json.dumps(S)); c=await pg.locator('#bag .item',has=pg.locator('[data-fk=eqb3]')).locator('.cmp').text_content()
+    assert '+30% crit chance (+20% with your gear)' in c and '+20% lifesteal (+5% with your gear)' in c and c.count('with your gear')==2,c; assert await wide(pg)<=0,'page scrolls sideways'
+    await pg.locator('#bag .item',has=pg.locator('[data-fk=eqb3]')).screenshot(path=f'/tmp/hexdelve-loot4_caps_{tag}.png')
 # What can't be read as a save must not stop the page
 async def oddsaves(pg):
     for raw in('{bad','[]','7','null','{"v":1}','{"v":9,"phase":"rift","heroes":[{}]}','{"v":1,"phase":"play","heroes":[null]}'):
@@ -630,11 +635,21 @@ async def bagkeys(pg):
     await K.press('Escape'); assert await pg.locator('#find').is_hidden()
     T=json.loads(json.dumps(S)); T['heroes'][0].update(lvl=2,pick=['tough','power','bash'],up=[]); await load(pg,json.dumps(T)); await pg.focus('[data-fk=lvl]'); await K.press('Enter'); await pg.focus('#lvl [data-fk=uptough]'); await K.press('?'); assert await fk()=='uptough' and not await pg.evaluate("()=>document.querySelector('#keys').open"),'? must not leave the choice'
     await K.press('Escape'); assert await pg.locator('#lvl').is_hidden(); await pg.focus('#cv'); await K.press('?'); assert await pg.evaluate("()=>document.querySelector('#keys').open"),'? still opens the list on the map'
+# On a phone a tap leaves nothing behind on the map: no way to the hex that was tapped and no area, as no finger is over it any more
+async def trail(pg):
+    S=await node("const S=%s,[k,c]=S.heroes,P=L.paths(S,c),i=P.d.findIndex((d,i)=>d===3&&L.canEnd(S,i%%W,i/W|0,c)&&L.sees(L.mapOf(S),c.x,c.y,i%%W,i/W|0));k.x=i%%W;k.y=i/W|0;k.hp-=5;console.log(JSON.stringify(S))"%json.dumps(await fight())); k=S['heroes'][0]; await load(pg,json.dumps(S))
+    await pg.tap('.prow:nth-child(2)'); await anew(pg); await pg.tap('[data-fk=skmend]'); await anew(pg); await pg.wait_for_timeout(450)
+    x,y=await pg.evaluate("([x,y])=>{const c=document.querySelector('#cv'),m=document.querySelector('#mapw'),q=Math.sqrt(3),at=()=>{const r=c.getBoundingClientRect(),s=r.width/(1.8+q*26.5);return[r.left+.9*s+s*q*(x+.5*(y&1))+s*q/2,r.top+.9*s+s+1.5*s*y]};let [X,Y]=at(),b=m.getBoundingClientRect();m.scrollLeft+=X-(b.left+b.width/2);m.scrollTop+=Y-(b.top+b.height/2);[X,Y]=at();if(Y<0||Y>innerHeight-60)scrollBy(0,Y-innerHeight/2);return at()}",[k['x'],k['y']])
+    # what a phone sends for a tap, and nothing after it. Headless Chromium may add a mouseleave when the page changes, which a phone does not
+    await settle(pg); await pg.evaluate("([X,Y])=>{const c=document.querySelector('#cv'),o={clientX:X,clientY:Y,bubbles:true};c.dispatchEvent(new PointerEvent('pointerdown',{...o,pointerType:'touch'}));c.dispatchEvent(new MouseEvent('mousemove',o));c.dispatchEvent(new MouseEvent('click',{...o,detail:1}))}",[x,y]); await settle(pg); T=await state(pg); assert T['heroes'][0]['hp']==k['hp']+5 and T['heroes'][1]['ap']==1,'Mend by a tap'
+    await pg.wait_for_timeout(1500); a=await look(pg); await pg.evaluate("()=>document.querySelector('#cv').dispatchEvent(new MouseEvent('mouseleave'))"); assert a==await look(pg),'a tap left a way drawn to the hex'
+    # the mouse still shows the way, and the keyboard cursor too
+    await pg.mouse.move(x,y); assert a!=await look(pg),'a mouse over a hex shows the way'
 BLOCKED="Object.defineProperty(window,'localStorage',{get(){throw new DOMException('no','SecurityError')}})"
 DESK=dict(viewport={'width':1280,'height':860}); PHONE=dict(viewport={'width':375,'height':780},has_touch=True,is_mobile=True); SMALL=dict(viewport={'width':375,'height':780}); LOW=dict(viewport={'width':375,'height':667},has_touch=True,is_mobile=True); FLAT=dict(LOW,viewport={'width':667,'height':375})
 # Each section: what it runs, and the pages it gets. The slow ones first
 SECTIONS={'keyboard':(keys,DESK,False),'keyboard, phone':(keys,PHONE,True),'map caches':(caches,DESK,DESK),'map edges':(edges,'open'),'loot':(loot,DESK,False),'loot, 375px':(loot,SMALL,True),'manners':(manners,DESK,dict(DESK,mock=MOCK)),'level-up':(level,DESK,False),'level-up, phone':(level,PHONE,True),
-  'combat':(combat,DESK,False),'combat, phone':(combat,PHONE,True),'foe card':(inspector,DESK,False),'foe card, phone':(inspector,PHONE,True),'floors':(themes,DESK,False),'floors, phone':(themes,PHONE,True),'opening':(opening,DESK),'online':(online,dict(DESK,mock=MOCK)),'map follows':(camera,LOW,FLAT),'map follows, online':(company,dict(LOW,mock=MOCK)),'screens open at the top':(tops,FLAT),'double taps':(doubles,DESK,LOW),'heard':(heard,DESK),'a turned phone':(turned,LOW),'scrollbars':(bars,'open'),'giving up':(giveup,DESK,False),'giving up, phone':(giveup,LOW,True),'saved run':(saved,DESK,dict(DESK,mock=BLOCKED)),'one run, two tabs':(tabs,DESK),'forced colours':(forced,DESK),'a press midway':(midway,dict(DESK,mock=MOCK),dict(LOW,mock=MOCK),dict(DESK,mock=MOCK.replace('can:async()=>true','can:async()=>false'))),'odd saves':(oddsaves,DESK),'bag by keys':(bagkeys,DESK),'stairs':(stairs,DESK),'home and lobby, 375px':(narrow,PHONE)}
+  'combat':(combat,DESK,False),'combat, phone':(combat,PHONE,True),'foe card':(inspector,DESK,False),'foe card, phone':(inspector,PHONE,True),'floors':(themes,DESK,False),'floors, phone':(themes,PHONE,True),'opening':(opening,DESK),'online':(online,dict(DESK,mock=MOCK)),'map follows':(camera,LOW,FLAT),'map follows, online':(company,dict(LOW,mock=MOCK)),'screens open at the top':(tops,FLAT),'double taps':(doubles,DESK,LOW),'heard':(heard,DESK),'a turned phone':(turned,LOW),'scrollbars':(bars,'open'),'giving up':(giveup,DESK,False),'giving up, phone':(giveup,LOW,True),'saved run':(saved,DESK,dict(DESK,mock=BLOCKED)),'one run, two tabs':(tabs,DESK),'forced colours':(forced,DESK),'a press midway':(midway,dict(DESK,mock=MOCK),dict(LOW,mock=MOCK),dict(DESK,mock=MOCK.replace('can:async()=>true','can:async()=>false'))),'odd saves':(oddsaves,DESK),'bag by keys':(bagkeys,DESK),'stairs':(stairs,DESK),'home and lobby, 375px':(narrow,PHONE),'a tap leaves no trail':(trail,PHONE)}
 async def main():
     t0=time.time(); errs=[]; bad=[]; pick=sys.argv[1:] or list(SECTIONS); gate=asyncio.Semaphore(6)
     async with async_playwright() as p:

@@ -79,4 +79,24 @@ test('lists in place of ready, cooldowns and effects are put right, not refused'
   const S=room('knight'),[h,k]=S.heroes,f=S.foes[0];Object.assign(k,{down:false,hp:30,owner:'b'});S.ready=[];h.cd=[];let store=JSON.stringify(S);const go=(u,a)=>{const T=L.loadState(JSON.parse(store)),ok=!!T&&L.apply(T,u,a);if(ok)store=JSON.stringify(T);return ok},now=()=>JSON.parse(store);
   assert(go('a',{t:'skill',h:h.id,s:'bash',x:f.x,y:f.y}));assert(now().heroes[0].cd.bash>0);assert(!go('a',{t:'skill',h:h.id,s:'bash',x:f.x,y:f.y}),'the cooldown holds');
   assert(go('a',{t:'end'})&&go('b',{t:'end'}));assert.strictEqual(now().round,2,'the round ends')});
+// A page that is behind sends its action with k, the run and floor it was made on. Online that action is applied to whatever the party holds when it lands
+test('an action made on another floor or in another run is refused, without k or with the right one it counts',()=>{
+  const where=S=>S.seed+':'+S.floor,step1=(S,h)=>{const P=L.paths(S,h),k=P.d.findIndex((d,i)=>d===1&&L.canEnd(S,i%W,i/W|0,h));assert(k>=0);return{x:k%W,y:k/W|0}};
+  const calm=()=>{const S=room('knight');S.mode='explore';S.foes=[];S.heroes[1].down=false;S.heroes[1].hp=30;return S};
+  const ways={
+    move:[calm,S=>({t:'move',h:S.heroes[0].id,...step1(S,S.heroes[0])})],
+    skill:[()=>room('knight'),S=>{const h=S.heroes[0];for(const s of L.CL[h.cls].sk)for(const[x,y]of L.cellsWithin(h.x,h.y,9))if(L.skillOk(S,h,s)&&L.validTarget(S,h,s,x,y))return{t:'skill',h:h.id,s,x,y};assert.fail('no skill to use')}],
+    end:[()=>room('knight'),S=>({t:'end',r:S.round})],
+    force:[()=>{const S=room('knight'),k=S.heroes[1];Object.assign(k,{down:false,hp:30,owner:'b'});S.ready={a:true};S.at=1e12;return S},S=>({t:'force',now:S.at+120000,r:S.round,rev:S.rev})],
+    pick:[()=>{const S=calm(),h=S.heroes[0];h.pick=L.rollUps(L.rng(5),h);return S},S=>({t:'pick',h:S.heroes[0].id,id:S.heroes[0].pick[1],of:S.heroes[0].pick.join()})],
+    'give up alone':[()=>{const S=room('knight');S.solo=true;return S},()=>({t:'lobby'})],
+    'back from a win':[()=>{const S=room('knight');S.phase='won';return S},()=>({t:'lobby'})],
+    'back from a loss':[()=>{const S=room('knight');S.phase='lost';return S},()=>({t:'lobby'})]};
+  for(const n in ways){const[mk,act]=ways[n],S0=mk(),a=act(S0),here=where(S0);
+    for(const k of[S0.seed+':'+(S0.floor+1),S0.seed+':'+(S0.floor-1),(S0.seed+1)+':'+S0.floor,'',0,'x'])
+      {const S=plain(S0);if(S0.solo)S.solo=true;assert(!L.apply(S,'a',{...a,k}),`${n} with k ${k}`);same(S,S0,`${n}: nothing changes`)}
+    for(const k of[undefined,null,here]){const S=plain(S0);if(S0.solo)S.solo=true;assert(L.apply(S,'a',k===undefined?a:{...a,k}),`${n} with k ${k}`)}}
+  // Two tabs show the same choice. The first takes it and the next level’s choices come up; the press in the second tab must not take one of those
+  const S=ways.pick[0](),h=S.heroes[0];h.due=1;const first=h.pick.join(),u=h.pick[0];assert(L.apply(S,'a',{t:'pick',h:h.id,id:u,of:first}));assert.strictEqual(S.heroes[0].due,0);S.heroes[0].pick=[u,...S.heroes[0].pick.filter(x=>x!==u)].slice(0,3);
+  const b=plain(S);assert(!L.apply(S,'a',{t:'pick',h:h.id,id:u,of:first}),'the same press from the other tab');same(S,b);for(const of of['',u,7])assert(!L.apply(S,'a',{t:'pick',h:h.id,id:u,of}));assert(L.apply(plain(S),'a',{t:'pick',h:h.id,id:u}),'an older page sends no of');assert(L.apply(S,'a',{t:'pick',h:h.id,id:u,of:S.heroes[0].pick.join()}))});
 console.log('PASS: odd data and texts');

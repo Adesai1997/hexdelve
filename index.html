@@ -242,6 +242,8 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 function rng(seed){let a=seed>>>0;return()=>{a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
 const ri=(R,a,b)=>a+Math.floor(R()*(b-a+1));
 const pk=(R,a)=>a[Math.floor(R()*a.length)];
+// The run and the floor a state is on. Actions made there carry it as k, so one that arrives after the party has gone down or begun another run can't count there. Older pages send none
+const where=S=>S.seed+':'+S.floor;
 
 // ===== hex grid: odd-r offset, pointy top
 const W=26,H=18,SQ=Math.sqrt(3),FLOORS=3,SIGHT=6;
@@ -416,7 +418,8 @@ const upTxt=(h,u)=>(UP[u].sk?SK[UP[u].sk].n+': ':'')+upDiff(h,u).map(([n,a,b,x],
 function rollUps(R,h){const all=Object.keys(UP).filter(u=>upHas(h,u)&&!(UP[u].cls&&h.up.includes(u))&&upDiff(h,u).some(x=>x[1]!==x[2])),take=f=>{const p=all.filter(f);return p.length?all.splice(all.indexOf(pk(R,p)),1):[]};return[...take(u=>UP[u].cls),...take(u=>!UP[u].cls),...take(()=>true)]}
 // One more level. The choice stays open for as long as its player likes; further ones wait in line as a number, h.due, and are rolled when their turn comes
 function offer(S,h){if(h.pick.length)h.due++;else h.pick=rollUps(roll(S),h)}
-function pickUp(S,uid,hid,u){const h=own(S,uid,hid);if(!idle(S)||!h||h.down||typeof u!=='string'||!h.pick.includes(u))return false;const st=UP[u].st||{};
+// of: the choices the player was looking at, so a press that arrives after another one took them can't take one of the next. Older pages don't send it
+function pickUp(S,uid,hid,u,of){const h=own(S,uid,hid);if(!idle(S)||!h||h.down||typeof u!=='string'||!h.pick.includes(u)||of!=null&&of!==h.pick.join())return false;const st=UP[u].st||{};
   log(S,`${h.name} chooses ${UP[u].n}. ${upTxt(h,u)}`,'good');for(const k of FLAT)h[k]+=st[k]||0;h.hp+=st.mhp||0;h.up.push(u);h.pick=[];if(h.due){h.due--;offer(S,h)}fx(S,h.x,h.y,UP[u].n,'#f4c542');wake(S,reveal(S));return true}
 // Party-size scaling: more foes per room, more health and a little more damage per hero
 // Foes in an average occupied room on floor 1, for the lobby: the budget over the mean cost, plus the usual overshoot less what elites take up (fits 600 seeds per size)
@@ -540,7 +543,9 @@ function rise(S,hs,hp,over){const moved=[],left=[],by=live(S).map(h=>I(h.x,h.y))
   const safe=left.filter(h=>{let k=setDown(S,h,by);if(k<0)k=spot(h);if(k<0)return false;stand(h,k);return!stirs(S,h,k)});
   if(safe.length)log(S,`The party carried ${listN(safe.map(h=>h.name))} along, away from the sleeping foes.`,'good');
   if(!hs.length)return;moved.forEach(h=>pickup(S,h));wake(S,reveal(S))}
-function heal(S,t,n){if(t.down){rise(S,[t],()=>n);log(S,`${t.name} is back on their feet.`,'good')}else t.hp=Math.min(t.mhp,t.hp+n);fx(S,t.x,t.y,'+'+n,'#4fd1c5')}
+function heal(S,t,n){if(t.down){rise(S,[t],()=>n);if(t.down)return;log(S,`${t.name} is back on their feet.`,'good')}else t.hp=Math.min(t.mhp,t.hp+n);fx(S,t.x,t.y,'+'+n,'#4fd1c5')}
+// Can a body get up at all? Only with no free floor anywhere it can be carried to does it stay down (as rise() finds)
+const liftable=(S,a)=>!occupied(S,a.x,a.y)||freeHex(S,a)>=0;
 // Every in-run roll (loot, crits) gets its own seeded generator from the state, so each client agrees
 const roll=S=>rng(Math.imul(S.seed|0,31)+S.floor*7919+Math.imul(++S.rc,0x9E3779B1));
 function newItem(S,o){const R=roll(S);return genItem(R,Math.max(S.floor,...S.heroes.map(h=>h.lvl)),{...o,id:'i'+S.rc,cls:pk(R,S.heroes).cls})}
@@ -566,7 +571,7 @@ function hurt(S,h,d){h.hp-=d;fx(S,h.x,h.y,'-'+d,'#ff4f6d');if(h.hp<=0){h.hp=0;h.
 function slain(S,f,how){f.hp=0;log(S,`${foeName(f)} ${how}.`,'good');if(FO[f.kind].boss){S.phase='won';log(S,'The Bone Warden crumbles. The Depths are yours.','big')}else dropLoot(S,f.x,f.y,elite(f)?{q:1,min:1}:{p:.03*FO[f.kind].c});if(f.el==='explosive')burst(S,f)}
 // Foes first, then heroes. A foe caught in it may burst in turn. Each dies only once, so a chain always ends, and it stops at once when the boss falls: that is a win, whoever else lies there
 const blast=f=>Math.round(f.dmg*1.5);
-function burst(S,f){const n=blast(f),by=u=>hd(u.x,u.y,f.x,f.y)===1;fx(S,f.x,f.y,'burst','#f08a3c');log(S,`${foeName(f)} bursts.`,'warn');
+function burst(S,f){if(S.phase!=='play')return;const n=blast(f),by=u=>hd(u.x,u.y,f.x,f.y)===1;fx(S,f.x,f.y,'burst','#f08a3c');log(S,`${foeName(f)} bursts.`,'warn');
   for(const o of S.foes.filter(o=>o.hp>0&&by(o))){if(S.phase!=='play')return;if(o.hp<=0)continue;if(!o.awake)wake(S,new Set([I(o.x,o.y)]));const d=foeTakes(o,n);o.hp-=d;fx(S,o.x,o.y,'-'+d,'#ff4f6d');if(o.hp<=0)slain(S,o,'is caught in the blast')}
   if(S.phase==='play')for(const h of live(S).filter(by))if(!h.down)hurt(S,h,heroTakes(h,n))}
 const flanks=(S,h,sk,t)=>sk.flank&&(S.heroes.length===1||S.heroes.some(o=>o!==h&&!o.down&&hd(o.x,o.y,t.x,t.y)===1))?sk.flank:0;
@@ -603,13 +608,13 @@ function doMove(S,uid,hid,x,y){const h=own(S,uid,hid);if(!h||h.down||!canAct(S,u
 function inRange(S,h,sk,x,y){if(sk.tg==='self')return x===h.x&&y===h.y;const m=mapOf(S),d=hd(h.x,h.y,x,y);if(!inb(x,y)||d>skRange(h,sk)||!m.t[I(x,y)]||S.seen[I(x,y)]!=='1')return false;return d<=1||sees(m,h.x,h.y,x,y)}
 function validTarget(S,h,id,x,y){const sk=skOf(h,id);if(!inRange(S,h,sk,x,y))return false;
   if(sk.tg==='foe')return!!foeAt(S,x,y);
-  if(sk.tg==='ally')return!!heroAt(S,x,y);
-  if(sk.tg==='down')return!!downAt(S,x,y);
+  if(sk.tg==='ally'){const a=mendAt(S,x,y);return!!a&&(!a.down||liftable(S,a))}
+  if(sk.tg==='down'){const a=downAt(S,x,y);return!!a&&liftable(S,a)}
   if(sk.tg==='hex')return sk.tp?!occupied(S,x,y):true;
   return true}
 const skillOk=(S,h,id)=>S.mode==='combat'&&!h.down&&h.ap>=skOf(h,id).ap&&!h.cd[id];
 // Would this skill do anything right now? And does a hero still have a use for their AP? Asked before a turn is ended
-function useful(S,h,id){if(!skillOk(S,h,id))return false;const sk=skOf(h,id),hurt=a=>a.down||a.hp<a.mhp||sk.ally&&!!(a.st.poison||a.st.burn),foe=(x,y,r)=>S.foes.some(f=>f.hp>0&&hd(f.x,f.y,x,y)<=r);
+function useful(S,h,id){if(!skillOk(S,h,id))return false;const sk=skOf(h,id),hurt=a=>a.down?liftable(S,a):a.hp<a.mhp||sk.ally&&!!(a.st.poison||a.st.burn),foe=(x,y,r)=>S.foes.some(f=>f.hp>0&&hd(f.x,f.y,x,y)<=r);
   if(sk.tg==='self')return sk.ally?S.heroes.some(a=>hurt(a)&&hd(a.x,a.y,h.x,h.y)<=sk.aoe):foe(h.x,h.y,sk.aoe||5);
   return cellsWithin(h.x,h.y,skRange(h,sk)).some(([x,y])=>validTarget(S,h,id,x,y)&&(sk.tg==='ally'?hurt(mendAt(S,x,y)):sk.aoe?foe(x,y,sk.aoe):true))}
 const canStill=(S,h)=>S.mode==='combat'&&!h.down&&h.ap>0&&([...CL[h.cls].sk,'revive'].some(id=>useful(S,h,id))||h.mp>0&&paths(S,h).d.some((d,k)=>d>0&&canEnd(S,k%W,(k/W)|0,h)));
@@ -618,20 +623,21 @@ function settle(S,uid){cleanup(S);if(S.phase==='play'&&S.mode==='combat'&&!live(
 function useSkill(S,uid,hid,id,x,y){const h=own(S,uid,hid),sk=!!h&&has(SK,id)&&skOf(h,id);if(!h||!sk||!canAct(S,uid)||!skillOk(S,h,id))return false;if(id!=='revive'&&!CL[h.cls].sk.includes(id))return false;if(!validTarget(S,h,id,x,y))return false;
   h.ap-=sk.ap;if(sk.cd)h.cd[id]=cool(h,sk);log(S,`${h.name} uses ${sk.n}.`);
   if(sk.tp){h.x=x;h.y=y;fx(S,x,y,'step','#9b6bd6');wake(S,reveal(S));spring(S,h);if(h.down){settle(S,uid);return true}pickup(S,h);return true}
-  if(sk.tg==='down'){const a=downAt(S,x,y);rise(S,[a],h=>h.mhp*.3);fx(S,a.x,a.y,'revived','#4fd1c5');log(S,`${a.name} is back on their feet.`,'good');return true}
+  if(sk.tg==='down'){const a=downAt(S,x,y);rise(S,[a],h=>h.mhp*.3);if(!a.down){fx(S,a.x,a.y,'revived','#4fd1c5');log(S,`${a.name} is back on their feet.`,'good')}return true}
   if(sk.guard){h.st.guard=1;h.st.taunt=1;fx(S,h.x,h.y,'guard','#c9d3e0')}
   const cx=sk.tg==='self'?h.x:x,cy=sk.tg==='self'?h.y:y;let tg=[];
   if(sk.aoe)tg=sk.ally?S.heroes.filter(a=>hd(a.x,a.y,cx,cy)<=sk.aoe):S.foes.filter(f=>f.hp>0&&hd(f.x,f.y,cx,cy)<=sk.aoe);
   else if(sk.tg==='foe')tg=[foeAt(S,x,y)];else if(sk.tg==='ally')tg=[mendAt(S,x,y)];
   let dealt=0;const venom=gear(h,'poison'),thirst=gear(h,'leech');
-  for(const t of tg){const foe=S.foes.includes(t);if(foe&&t.hp<=0)continue;// already gone in somebody's blast
+  for(const t of tg){if(S.phase!=='play')break;// the Bone Warden fell: the run is won, and nothing after it happens
+    const foe=S.foes.includes(t);if(foe&&t.hp<=0)continue;// already gone in somebody's blast
     if(foe&&!t.awake)wake(S,new Set([I(t.x,t.y)]));// a wide area can reach round a corner. The group wakes even when the blow kills
     if(sk.heal){heal(S,t,sk.heal);if(sk.ally)cure(t)}
     if(sk.dmg){const b=flanks(S,h,sk,t);if(b)fx(S,t.x,t.y,'flank','#f4c542');const d=hitFoe(S,h,t,sk.dmg+b);dealt+=d;if(sk.leech&&!h.down)heal(S,h,Math.ceil(d/2))}
     if(foe&&t.hp>0){if(sk.stun)t.st.stun=sk.stun;if(sk.root)t.st.root=Math.max(t.st.root||0,sk.root);if(sk.poison)poison(t,sk.poison);if(sk.dmg&&venom)poison(t,venom);if(sk.vuln){t.st.vuln=sk.vuln;fx(S,t.x,t.y,'doomed','#d94fa0')}}
   }
   // Fractions of a point are rolled, so a small percentage stays small
-  if(dealt&&thirst&&!h.down&&h.hp<h.mhp){const n=Math.floor(dealt*thirst/100+roll(S)());if(n)heal(S,h,n)}
+  if(dealt&&thirst&&S.phase==='play'&&!h.down&&h.hp<h.mhp){const n=Math.floor(dealt*thirst/100+roll(S)());if(n)heal(S,h,n)}
   settle(S,uid);return true}
 
 const owners=S=>[...new Set(live(S).map(h=>h.owner))];
@@ -717,7 +723,7 @@ function apply(S,uid,a){if(!a||typeof a!=='object')return false;const fx0=S.fx;S
 // A hero in the party room can be removed by their own player, and by the one who started the party. by: that player's id, as they made the party. With no such id, or one that belongs to nobody, only the first holds
 const mayRemove=(S,uid,h)=>h.owner===uid||!!uid&&S.by===uid;
 const spot=a=>Number.isInteger(a.x)&&Number.isInteger(a.y)&&inb(a.x,a.y);
-function step(S,uid,a){switch(a.t){
+function step(S,uid,a){if(a.k!=null&&a.k!==where(S))return false;switch(a.t){
   case'add':if(S.phase!=='lobby'||S.heroes.length>=6||!has(CL,a.cls))return false;S.heroes.push(mkHero(uid,heroName(a.name,a.cls),a.cls));return true;
   // o: the hero's player, as odd data may hold two heroes with one id. Older pages don't send it
   case'rm':{if(S.phase!=='lobby')return false;const i=S.heroes.findIndex(h=>h.id===a.id&&(a.o==null||h.owner===a.o)&&mayRemove(S,uid,h));if(i<0)return false;const h=S.heroes.splice(i,1)[0];
@@ -735,7 +741,7 @@ function step(S,uid,a){switch(a.t){
   case'equip':return equip(S,uid,a.h,a.id);
   case'unequip':return unequip(S,uid,a.h,a.slot);
   case'drop':return dropItem(S,uid,a.id);
-  case'pick':return pickUp(S,uid,a.h,a.id);
+  case'pick':return pickUp(S,uid,a.h,a.id,a.of);
   // A party goes back only by the word of a member, and only once: a second press that arrives late must not wipe the room again
   case'lobby':if(S.phase==='lobby'||!S.solo&&(S.phase==='play'||!S.heroes.some(h=>h.owner===uid)))return false;toLobby(S);return true}
   return false}
@@ -956,13 +962,15 @@ let lookT=0;const look=ms=>{const st=stateRef;clearTimeout(lookT);lookT=setTimeo
 async function save(a,id,f){const my=busy={};let late=false,cur=!a?'Catching up with the party…':a.t==='leave'?LEAVING:S.phase==='lobby'?'Saving…':'Saving your move…',base=cur;const tell=x=>{cur=x||base;if(busy===my&&(late||x)){late=true;say('act',cur)}},tm=setTimeout(()=>tell(''),200);
   try{const r=await change(a,id,tell);if(busy===my)return f(r)}
   finally{clearTimeout(tm);if(busy===my){busy=null;say('act','')}}}
+// Actions that only make sense on the run and floor where they were made. The party room has no run to tie them to
+const TIED=['move','skill','end','force','lobby'],tie=a=>S.phase!=='lobby'&&TIED.includes(a.t)&&a.k==null?{...a,k:where(S)}:a;
 async function act(a){if(!S)return false;
-  if(S.solo||!online){if(behind(true))return false;arm(null);panned=false;panT=-1e4;const T=clone(S),ok=apply(T,who(),a);if(ok){T.rev=(T.rev||0)+1;setState(T)}else render();return ok}
+  if(S.solo||!online){if(behind(true))return false;a=tie(a);arm(null);panned=false;panT=-1e4;const T=clone(S),ok=apply(T,who(),a);if(ok){T.rev=(T.rev||0)+1;setState(T)}else render();return ok}
   if(!free())return false;if(canWrite===false){toast(READONLY);return false}
-  disarm();panned=false;panT=-1e4;const id=uidStr(),from=S,st=stateRef;
+  a=tie(a);disarm();panned=false;panT=-1e4;const id=uidStr(),from=S,st=stateRef;
   try{return await save(a,id,r=>{if(r.gone){vanish();return false}if(r.odd){toast(ODD);return false}
       // Back to the party room, pressed by two: the second finds the party there already, and that is all there is to see
-      doubt='';if(r.ok)lastDid=id;sure=true;if(r.T!==S)setState(r.T);if(!r.ok&&ver(r.T,from)>0&&!(a.t==='lobby'&&r.T.phase==='lobby'))toast(a.t==='force'&&r.T.mode==='combat'&&r.T.round===a.r?'Somebody has just acted, so the round goes on.':'The party has moved on, so that is no longer possible.');return r.ok})||false}
+      doubt='';if(r.ok)lastDid=id;sure=true;if(r.T!==S)setState(r.T);if(!r.ok&&ver(r.T,from)>0&&!(a.t==='lobby'&&r.T.phase==='lobby'))toast(a.t==='force'&&r.T.mode==='combat'&&r.T.round===a.r&&a.k===where(r.T)?'Somebody has just acted, so the round goes on.':'The party has moved on, so that is no longer possible.');return r.ok})||false}
   catch(e){if(st!==stateRef)return false;toast(errMsg(e));if(canWrite===false)render();if(e&&e.code==='unsure'){doubt=id;look(3000)}if(!e||!e.code)console.error(e);return false}}
 
 // Out of the party room, together with one's own heroes. What is still being saved goes first, or a hero just added would stay behind.
@@ -1098,8 +1106,8 @@ const lit=memo(()=>[S,sel,skillSel,who()],()=>{const h=selHero(),hl=new Map();if
   return hl});
 const layer=f=>{const c=el('canvas');return()=>{const m=$('#cv'),g=c.getContext('2d');if(c.width!==m.width||c.height!==m.height){c.width=m.width;c.height=m.height}else{g.setTransform(1,0,0,1,0,0);g.clearRect(0,0,c.width,c.height)}f(penOf(c,G));return c}};
 const ground=memo(()=>[S,G],layer(g=>drawFloor(g,G,S,{vis:view()}))),units=memo(()=>[S,sel,who(),G],layer(g=>drawUnits(g,G,S,{vis:view(),sel})));
-// What the pointer adds: the way to the hex under it, or the area a skill would hit
-function marks(){if(hover<0||S.phase!=='play')return{};const h=selHero(),x=hover%W,y=(hover/W)|0;
+// What the pointer adds: the way to the hex under it, or the area a skill would hit. Not after a tap: no finger is left over the hex, as with the foe card
+function marks(){if(hover<0||touch||S.phase!=='play')return{};const h=selHero(),x=hover%W,y=(hover/W)|0;
   if(skillSel){const sk=h&&skOf(h,skillSel);if(h&&sk.tp&&S.traps.includes(hover)&&validTarget(S,h,skillSel,x,y))return{warn:hover,hurt:heroTakes(h,runeDmg(S))};return h&&sk.aoe&&validTarget(S,h,skillSel,x,y)?{aoe:cellsWithin(x,y,sk.aoe).map(c=>I(c[0],c[1])).filter(i=>mapOf(S).t[i])}:{}}
   if(!walks())return{};const P=reach(),path=[];if(P.d[hover]>0)for(let c=hover;c>=0;c=P.p[c])path.unshift(c);return{path,warn:path.length>1&&S.traps.includes(hover)?hover:-1,hurt:heroTakes(h,runeDmg(S))}}
 // The foe on the card: the one under the mouse, else the one picked by tap, click or key
@@ -1154,9 +1162,11 @@ const classList=it=>WF[it.w].cls.map(c=>CL[c].n.toLowerCase()+'s').join(' and ')
 const cant=(h,it)=>h&&!canUse(h,it)?`${CL[h.cls].n}s can’t use this. It suits ${has(WF,it.w)?classList(it):'no one here'}.`:'';
 // Why gear can't be changed right now, or ''
 const gearLock=h=>S.phase!=='play'?'The run is over.':S.mode==='combat'?'Gear can be changed once the fight is over.':!mine(h)?'Select one of your heroes to change gear.':'';
-function compare(it,old){const p=el('div','cmp');p.append(el('span','note',old?`Against ${old.n}: `:'Slot is empty: '));
+// What wearing it would change for hero h. A stat with a cap across all gear also says what h would really gain, when that is less
+function compare(it,h){const old=h.eq[it.slot],p=el('div','cmp'),on={...h,eq:{...h.eq,[it.slot]:it}};p.append(el('span','note',old?`Against ${old.n}: `:'Slot is empty: '));
   const d=Object.keys(ST).map(k=>[k,(it.st[k]||0)-(old&&old.st[k]||0)]).filter(x=>x[1]);
-  if(!d.length)p.append(el('span','','no difference'));d.forEach(([k,v],i)=>{if(i)p.append(', ');p.append(el('span',v>0?'plus':'minus',statTxt(k,v)))});return p}
+  if(!d.length)p.append(el('span','','no difference'));d.forEach(([k,v],i)=>{if(i)p.append(', ');const r=ST[k].all!=null?gear(on,k)-gear(h,k):v;
+    p.append(el('span',r>0?'plus':r<0?'minus':'note',statTxt(k,v)));if(r!==v)p.append(el('span','note',` (${r?(r>0?'+':'-')+Math.abs(r)+(ST[k].u||''):'no change'} with your gear)`))});return p}
 function itemInfo(it){const d=el('div');d.append(el('b','r'+it.rar,it.n),el('small','',itemKind(it)+' · level '+it.ilvl),el('span','',itemTxt(it)));return d}
 const smBtn=(t,ghost,fk,fn)=>{const b=el('button','btn sm'+(ghost?' ghost':''),t);b.type='button';b.dataset.fk=fk;b.onclick=e=>{if(!twice(e))fn()};return b};
 function renderGear(h,box){for(const s of SLOTS){const it=h.eq[s],g=el('div','gear'+(it?'':' none')),name=s[0].toUpperCase()+s.slice(1);
@@ -1168,7 +1178,7 @@ function renderBag(){const h=selHero(),box=$('#bag'),lock=h?gearLock(h):'';box.r
   if(!S.bag.length){box.append(el('p','note','Empty. Chests and fallen foes hold gear.'));return}
   if(lock)box.append(el('p','note',lock));
   for(const it of S.bag.slice().reverse()){const c=el('div','item'),no=cant(h,it),bt=el('div','ibtns');c.append(itemInfo(it));
-    if(no)c.append(el('div','note',no));else if(h)c.append(compare(it,h.eq[it.slot]));
+    if(no)c.append(el('div','note',no));else if(h)c.append(compare(it,h));
     const e=smBtn('Equip',false,'eq'+it.id,()=>act({t:'equip',h:h.id,id:it.id}));e.setAttribute('aria-label','Equip '+it.n+(h?' on '+h.name:''));e.disabled=!h||!!lock||!!no;
     const ar=isArmed('drop:'+it.id),d=smBtn(ar?'Tap again to drop':'Drop',true,'dr'+it.id,()=>{if(!ar){arm('drop:'+it.id);renderSide()}else if(free()&&ripe())act({t:'drop',id:it.id})});d.disabled=S.phase!=='play'||S.mode==='combat'||!S.heroes.some(mine);if(!ar)d.setAttribute('aria-label','Drop '+it.n);
     bt.append(e,d);c.append(bt);box.append(c)}}
@@ -1179,7 +1189,7 @@ function renderFind(){const box=$('#find'),h=find&&S.phase==='play'&&S.heroes.fi
     if(by)c.append(el('div','plus',find.eq.includes(it.id)&&by===h?`Equipped right away, because the ${it.slot} slot was empty.`:`${by.name} is wearing it.`));
     else if(!open.includes(it))c.append(el('div','note',find.lost.includes(it.id)?'The bag was full, so it was left behind.':'It is no longer in the bag.'));
     else if(no)c.append(el('div','note',no+' It is in the bag.'));
-    else{left++;c.append(compare(it,h.eq[it.slot]));const b=smBtn('Equip now',false,'fe'+it.id,()=>{find.tried=true;act({t:'equip',h:h.id,id:it.id})});b.disabled=!!lock;const bt=el('div','ibtns');bt.append(b);if(lock)bt.append(el('span','note',lock));c.append(bt)}
+    else{left++;c.append(compare(it,h));const b=smBtn('Equip now',false,'fe'+it.id,()=>{find.tried=true;act({t:'equip',h:h.id,id:it.id})});b.disabled=!!lock;const bt=el('div','ibtns');bt.append(b);if(lock)bt.append(el('span','note',lock));c.append(bt)}
     box.append(c)}
   const bt=el('div','ibtns');bt.append(smBtn(left?'Keep in the bag':'Close',true,'close',closeFind));box.append(bt);
   if(find.isNew||had){const b=!find.isNew&&fk&&[...box.querySelectorAll('[data-fk]')].find(x=>x.dataset.fk===fk&&!x.disabled);find.isNew=false;(b||box).focus({preventScroll:true})}}
@@ -1194,7 +1204,7 @@ function renderPick(){const box=$('#lvl'),P=choosers(),h=S.mode==='explore'&&!fi
   const fk=box.contains(document.activeElement)?document.activeElement.dataset.fk||'':null,top=el('div','lvh'),n=P.length-1+P.reduce((a,x)=>a+x.due,0),t=el('h2','',`${h.name} has reached level ${h.lvl-h.due}`),ch=el('div');t.id='lvlt';
   top.append(spriteCanvas(h.cls,4),t,el('span','note','Choose one upgrade.'+(n?` ${n} more choice${n>1?'s':''} after this.`:'')));box.replaceChildren(top);ch.setAttribute('role','group');ch.setAttribute('aria-labelledby','lvlt');
   // The next choice, of this hero or another, opens in the same place, so a double tap must not take it. Keys send no detail and need no wait
-  for(const u of h.pick){const b=el('button','sk up');b.type='button';b.dataset.fk='up'+u;b.append(el('b','',UP[u].n),el('small','',upTxt(h,u)));b.onclick=e=>{if((!e.detail||performance.now()-pickAt>400)&&free())act({t:'pick',h:h.id,id:u})};ch.append(b)}
+  for(const u of h.pick){const b=el('button','sk up');b.type='button';b.dataset.fk='up'+u;b.append(el('b','',UP[u].n),el('small','',upTxt(h,u)));b.onclick=e=>{if((!e.detail||performance.now()-pickAt>400)&&free())act({t:'pick',h:h.id,id:u,of:h.pick.join()})};ch.append(b)}
   const bt=el('div','ibtns');bt.append(smBtn('Choose later',true,'later',closePick));box.append(ch,bt);
   if(pickNew||fk!=null){const b=!pickNew&&fk&&[...box.querySelectorAll('[data-fk]')].find(x=>x.dataset.fk===fk);if(pickNew)pickAt=performance.now();pickNew=false;(b||box).focus({preventScroll:true})}}
 // Upgrades taken, and the way back to a choice put off
@@ -1264,7 +1274,7 @@ cv.addEventListener('mousemove',e=>{if(!G)return;const same=e.clientX===mx&&e.cl
   byKeys(false);const c=cellAt(cv,G,e);if(c!==hover){hover=c;renderCard();redraw()}});
 cv.addEventListener('mouseleave',()=>{if(hover>=0&&!onMap()){hover=-1;renderCard();redraw()}});
 // A tap sends mouse events too. Those must not count as hovering, or the card could not be closed
-for(const k of['pointerdown','pointermove'])cv.addEventListener(k,e=>{touch=e.pointerType==='touch'});
+for(const k of['pointerdown','pointermove'])cv.addEventListener(k,e=>{const t=e.pointerType==='touch';if(t!==touch){touch=t;renderCard();redraw()}});// marks() leaves out the hover after a tap, and the mouse brings it back
 // Under a double tap the map may jump, a button may make way for another, and a panel or a screen for the map. Its second half must not count for what came to lie there
 // jumpT: when the map last moved or came up. tapT, tapX, tapY, tapMap: the last click and whether it was on the map, noted once everything else has seen it. Keys send no detail and need no wait
 // tapC, tapCT: the hex that was last clicked and when. The same one again at once is a double tap, the one beside it is not. A click on the map that counts is always the first half of what may follow, so it clears tapT

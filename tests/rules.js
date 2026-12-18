@@ -26,7 +26,13 @@ test('Revive lifts a body under a foe, an ally or the reviver, to the nearest fr
   S=fight(hall,[['knight',5,8],['rogue',6,8],['mage',6,8]],[['goblin',12,8]]);fall(S.heroes[1]);assert(skill(S,'h0','revive',6,8));same(at(S.heroes[1]),[7,8]);apart(S);
   S=fight(hall,[['knight',6,8],['rogue',6,8]],[['goblin',12,8]]);fall(S.heroes[1]);assert(skill(S,'h0','revive',6,8));same(at(S.heroes[1]),[5,8],'ties go to the lowest index');apart(S);
   S=fight(hall,[['knight',5,8],['rogue',6,8]],[['goblin',12,8]]);fall(S.heroes[1]);assert(skill(S,'h0','revive',6,8));same(at(S.heroes[1]),[6,8],'a free hex is kept');
-  S=fight(row(8,5,7),[['knight',5,8],['rogue',6,8],['mage',6,8]],[['goblin',7,8]]);fall(S.heroes[1]);S.heroes[2].x=5;S.heroes[0].x=6;assert(skill(S,'h0','revive',6,8));assert(S.heroes[1].down&&S.heroes[1].hp===0,'no free floor at all: stays down');apart(S)});
+  S=fight(row(8,5,7),[['knight',5,8],['rogue',6,8],['mage',6,8]],[['goblin',7,8]]);fall(S.heroes[1]);S.heroes[2].x=5;S.heroes[0].x=6;assert(!L.validTarget(S,S.heroes[0],'revive',6,8)&&!L.useful(S,S.heroes[0],'revive'),'no free floor at all: nothing to lift');const was=plain(S);assert(!skill(S,'h0','revive',6,8));same(S,was,'refused, so no AP or cooldown is spent');apart(S)});
+test('a body with no free floor to get up on: Mend is refused, Prayer heals the others and says nothing of it getting up',()=>{
+  const S=fight(row(8,5,7),[['cleric',6,8],['rogue',6,8],['knight',5,8]],[['goblin',7,8]]),[c,r,k]=S.heroes;fall(r);k.hp=10;
+  assert(!L.validTarget(S,c,'mend',6,8),'Mend on the healer’s own hex finds the body below, which can’t get up');assert(L.validTarget(S,c,'mend',5,8));const was=plain(S);assert(!skill(S,'h0','mend',6,8));same(S,was);
+  assert(skill(S,'h0','prayer',6,8));assert(r.down&&r.hp===0,'still down');assert.strictEqual(k.hp,16);assert(!S.log.some(l=>/back on their feet/.test(l.t)),S.log.map(l=>l.t).join(' | '));apart(S);
+  // With room it gets up as before, and says so
+  const T=fight(row(8,4,7),[['cleric',6,8],['rogue',6,8],['knight',5,8]],[['goblin',7,8]]);fall(T.heroes[1]);assert(skill(T,'h0','prayer',6,8));assert(!T.heroes[1].down);same(at(T.heroes[1]),[4,8]);assert(T.log.some(l=>l.t==='H1 is back on their feet.'));apart(T)});
 test('Mend: the wounded living hero first, then the body below; a foe on top does not shield it',()=>{const S=fight(yard,[['cleric',5,6],['knight',7,6],['rogue',7,6]],[['goblin',12,9]]),[c,k,r]=S.heroes;fall(r);k.hp=10;
   assert(skill(S,'h0','mend',7,6));assert.strictEqual(k.hp,19);assert(r.down);delete c.cd.mend;k.hp=k.mhp;assert(skill(S,'h0','mend',7,6));assert(!r.down&&r.hp===9);assert.notDeepStrictEqual(at(r),at(k));apart(S);
   fall(r);[r.x,r.y]=[8,6];[S.foes[0].x,S.foes[0].y]=[8,6];delete c.cd.mend;c.ap=1;assert(skill(S,'h0','mend',8,6));assert(!r.down);apart(S)});
@@ -234,4 +240,12 @@ test('a shrine says what it does',()=>{for(const down of[false,true]){const S=fi
 test('a blast that reaches a sleeper wakes its group, who wait for the next round',()=>{const bend=[...row(8,3,9),[9,9],[9,10],[8,10]],mk=(o,first)=>{const z=[['brute',9,9,{awake:false,g:2}],['goblin',8,10,{awake:false,g:2}]],x=['goblin',9,8,{...boom,...o}];return fight(bend,[['ranger',3,8],['knight',4,8]],first?[...z,x]:[x,...z])};
   let S=mk({});assert(!L.vis(S).has(I(9,9))&&L.hd(9,8,9,9)===1);assert(skill(S,'h0','shot',9,8));same(S.foes.map(f=>[f.hp,f.awake]),[[54,true],[60,true]]);assert.strictEqual(S.mode,'combat','the fight goes on');
   for(const first of[true,false]){S=mk({hp:2,st:{poison:2,pd:3}},first);act(S,{t:'end'});same(S.foes.map(f=>[f.hp,f.awake,f.x,f.y]),[[54,true,9,9],[60,true,8,10]],'by poison on the enemy turn: awake, but not yet moving');assert.strictEqual(S.mode,'combat');act(S,{t:'end'});assert(S.foes.some(f=>f.x!==9||f.y!==9))}});
+test('the run is won the moment the Bone Warden falls: an area skill hits nothing more, and nobody bursts after it',()=>{
+  const tail=S=>{const t=S.log.map(l=>l.t);return t.slice(t.indexOf('The Bone Warden crumbles. The Depths are yours.')+1)};
+  let S=fight(yard,[['mage',7,6],['knight',7,8]],[['goblin',9,6,{hp:1,mhp:10}],['warden',10,6,{hp:1,mhp:70}],['goblin',10,7,{hp:1,mhp:10,...boom}]]);S.heroes[0].up=['leech'];const bag=S.bag.length;
+  assert(skill(S,'h0','fireball',10,6));assert.strictEqual(S.phase,'won');same(tail(S),[],'nothing happens after the win');assert.strictEqual(S.foes.find(f=>f.id==='f2').hp,1,'the goblin after the Warden is not hit');assert(S.bag.length<=bag+1);
+  // An explosive Warden: its fall is the end, no burst
+  S=fight(yard,[['mage',7,6],['knight',7,8]],[['warden',10,6,{hp:1,mhp:70,el:'explosive',dmg:4}],['goblin',11,6]]);assert(skill(S,'h0','fireball',10,6));assert.strictEqual(S.phase,'won');same(tail(S),[]);assert.strictEqual(S.foes.find(f=>f.id==='f1').hp,60,'the goblin after it is not hit');
+  // A goblin's burst that brings the Warden down: the blast goes no further
+  S=fight(yard,[['ranger',5,6],['knight',5,8]],[['goblin',9,6,{...boom}],['warden',10,6,{hp:1,mhp:70,el:'explosive',dmg:4}],['goblin',9,7,{...boom}]]);assert(skill(S,'h0','shot',9,6));assert.strictEqual(S.phase,'won');same(tail(S),[]);assert.strictEqual(S.foes.find(f=>f.id==='f2').hp,1,'the second goblin is not caught')});
 console.log('PASS: fallen heroes, resting foes, lone heroes, players who leave, giving up, the party room and the End turn question, elites, intents and damage previews');

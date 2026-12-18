@@ -598,7 +598,42 @@ async def oddlist():
     await c.goto(URL); await until(lambda:c.evaluate("()=>document.querySelector('#open').textContent.includes('ODDOK')"),'the list'); await asyncio.sleep(.3); t=await c.evaluate("()=>[...document.querySelectorAll('#open .orow')].map(r=>r.textContent)")
     assert len(t)==1 and t[0].startswith('ODDOK6 of 6 heroes'),t; await c.context.close()
 
-CASES={'flow':flow,'together':together,'leases':leases,'turns':turns,'blame':blame,'seen twice':seenfx,'late write':lambda:late(False),'late write, writer gone':lambda:late(True),'errors':errors,'silence':silence,'mute':mute,'offline':offline,'access':access,'waiting':waiting,'two tabs':tabs,'asleep':asleep,'patience':patience,'leaving':goodbye,'taken out':taken,'confirmed':confirmed,'way back':wayback,'in doubt':doubted,'lists':lists,'double click':twofold,'line gone':faded,'stranger':stranger,'wrong code':wrongcode,'odd list':oddlist}
+# ---------------- actions that arrive after the party has moved on: they are refused and the player is told, also with two tabs that show the same level-up choice
+async def watch_toasts(*pgs):
+    for pg in pgs: await pg.evaluate("()=>{window.__toasts=[];const t=document.querySelector('#toast');new MutationObserver(()=>{if(!t.hidden)window.__toasts.push(t.textContent)}).observe(t,{childList:true,subtree:true,characterData:true,attributes:true})}")
+async def moved_on(pg): return any('The party has moved on' in t for t in await pg.evaluate("()=>window.__toasts||[]"))
+async def restage(c,js): s=await node("const S=%s,m=L.mapOf(S),near=(x,y)=>L.cellsWithin(x,y,1).filter(([a,b])=>m.t[I(a,b)]&&L.hd(a,b,x,y)===1),put=(u,[x,y])=>{u.x=x;u.y=y};S.rev++;S.fx=[];%s;console.log(JSON.stringify(S))"%(json.dumps(D(c)),js)); st.put('g/'+c,s); return s
+async def stale_end():
+    a,b=[await browser_page(w) for w in('ann','bob')]; c='stend'; await party(c,a,b); await watch_toasts(a)
+    # ann presses End turn in round 1 of the fight on floor 1. Her phone sleeps as the read comes back
+    await a.evaluate("()=>window.__sleep('get')"); await a.evaluate("()=>{T.act({t:'end',r:T.S().round})}"); await until(lambda:a.evaluate("()=>window.__asleep()"),'ann’s phone never fell asleep'); await asyncio.sleep(4.5)
+    # meanwhile the fight was won, floor 2 reached and a new fight begun there, round 1 again
+    await restage(c,"S.foes=[];S.mode='explore';S.ready={};S.floor=2;L.populate(S);S.traps=[];S.vault=S.haven=-1;const M=L.mapOf(S),cs=M.rooms[0].cells;S.heroes.forEach((h,i)=>{h.lvl=2;h.pick=[];h.due=0;h.ap=2;h.mp=h.mv;h.cd={};h.st={};[h.x,h.y]=cs[i]});const f=S.foes.find(f=>f.kind!=='warden');f.awake=true;S.foes=[f];S.mode='combat';S.round=1;S.seen='1'.repeat(W*H);S.did=[...S.did,'bobmove'];S.f+=3")
+    await a.evaluate("()=>window.__wake()"); await idle(a); d=await converged(c,a,b)
+    assert d['floor']==2 and d['round']==1 and d['ready']=={},f'the End turn of floor 1 counted on floor 2: {d["ready"]}'; await until(lambda:moved_on(a),'ann is not told'); await a.context.close(); await b.context.close()
+async def stale_move():
+    a,b=[await browser_page(w) for w in('ann','bob')]; c='stmov'; await party(c,a,b); await watch_toasts(a)
+    await restage(c,"S.foes=[];S.mode='explore';S.ready={}"); await converged(c,a,b); x=await stepcell(a,0)
+    await a.evaluate("()=>window.__sleep('get')"); await cell(a,*x); await until(lambda:a.evaluate("()=>window.__asleep()"),'ann’s phone never fell asleep'); await asyncio.sleep(4.5)
+    # floor 2, reached by bob meanwhile. The hex ann clicked is floor there too, next to where her hero now stands
+    s=await restage(c,"S.floor=2;L.populate(S);S.foes=[];S.mode='explore';S.traps=[];S.vault=S.haven=-1;const M=L.mapOf(S),X=%s,open=i=>M.t[i]&&!(i%%W===X[0]&&(i/W|0)===X[1]);let k=-1;for(let i=0;i<W*H&&k<0;i++)if(open(i)&&L.hd(i%%W,i/W|0,X[0],X[1])===1)k=i;S.seen='1'.repeat(W*H);const h=S.heroes[0];h.x=k%%W;h.y=k/W|0;const free=[];for(let i=0;i<W*H;i++)if(open(i)&&i!==k)free.push(i);S.heroes[1].x=free[50]%%W;S.heroes[1].y=free[50]/W|0;S.f+=3;S.did=[...S.did,'bobstairs']"%json.dumps(x))
+    assert await node("const S=%s,h=S.heroes[0];console.log(JSON.stringify(L.apply(S,'ann',{t:'move',h:h.id,x:%d,y:%d})))"%(json.dumps(s),x[0],x[1])),'the click must be a legal step on floor 2 as well'
+    h0=[s['heroes'][0]['x'],s['heroes'][0]['y']]; await a.evaluate("()=>window.__wake()"); await idle(a); d=await converged(c,a,b)
+    assert d['floor']==2 and [d['heroes'][0]['x'],d['heroes'][0]['y']]==h0,'a step clicked on floor 1 was taken on floor 2'; await until(lambda:moved_on(a),'ann is not told'); await a.context.close(); await b.context.close()
+async def tabs_pick():
+    a,b=[await browser_page(w) for w in('ann','bob')]; c='tpick'; await party(c,a,b); a2=await second(a,'ann, tab 2'); await join(c,a2)
+    # a choice whose next roll offers the same upgrade again, so a second press would take it twice
+    s=await restage(c,"S.foes=[];S.mode='explore';S.ready={};S.seen='1'.repeat(W*H);const h=S.heroes[0];h.lvl=3;h.due=1;let u=null;for(let n=0;n<40&&!u;n++){h.pick=L.rollUps(L.rng(n),h);u=h.pick.find(u=>{const T=JSON.parse(JSON.stringify(S));L.apply(T,'ann',{t:'pick',h:h.id,id:u});return T.heroes[0].pick.includes(u)})}S.u=u")
+    u=s.pop('u'); assert u,'no such choice'; st.put('g/'+c,s); await converged(c,a,a2,b)
+    await a.reload(); await until(lambda:a.evaluate("()=>!!window.T&&!!T.S()"),'tab 1 never came back'); await a.evaluate("()=>{for(let i=0;i<500;i++)Math.random()}"); await converged(c,a,a2,b); await watch_toasts(a,a2)
+    for p in(a,a2):
+        if await p.locator('#lvl').is_hidden(): await p.click('[data-fk=lvl]')
+        await p.wait_for_selector(f'[data-fk=up{u}]')
+    await asyncio.sleep(.6); st.fault('ann, tab 2','acquire','slow',wait=1.5)# tab 2 reads after tab 1 has saved
+    await a2.click(f'[data-fk=up{u}]'); await a.click(f'[data-fk=up{u}]'); await asyncio.gather(idle(a),idle(a2)); d=await converged(c,a,a2,b); h=d['heroes'][0]
+    assert h['up']==[u] and h['due']==0 and len(h['pick'])==3,f'one press, one upgrade: {h["up"]} {h["pick"]}'; await until(lambda:moved_on(a2),'tab 2 is not told'); assert not await moved_on(a)
+    await a.context.close(); await b.context.close()
+CASES={'flow':flow,'together':together,'leases':leases,'turns':turns,'blame':blame,'seen twice':seenfx,'late write':lambda:late(False),'late write, writer gone':lambda:late(True),'errors':errors,'silence':silence,'mute':mute,'offline':offline,'access':access,'waiting':waiting,'two tabs':tabs,'asleep':asleep,'patience':patience,'leaving':goodbye,'taken out':taken,'confirmed':confirmed,'way back':wayback,'in doubt':doubted,'lists':lists,'double click':twofold,'line gone':faded,'stranger':stranger,'wrong code':wrongcode,'odd list':oddlist,'stale end':stale_end,'stale move':stale_move,'two tabs pick':tabs_pick}
 async def main():
     global B; t0=time.time(); pick=sys.argv[1:] or list(CASES); bad=[]; gate=asyncio.Semaphore(3)
     async def one(n):
