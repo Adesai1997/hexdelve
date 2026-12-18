@@ -608,11 +608,33 @@ async def giveup(pg,touch):
     # two tabs: the other one follows, and one that is behind gives up nothing
     S=await fight(); await load(pg,json.dumps(S)); q=await pg.context.new_page(); await q.route('**/fonts.googleapis.com/**',lambda r:r.abort()); await q.goto(PAGE+'#solo'); await settle(q); await press('[data-fk=skhold]'); await until(lambda:q.evaluate("()=>document.querySelector('#selcard').textContent.includes('AP 1/2')"),'the other tab follows'); await press(Q); await pg.wait_for_timeout(450); await press('[data-fk=quityes]'); await until(lambda:q.locator('#lobby').is_visible(),'the other tab goes back as well'); assert 'went on in another tab' in await q.text_content('#toast')
     await load(pg,json.dumps(S)); n={**S,'rev':S['rev']+5,'round':7}; await press(Q); await pg.wait_for_timeout(450); await pg.evaluate("s=>localStorage.setItem('hexdelve-solo',s)",json.dumps(n)); await press('[data-fk=quityes]'); assert await state(pg)==n and await pg.text_content('#gmode')=='Combat · round 7' and 'went on in another tab' in await toast.text_content()
+# The keyboard after gear changes hands: the next button of the same kind in the same list has the focus, and the bag itself once nothing is left there. A full bag says why nothing can be taken off, and ? waits while a chest or a choice is open
+async def bagkeys(pg):
+    K=pg.keyboard; fk=lambda:pg.evaluate("()=>document.activeElement.dataset.fk||document.activeElement.id"); F=await save(geared=True); S=F['S']
+    nxt=lambda q,f:pg.evaluate("([q,f])=>{const L=[...document.querySelectorAll(q)],i=L.findIndex(b=>b.dataset.fk===f),b=L.slice(i+1).find(b=>!b.disabled);return b?b.dataset.fk:''}",[q,f])
+    async def press(f):
+        await pg.focus(f'[data-fk={f}]'); await K.press('Enter')
+        if f.startswith('dr'): await pg.wait_for_timeout(450); await K.press('Enter')
+        await settle(pg); assert await pg.locator(f'[data-fk={f}]').count()==0,f+' is still there'
+    await load(pg,json.dumps(S))
+    for q,f in(('#bag [data-fk^=eq]','eqb2'),('#selcard [data-fk^=off]','offarmor'),('#bag [data-fk^=dr]','drb3')):
+        want=await nxt(q,f); assert want,f; await press(f); assert await fk()==want,f'after {f} the focus is on {await fk()}, not {want}'
+    # nothing of that kind left: the bag
+    T=json.loads(json.dumps(S)); T['bag']=T['bag'][3:]; T['heroes'][0]['eq'].update(armor=None,trinket=None); await load(pg,json.dumps(T))
+    for f in('drb3','offweapon'): await press(f); assert await fk()=='bagt',f'after {f} the focus is on {await fk()}'
+    # a full bag
+    T=json.loads(json.dumps(S)); T['bag']=[{**T['bag'][3],'id':f'x{k}'} for k in range(12)]; await load(pg,json.dumps(T)); note=pg.locator('#selcard .note',has_text='The bag is full')
+    assert await pg.locator('[data-fk=offweapon]').is_disabled() and await note.is_visible(),'a disabled Take off must say why'; T['bag']=T['bag'][1:]; await load(pg,json.dumps(T)); assert await note.count()==0
+    # ? inside the chest and inside the choice
+    await load(pg,json.dumps(S)); await click_cell(pg,F['c']['x'],F['c']['y']); await pg.focus('#find [data-fk=close]'); await K.press('?'); assert await fk()=='close' and not await pg.evaluate("()=>document.querySelector('#keys').open"),'? must not leave the chest'
+    await K.press('Escape'); assert await pg.locator('#find').is_hidden()
+    T=json.loads(json.dumps(S)); T['heroes'][0].update(lvl=2,pick=['tough','power','bash'],up=[]); await load(pg,json.dumps(T)); await pg.focus('[data-fk=lvl]'); await K.press('Enter'); await pg.focus('#lvl [data-fk=uptough]'); await K.press('?'); assert await fk()=='uptough' and not await pg.evaluate("()=>document.querySelector('#keys').open"),'? must not leave the choice'
+    await K.press('Escape'); assert await pg.locator('#lvl').is_hidden(); await pg.focus('#cv'); await K.press('?'); assert await pg.evaluate("()=>document.querySelector('#keys').open"),'? still opens the list on the map'
 BLOCKED="Object.defineProperty(window,'localStorage',{get(){throw new DOMException('no','SecurityError')}})"
 DESK=dict(viewport={'width':1280,'height':860}); PHONE=dict(viewport={'width':375,'height':780},has_touch=True,is_mobile=True); SMALL=dict(viewport={'width':375,'height':780}); LOW=dict(viewport={'width':375,'height':667},has_touch=True,is_mobile=True); FLAT=dict(LOW,viewport={'width':667,'height':375})
 # Each section: what it runs, and the pages it gets. The slow ones first
 SECTIONS={'keyboard':(keys,DESK,False),'keyboard, phone':(keys,PHONE,True),'map caches':(caches,DESK,DESK),'map edges':(edges,'open'),'loot':(loot,DESK,False),'loot, 375px':(loot,SMALL,True),'manners':(manners,DESK,dict(DESK,mock=MOCK)),'level-up':(level,DESK,False),'level-up, phone':(level,PHONE,True),
-  'combat':(combat,DESK,False),'combat, phone':(combat,PHONE,True),'foe card':(inspector,DESK,False),'foe card, phone':(inspector,PHONE,True),'floors':(themes,DESK,False),'floors, phone':(themes,PHONE,True),'opening':(opening,DESK),'online':(online,dict(DESK,mock=MOCK)),'map follows':(camera,LOW,FLAT),'map follows, online':(company,dict(LOW,mock=MOCK)),'screens open at the top':(tops,FLAT),'double taps':(doubles,DESK,LOW),'heard':(heard,DESK),'a turned phone':(turned,LOW),'scrollbars':(bars,'open'),'giving up':(giveup,DESK,False),'giving up, phone':(giveup,LOW,True),'saved run':(saved,DESK,dict(DESK,mock=BLOCKED)),'one run, two tabs':(tabs,DESK),'forced colours':(forced,DESK),'a press midway':(midway,dict(DESK,mock=MOCK),dict(LOW,mock=MOCK),dict(DESK,mock=MOCK.replace('can:async()=>true','can:async()=>false'))),'odd saves':(oddsaves,DESK),'stairs':(stairs,DESK),'home and lobby, 375px':(narrow,PHONE)}
+  'combat':(combat,DESK,False),'combat, phone':(combat,PHONE,True),'foe card':(inspector,DESK,False),'foe card, phone':(inspector,PHONE,True),'floors':(themes,DESK,False),'floors, phone':(themes,PHONE,True),'opening':(opening,DESK),'online':(online,dict(DESK,mock=MOCK)),'map follows':(camera,LOW,FLAT),'map follows, online':(company,dict(LOW,mock=MOCK)),'screens open at the top':(tops,FLAT),'double taps':(doubles,DESK,LOW),'heard':(heard,DESK),'a turned phone':(turned,LOW),'scrollbars':(bars,'open'),'giving up':(giveup,DESK,False),'giving up, phone':(giveup,LOW,True),'saved run':(saved,DESK,dict(DESK,mock=BLOCKED)),'one run, two tabs':(tabs,DESK),'forced colours':(forced,DESK),'a press midway':(midway,dict(DESK,mock=MOCK),dict(LOW,mock=MOCK),dict(DESK,mock=MOCK.replace('can:async()=>true','can:async()=>false'))),'odd saves':(oddsaves,DESK),'bag by keys':(bagkeys,DESK),'stairs':(stairs,DESK),'home and lobby, 375px':(narrow,PHONE)}
 async def main():
     t0=time.time(); errs=[]; bad=[]; pick=sys.argv[1:] or list(SECTIONS); gate=asyncio.Semaphore(6)
     async with async_playwright() as p:

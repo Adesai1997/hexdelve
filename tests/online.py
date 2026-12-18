@@ -196,6 +196,7 @@ async def flow():
         try: await press('#ovb',timeout=3000)
         except PWError: assert await p.locator('#lobby').is_visible()
     await asyncio.gather(back(a.click,a),back(b.tap,b)); await asyncio.gather(idle(a),idle(b)); d=await converged(c,a,b); assert d['phase']=='lobby' and len(d['heroes'])==2 and await b.locator('#lobby').is_visible()
+    for p in(a,b): assert 'moved on' not in await p.evaluate("()=>{const t=document.querySelector('#toast');return t.hidden?'':t.textContent}"),'the second press finds the party room, and that is all'
     await a.click('#startb'); await until(lambda:D(c)['phase']=='play','second run'); await converged(c,a,b); await a.context.close(); await b.context.close()
 
 # ---------------- two at once
@@ -460,7 +461,7 @@ async def taken():
     # taken out while away: told on coming back, once. Also when the run has begun meanwhile
     async def kick(n): await x(a,n).tap(); await asyncio.sleep(.45); await x(a,n).tap(); await until(lambda:n not in names(p),n)
     await d.close(); b=await anew(b); line=b.locator('#lout'); await kick('Bob'); await b.goto(URL); await until(lambda:_is(backs(b),['Go back to '+p.upper()]),'the list'); await b.click('#mine button'); await until(line.is_visible,'told on coming back'); assert f'Your hero was {gone}' in await line.text_content(); await b.reload(); await until(lambda:b.locator('#lobby').is_visible(),'again'); await converged(p,b); assert await line.is_hidden()
-    await add(b,'Back'); b=await anew(b); await kick('Back'); await a.tap('#startb'); await until(lambda:D(p)['phase']=='play','started'); await join(p,b); assert gone in await b.text_content('#hint') and 'You’re watching this run' in await b.text_content('#hint'); await b.screenshot(path='/tmp/hexdelve-o8_removed_run.png')
+    await add(b,'Back'); b=await anew(b); await kick('Back'); assert await a.locator('#startb').is_disabled(),'ann has no hero left there'; await c.click('#startb'); await until(lambda:D(p)['phase']=='play','started'); await join(p,b); assert gone in await b.text_content('#hint') and 'You’re watching this run' in await b.text_content('#hint'); await b.screenshot(path='/tmp/hexdelve-o8_removed_run.png')
     # a party whose maker is not known: to each their own
     await room('nobdy',TWO,a,b,by=None); assert 'by' not in D('nobdy') and [await pg.locator('.hc .x').count() for pg in(a,b)]==[1,1]; i=D('nobdy')['heroes'][1]['id']; assert not await a.evaluate("id=>T.act({t:'rm',id})",i) and len(names('nobdy'))==2
     for pg in(a,b,c): await pg.context.close()
@@ -577,7 +578,27 @@ async def faded():
     await room('fade6',TWO,b,seed=5); st.fault('bob','set','slow',wait=.5); await b.click('#leave'); await until(lambda:st.writing.get(('bob','g/fade6')),'the write is sent'); b=await anew(b); lout=b.locator('#lout'); await until(lambda:names('fade6')==['Brann'],'left'); await b.goto(URL); await b.click('#mine .orow:has-text("FADE6") button'); await until(lambda:b.locator('#lobby').is_visible(),'open'); await converged('fade6',b); assert await lout.is_hidden() and 'fade6' not in await list_()
     await b.context.close()
 
-CASES={'flow':flow,'together':together,'leases':leases,'turns':turns,'blame':blame,'seen twice':seenfx,'late write':lambda:late(False),'late write, writer gone':lambda:late(True),'errors':errors,'silence':silence,'mute':mute,'offline':offline,'access':access,'waiting':waiting,'two tabs':tabs,'asleep':asleep,'patience':patience,'leaving':goodbye,'taken out':taken,'confirmed':confirmed,'way back':wayback,'in doubt':doubted,'lists':lists,'double click':twofold,'line gone':faded}
+# Somebody with no hero in the party: Start is not theirs to press, and at the end of a run their way leads home, not to the party room
+async def stranger():
+    a,c=await browser_page('ann'),await browser_page('cat'); await room('strng',TWO,a,c)
+    assert await a.locator('#startb').is_enabled() and await c.locator('#startb').is_disabled(),'only a player with a hero starts the run'; t=await c.text_content('#lnote'); assert t.endswith('Anyone with a hero in the party can start the run.'),t
+    st.put('g/strng',dict(await fight('strng',TWO),phase='won',rev=50)); await until(lambda:c.locator('#over').is_visible(),'the end screen'); await until(lambda:a.locator('#over').is_visible(),'the end screen')
+    assert await c.text_content('#ovb')=='Back to start' and await a.text_content('#ovb')=='Back to the party room'; r=D('strng')['rev']; await c.click('#ovb'); await home(c); await asyncio.sleep(.3); assert D('strng')['rev']==r and D('strng')['phase']=='won','a visitor sends nobody back'
+    for p in(a,c): await p.context.close()
+# A party document whose code field names another party. The page shows and copies the code it was opened with, which is where the others find it
+async def wrongcode():
+    a=await browser_page('ann'); s=await node("const S=L.newState('wrong','ann');L.apply(S,'ann',{t:'add',cls:'knight'});console.log(JSON.stringify(S))"); st.put('g/right',s); await a.goto(URL+'#party-right'); await until(lambda:a.locator('#lobby').is_visible(),'the party room')
+    assert await a.text_content('#lcode')=='RIGHT' and await a.text_content('#where')=='Party RIGHT'
+    await a.click('#copyc'); await until(lambda:a.locator('#toast').is_visible(),'copied'); t=await a.text_content('#toast'); clip=await a.evaluate("()=>navigator.clipboard?navigator.clipboard.readText().catch(()=>''):''"); assert 'WRONG' not in t and ('The code is RIGHT' in t or clip=='RIGHT'),(t,clip)
+    st.put('g/right',dict(await fight('wrong',TWO),rev=20)); await until(lambda:a.locator('#game').is_visible(),'the run'); g=await a.text_content('#gcode'); assert g.startswith('Code RIGHT') and await a.text_content('#where')=='Party RIGHT',g; await a.context.close()
+# Open parties whose heroes are no list, or too many: left out, so no row says "undefined of 6" or "9 of 6"
+async def oddlist():
+    c=await browser_page('cat'); now=int(time.time()*1000); s=await node("const S=L.newState('oddok','ann');for(let i=0;i<6;i++)L.apply(S,'ann',{t:'add',cls:'knight',name:'K'+i});console.log(JSON.stringify(S))"); st.put('g/oddok',s); st.put('g/odda7',dict(s,code='odda7',heroes=s['heroes']+s['heroes'][:3],created=now+9))
+    for k,h in(('odda1',5),('odda2','<b>xx</b>'),('odda3',{'length':99}),('odda4',[1]*40),('odda5',None)): st.put('g/'+k,{'phase':'lobby','created':now+5,'heroes':h,'code':k})
+    await c.goto(URL); await until(lambda:c.evaluate("()=>document.querySelector('#open').textContent.includes('ODDOK')"),'the list'); await asyncio.sleep(.3); t=await c.evaluate("()=>[...document.querySelectorAll('#open .orow')].map(r=>r.textContent)")
+    assert len(t)==1 and t[0].startswith('ODDOK6 of 6 heroes'),t; await c.context.close()
+
+CASES={'flow':flow,'together':together,'leases':leases,'turns':turns,'blame':blame,'seen twice':seenfx,'late write':lambda:late(False),'late write, writer gone':lambda:late(True),'errors':errors,'silence':silence,'mute':mute,'offline':offline,'access':access,'waiting':waiting,'two tabs':tabs,'asleep':asleep,'patience':patience,'leaving':goodbye,'taken out':taken,'confirmed':confirmed,'way back':wayback,'in doubt':doubted,'lists':lists,'double click':twofold,'line gone':faded,'stranger':stranger,'wrong code':wrongcode,'odd list':oddlist}
 async def main():
     global B; t0=time.time(); pick=sys.argv[1:] or list(CASES); bad=[]; gate=asyncio.Semaphore(3)
     async def one(n):

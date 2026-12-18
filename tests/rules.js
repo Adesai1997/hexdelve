@@ -130,6 +130,12 @@ test('in the party room the player who started the party removes any hero, the o
 test('a party that does not say who started it, or names nobody: everyone removes their own heroes only',()=>{for(const by of[undefined,null,'','solo',0,{},['ann'],true]){const x=plain(room());if(by===undefined)delete x.by;else x.by=by;const S=L.loadState(x);assert(S);for(const u of['ann','bob',undefined,null,''])assert(!L.apply(S,u,{t:'rm',id:byName(S,'C1')}),String(by));assert(L.apply(S,'ann',{t:'rm',id:byName(S,'A1')}))}});
 test('leaving the party room takes all of one’s own heroes along, and never any during a run',()=>{let S=room();assert(!L.apply(S,'dan',{t:'leave'})&&!L.apply(S,undefined,{t:'leave'}));assert(L.apply(S,'bob',{t:'leave',id:byName(S,'A1'),owner:'ann'}));assert.strictEqual(names(S),'A1 C1 A2');same(S.log,[]);assert(L.apply(S,'ann',{t:'leave'}));assert.strictEqual(names(S),'C1');
   S=room();assert(L.apply(S,'ann',{t:'start'}));for(const phase of['play','won','lost']){S.phase=phase;const b=JSON.stringify(S);assert(!L.apply(S,'bob',{t:'leave'}));assert.strictEqual(JSON.stringify(S),b)}});
+test('only a member starts a run or takes the party back to the room, and only once',()=>{let S=room();const b=JSON.stringify(S);for(const u of['dan',undefined,null,'','solo'])assert(!L.apply(S,u,{t:'start'}),String(u));assert.strictEqual(JSON.stringify(S),b,'a refused start changes nothing');assert(L.apply(S,'cat',{t:'start'}));
+  for(const phase of['won','lost']){S.phase=phase;const r=JSON.stringify(S);for(const u of['dan',undefined,'solo'])assert(!L.apply(S,u,{t:'lobby'}),String(u));assert.strictEqual(JSON.stringify(S),r)}
+  // ann goes back and takes cat's hero out. bob's press of the same button arrives a moment later and changes nothing
+  assert(L.apply(S,'ann',{t:'lobby'}));const c=byName(S,'C1');assert(L.apply(S,'ann',{t:'rm',id:c}));const r=JSON.stringify(S);assert(!L.apply(S,'bob',{t:'lobby'})&&!L.apply(S,'ann',{t:'lobby'}));assert.strictEqual(JSON.stringify(S),r);same(S.log,[{t:'C1 was taken out of the party.',k:c}]);
+  // A solo game: its one player goes back too, also only once
+  const T=L.newState('solo','solo');T.solo=true;assert(L.apply(T,'solo',{t:'add',cls:'mage'})&&L.apply(T,'solo',{t:'start'}));T.phase='lost';assert(L.apply(T,'solo',{t:'lobby'}));T.log.push({t:'x',k:''});assert(!L.apply(T,'solo',{t:'lobby'}));assert.strictEqual(T.log.length,1)});
 // Elite foes
 const boom={el:'explosive',hp:1,mhp:60,dmg:4},bursts=S=>S.log.filter(l=>/ bursts\.$/.test(l.t)).length;// a blast of 6
 test('each kind of elite does what its card says',()=>{
@@ -190,8 +196,18 @@ test('a card counts on the foes that act before it',()=>{
   for(const st of[{root:1},{stun:1}]){S=fight(hall,[['knight',3,8]],[['goblin',7,8,{st}],['goblin',8,8]]);assert(L.threat(S,S.foes[1]).go.every(k=>k%W>7),'held fast, it stands in the way');assert.strictEqual(L.intentTxt(S,S.foes[1]),'Likely to wait: it can’t get any closer to H0.')}
   S=fight(hall,[['knight',3,8]],[['goblin',7,8,{st:{root:1,poison:1,pd:2},hp:2}],['goblin',8,8]]);same(L.intent(S,S.foes[1]).x,4);assert(L.threat(S,S.foes[1]).hit.includes(I(3,8)),'dead before that')});
 test('the card of a foe that never gets its turn',()=>{
-  let S=fight(hall,[['knight',3,8]],[['goblin',8,8,{...boom,hp:2,st:{poison:1,pd:2}}],['goblin',9,8,{hp:1}]]),b=JSON.stringify(S);same(L.intent(S,S.foes[1]),{k:'none',calls:0,hits:[],x:9,y:8});assert.strictEqual(L.intentTxt(S,S.foes[1]),'Likely to wait.');assert.strictEqual(JSON.stringify(S),b);
-  S=fight(hall,[['knight',5,8]],[['goblin',6,8,{dmg:99}],['goblin',4,8]]);same(L.intent(S,S.foes[0]).hits[0].down,true);assert.strictEqual(L.intent(S,S.foes[1]).k,'none','the run is over by then')});
+  // Caught in the burst of a foe that dies of poison first: the card says so, its area is drawn as before, and the enemy turn agrees
+  for(const el of['','explosive']){const S=fight(hall,[['knight',3,8]],[['goblin',8,8,{...boom,hp:2,st:{poison:1,pd:2}}],['goblin',9,8,{hp:1,...el&&{el}}]]),f=S.foes[1],b=JSON.stringify(S);same(L.intent(S,f),{k:'blast',calls:0,hits:[],x:9,y:8});
+    assert.strictEqual(L.intentTxt(S,f),`Likely to be caught in a blast before it acts${el&&', and to burst'}.`);assert(L.threat(S,f).go.includes(I(9,8)));assert.strictEqual(JSON.stringify(S),b,'looking changes nothing');
+    assert(act(S,{t:'end'}));assert(!S.foes.includes(f));assert(S.log.some(l=>/^(Explosive g|G)oblin is caught in the blast\.$/.test(l.t)))}
+  let S=fight(hall,[['knight',5,8]],[['goblin',6,8,{dmg:99}],['goblin',4,8]]);same(L.intent(S,S.foes[0]).hits[0].down,true);assert.strictEqual(L.intent(S,S.foes[1]).k,'none','the run is over by then')});
+test('a rune under a hero on 1 HP between fights is spent without a word of 0 damage',()=>{const S=fight(hall,[['mage',3,8]],[]),h=S.heroes[0],last=()=>S.log[S.log.length-1].t;S.mode='explore';S.traps=[I(4,8)];h.hp=1;
+  assert(act(S,{t:'move',h:'h0',x:4,y:8}));same([h.hp,h.down,S.traps],[1,false,[]]);assert.strictEqual(last(),'H0 steps on a rune, but it can’t hurt them any further.');assert(!S.log.some(l=>/ 0 damage/.test(l.t)));
+  h.hp=3;S.traps=[I(5,8)];assert(act(S,{t:'move',h:'h0',x:5,y:8}));assert.strictEqual(h.hp,1);assert.strictEqual(last(),'H0 steps on a rune and takes 2 damage.')});
+test('a vault is announced while it holds a chest, also when its guards wake again',()=>{const S=L.newState('t','p0');L.apply(S,'p0',{t:'add',cls:'knight'});assert(act(S,{t:'start'}));let s=0;do{S.seed=S.lseed=S.useed=++s;L.populate(S)}while(S.vault<0);
+  const rm=L.mapOf(S).rooms[S.vault],chests=S.loot.filter(l=>l.k==='chest'&&L.hd(l.x,l.y,rm.x,rm.y)<=rm.r),guards=S.foes.filter(f=>f.g===S.vault);assert.strictEqual(chests.length,2);assert(guards.length);
+  const rouse=()=>{guards.forEach(f=>f.awake=false);S.mode='explore';S.log=[];assert(L.wake(S,new Set(guards.map(f=>I(f.x,f.y)))));return S.log.filter(l=>/treasure vault/.test(l.t)).map(l=>l.t)},two=['A treasure vault. Two chests, and guards to match.'];
+  same(rouse(),two);same(rouse(),two,'the chests are still there');chests[0].used=true;same(rouse(),['A treasure vault. One chest is left, and guards to match.']);chests[1].used=true;same(rouse(),[],'an emptied vault is no news')});
 // The bot plays whole runs. At every end of a round each card is held against what the log and the map then say
 const VERB=/^(.+) (hits|shoots|cleaves|throws embers at|puffs spores at) (.+)\.$/;
 test('through whole runs every card tells what the foe does at the end of the turn',()=>{const n={cards:0,crowd:0,hits:0,mends:0,dead:0};
@@ -202,7 +218,7 @@ test('through whole runs every card tells what the foe does at the end of the tu
     assert.strictEqual(JSON.stringify(S),b,'looking changes nothing');
     const T=plain(S);T.log=[];T.log.splice=()=>[];assert(L.apply(T,'p',{t:'end'}));for(const l of T.log){const a=VERB.exec(l.t),m=/^(.+) mends /.exec(l.t),d=/^(.+) succumbs to poison/.exec(l.t);if(a)say.push(a[1]+': '+a[3]);else if(m)say.push(m[1]+' mends');else if(d)say.push(d[1]+' dies')}
     const at=`seed ${S.seed}, floor ${S.floor}, round ${S.round}`;same(say,due,at);if(T.phase!=='play')return;
-    S.foes.forEach((f,i)=>{const g=T.foes.find(x=>x.id===f.id);if(g)same([g.x,g.y],[os[i].x,os[i].y],at);else n.dead++;if(g&&T.mode==='combat'&&f.awake)assert.strictEqual(g.awake,os[i].k!=='rest',at)});
+    S.foes.forEach((f,i)=>{const g=T.foes.find(x=>x.id===f.id);if(os[i].k==='blast')assert(!g,'a foe whose card says blast is gone after the round, '+at);if(g)same([g.x,g.y],[os[i].x,os[i].y],at);else n.dead++;if(g&&T.mode==='combat'&&f.awake)assert.strictEqual(g.awake,os[i].k!=='rest',at)});
     if(T.mode==='combat'&&!T.log.some(l=>/ bursts\.$/.test(l.t)))T.heroes.forEach((h,k)=>{if(!S.heroes[k].down)assert.strictEqual(h.hp,Math.max(0,left[k]),at)})};
   const M=[Math.random,L.Math.random],C=Object.keys(L.CL),B=require('./bot.js')({...L,apply:(S,u,a)=>{if(a.t==='end'&&S.mode==='combat'){const r=[Math.random,L.Math.random];L.Math.random=L.rng(1);round(S);[Math.random,L.Math.random]=r}return L.apply(S,u,a)}});
   for(let s=0;s<+(process.env.RUNS||12);s++){B.seedAll(s*3+11);const S=L.newState('t','p');for(let i=0;i<=s%6;i++)L.apply(S,'p',{t:'add',cls:C[(s+i)%6],name:'H'+i});L.apply(S,'p',{t:'start'});B.play(S,['p'])}[Math.random,L.Math.random]=M;

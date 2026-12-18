@@ -435,7 +435,7 @@ function resetHero(h){const c=CL[h.cls];Object.assign(h,{lvl:1,hp:c.hp,mhp:c.hp,
 // Brings any saved state up to the current shape. Pure and idempotent; baked stats and old item names stay as they are
 // Never go by v here: a tab on an older page keeps the v it finds and writes on without the newer fields, so look at the fields themselves
 const okItem=i=>!!i&&[i.id,i.n,i.base,i.w||''].every(x=>typeof x==='string')&&SLOTS.includes(i.slot)&&[0,1,2,3].includes(i.rar)&&Number.isFinite(i.ilvl)&&isObj(i.st)&&Object.keys(ST).every(k=>i.st[k]==null||Number.isInteger(i.st[k])&&i.st[k]>=0&&i.st[k]<100);
-const isObj=o=>!!o&&typeof o==='object',nums=o=>isObj(o)&&Object.values(o).every(Number.isFinite);
+const isObj=o=>!!o&&typeof o==='object',nums=o=>isObj(o)&&!Array.isArray(o)&&Object.values(o).every(Number.isFinite);
 // A text another page may have written, n letters at most: without the characters that turn the text after them around, and not cut through an emoji. U+200C and U+200D stay, as letters and emoji need them
 const TURN=/[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g;
 const tidy=(x,n)=>{const s=typeof x==='string'?x.replace(TURN,'').trim():'';return s.length>n?s.slice(0,n).replace(/\u200d?[\ud800-\udbff]?$/,'').trim():s};
@@ -445,7 +445,9 @@ function migrate(o){if(!o||typeof o!=='object'||Array.isArray(o))return null;con
   delete S.solo;// put on by startSolo alone. From a party it would make every member's page treat the party as their own solo game
   if(!(S.v>SAVEV))S.v=SAVEV;['heroes','foes','loot','log','fx','bag'].forEach(arr);S.bag=tidyItems(S.bag);S.code=tidy(S.code,9);for(const k of['seed','floor'])if(isObj(S[k]))S[k]=null;
   S.log=S.log.slice(-40);for(const l of S.log)if(isObj(l)){l.t=tidy(l.t,500);l.k=tidy(l.k,9)}S.fx=S.fx.filter(f=>isObj(f)&&Number.isInteger(f.x)&&Number.isInteger(f.y)&&typeof f.s==='string'&&typeof f.c==='string').slice(0,500);for(const f of S.fx)f.s=tidy(f.s,80);
-if(!Number.isInteger(S.rc))S.rc=0;if(!S.ready||typeof S.ready!=='object')S.ready={};
+if(!Number.isInteger(S.rc))S.rc=0;if(!isObj(S.ready)||Array.isArray(S.ready))S.ready={};
+  // Cooldowns and effects are kept by name. A list in their place would take the names and lose them on the next write, so it starts over empty
+  for(const u of[...S.heroes,...S.foes])if(isObj(u))for(const k of['cd','st'])if(Array.isArray(u[k]))u[k]={};
   // Online only. at: time of the last action, f: lease number of the last write, did: ids of the last actions, away: players the round no longer waits for
   for(const k of['at','f','rev'])if(!Number.isFinite(S[k]))S[k]=0;S.did=Array.isArray(S.did)?S.did.filter(x=>typeof x==='string').slice(-20):[];if(!S.away||typeof S.away!=='object'||Array.isArray(S.away))S.away={};
   // traps, vault and haven belong to the floor named in tf. A tab on an older page goes on to the next floor without changing them
@@ -483,7 +485,9 @@ const canAct=(S,uid)=>S.phase==='play'&&!(S.mode==='combat'&&S.ready[uid]);
 
 function vis(S){const m=mapOf(S),v=new Set();for(const h of S.heroes){if(h.down)continue;for(const i of seenFrom(m,h.x,h.y,sight(h)))v.add(i)}return v}
 function reveal(S){const v=vis(S),a=S.seen.split('');v.forEach(i=>a[i]='1');S.seen=a.join('');return v}
-function wake(S,v){const g=new Set();S.foes.forEach(f=>{if(!f.awake&&v.has(I(f.x,f.y)))g.add(f.g)});let w=false;const up=[];S.foes.forEach(f=>{if(!f.awake&&g.has(f.g)){f.awake=true;w=true;if(elite(f)&&v.has(I(f.x,f.y)))up.push(f)}});if(w&&S.mode==='explore')startCombat(S);if(w&&g.has(S.vault))log(S,'A treasure vault. Two chests, and guards to match.','loot');up.forEach(f=>log(S,`${foeName(f)}, an elite: ${elite(f).d}`,'warn'));return w}
+function wake(S,v){const g=new Set();S.foes.forEach(f=>{if(!f.awake&&v.has(I(f.x,f.y)))g.add(f.g)});let w=false;const up=[];S.foes.forEach(f=>{if(!f.awake&&g.has(f.g)){f.awake=true;w=true;if(elite(f)&&v.has(I(f.x,f.y)))up.push(f)}});if(w&&S.mode==='explore')startCombat(S);if(w&&g.has(S.vault)){const n=vaultChests(S);if(n)log(S,`A treasure vault. ${n>1?'Two chests':'One chest is left'}, and guards to match.`,'loot')}up.forEach(f=>log(S,`${foeName(f)}, an elite: ${elite(f).d}`,'warn'));return w}
+// Unopened chests in the vault room. Guards that wake again over an emptied vault are no news
+function vaultChests(S){const rm=mapOf(S).rooms[S.vault];return rm?S.loot.filter(l=>l.k==='chest'&&!l.used&&hd(l.x,l.y,rm.x,rm.y)<=rm.r).length:0}
 function startCombat(S){S.mode='combat';S.round=1;S.ready={};S.heroes.forEach(h=>{h.ap=h.down?0:apMax(S.heroes.length);h.mp=h.down?0:h.mv;h.cd={}});log(S,'Foes spotted. Combat begins.','warn')}
 function endCombat(S){S.mode='explore';S.ready={};S.heroes.forEach(h=>{if(!h.down)h.hp=Math.min(h.mhp,h.hp+Math.ceil(h.mhp*.3));h.cd={};h.st={}});log(S,'The chamber falls silent. The party catches its breath.','good');rise(S,S.heroes.filter(h=>h.down),h=>h.mhp*.25,true)}
 
@@ -515,7 +519,7 @@ const trapAt=(S,x,y)=>S.traps.includes(I(x,y)),runeDmg=S=>4+2*S.floor;
 function spring(S,u,safe){if(!trapAt(S,u.x,u.y))return 0;S.traps=S.traps.filter(k=>k!==I(u.x,u.y));fx(S,u.x,u.y,'rune','#f08a3c');
   if(has(u,'kind')){const d=foeTakes(u,runeDmg(S));u.hp-=d;fx(S,u.x,u.y,'-'+d,'#ff4f6d');log(S,`${foeName(u)} crosses a rune.`,'good');return d}
   // Between fights a rune hurts but never fells
-  const d=safe?Math.min(u.hp-1,heroTakes(u,runeDmg(S))):heroTakes(u,runeDmg(S));log(S,`${u.name} steps on a rune and takes ${d} damage.`,'warn');if(d)hurt(S,u,d);return d}
+  const d=safe?Math.min(u.hp-1,heroTakes(u,runeDmg(S))):heroTakes(u,runeDmg(S));log(S,d?`${u.name} steps on a rune and takes ${d} damage.`:`${u.name} steps on a rune, but it can’t hurt them any further.`,'warn');if(d)hurt(S,u,d);return d}
 function startRun(S){S.phase='play';S.floor=1;S.seed=S.lseed=S.useed=(Math.random()*1e9)|0;S.log=S.log.filter(l=>/^h/.test(l.k));S.bag=[];S.rc=0;S.away={};S.heroes.forEach(resetHero);populate(S);log(S,'The party descends into the Hollow Depths. Floor 1, the crypt.','big');if(S.heroes.length===1)log(S,`Alone, ${S.heroes[0].name} gets ${apMax(1)} AP a round instead of ${apMax(2)}.`,'good');const v=reveal(S);wake(S,v)}
 function toLobby(S){S.phase='lobby';S.foes=[];S.loot=[];S.log=[];S.mode='explore';S.ready={};S.bag=[];S.found=null;S.traps=[];S.heroes.forEach(resetHero)}
 
@@ -681,7 +685,8 @@ function foeTurn(S,f,near){const m=mapOf(S),b=FO[f.kind],o={k:'none',calls:0,hit
 // last: stop after this foe and return what it did. Nothing comes back when it did not live to have its turn, or the run ended before
 function foesAct(S,last){ailing(S);if(ended(S))return;const near=onGuard(S);for(const f of S.foes.filter(f=>f.awake)){const o=f.hp>0?foeTurn(S,f,near):undefined;if(f===last)return o;if(ended(S))return}}
 // What a foe would do if the round ended now: its real turn, played on a copy after those of the foes before it. x, y: where it would end up
-function intent(S,f){if(!f.awake)return{k:'asleep',calls:0,hits:[],x:f.x,y:f.y};const T=clone(S),g=T.foes[S.foes.indexOf(f)],o=foesAct(T,g)||{k:'none',calls:0,hits:[]};return{...o,x:g.x,y:g.y}}
+// k as for foeTurn, or asleep, or blast: an earlier foe's burst kills it before its turn (nothing else can). none: the run is over by then
+function intent(S,f){if(!f.awake)return{k:'asleep',calls:0,hits:[],x:f.x,y:f.y};const T=clone(S),g=T.foes[S.foes.indexOf(f)],o=foesAct(T,g)||{k:f.hp>0&&g.hp<=0?'blast':'none',calls:0,hits:[]};return{...o,x:g.x,y:g.y}}
 // Hexes a foe can walk to this coming turn, and those it could then hit. Foes that can walk or die before it is their turn do not stand in its way, and the hex its card has it end on is always in: a hero who falls before its turn opens a way too
 function threat(S,f){if(!f.awake||f.st.stun)return{go:[],hit:[]};const m=mapOf(S),i=S.foes.indexOf(f),stays=(o,k)=>k>=i||!o.awake||(o.st.root||o.st.stun)&&!(o.st.poison&&o.hp<=o.st.pd),w=foeSteps({...S,foes:S.foes.filter(stays)},f),o=intent(S,f),go=f.st.root?[I(f.x,f.y)]:[...new Set([...w.q,...w.runes,I(o.x,o.y)])],hit=new Set();for(const c of go)for(const k of seenFrom(m,c%W,(c/W)|0,FO[f.kind].r))if(m.t[k])hit.add(k);return{go,hit:[...hit]}}
 // The same in words, for the page
@@ -691,7 +696,7 @@ function effects(u){const s=u.st||{},o=[];
 const listN=a=>a.length<2?a.join(''):a.slice(0,-1).join(', ')+' and '+a[a.length-1];
 function intentTxt(S,f){const o=intent(S,f),far=o.x!==f.x||o.y!==f.y,n=o.at&&o.at.n,call=o.calls?'Likely to call up servants. ':'';
   // Why it waits or cannot come closer stays unsaid, as the reason may be a foe out of sight
-  switch(o.k){case'asleep':return'Asleep. It has not noticed you.';case'rest':return'Likely to lose track of you and settle down.';case'poison':return`Likely to die of poison before it acts${f.el==='explosive'?', and to burst':''}.`;case'stun':return'Stunned, so it loses its coming turn.';
+  switch(o.k){case'asleep':return'Asleep. It has not noticed you.';case'rest':return'Likely to lose track of you and settle down.';case'poison':return`Likely to die of poison before it acts${f.el==='explosive'?', and to burst':''}.`;case'stun':return'Stunned, so it loses its coming turn.';case'blast':return`Likely to be caught in a blast before it acts${f.el==='explosive'?', and to burst':''}.`;
     case'mend':{const w=S.foes.find(x=>x.id===o.w);return`Likely to mend ${w&&vis(S).has(I(w.x,w.y))?o.who:'a foe out of sight'} for ${o.n}.`}
     case'go':if(!o.hits.length)return call+(f.st.root?`Likely to stay put: it is rooted and can’t reach ${n}.`:far?`Likely to ${o.rune?`cross a rune for ${o.rune} damage`:`move towards ${n}`}, but can’t attack this turn.`:`Likely to wait: it can’t get any closer to ${n}.`);
       {const dn=o.hits.filter(x=>x.down);return`${call}Likely to ${o.rune?`cross a rune for ${o.rune} damage and attack`:far?'come and attack':'attack'} ${listN(o.hits.map(x=>`${x.n} for ${x.d}`))} damage${FO[f.kind].ail&&dn.length<o.hits.length?FO[f.kind].ail==='burn'?' and set them on fire':' and poison them':''}.${dn.length?` That would bring down ${listN(dn.map(x=>x.n))}.`:''}`}}
@@ -719,7 +724,7 @@ function step(S,uid,a){switch(a.t){
     // The line is how the page of the hero's player knows that it was somebody else. It carries the hero's id, which starts with an h as no other kind of line does, and outlives the start of a run
     if(h.owner!==uid)log(S,`${h.name} was taken out of the party.`,h.id);return true}
   case'leave':if(S.phase!=='lobby'||!S.heroes.some(h=>h.owner===uid))return false;S.heroes=S.heroes.filter(h=>h.owner!==uid);return true;
-  case'start':if(S.phase!=='lobby'||!S.heroes.length)return false;startRun(S);return true;
+  case'start':if(S.phase!=='lobby'||!S.heroes.some(h=>h.owner===uid))return false;startRun(S);return true;
   case'move':return S.phase==='play'&&spot(a)&&doMove(S,uid,a.h,a.x,a.y);
   case'skill':return S.phase==='play'&&spot(a)&&useSkill(S,uid,a.h,a.s,a.x,a.y);
   // r: the round the player was looking at, so a click that arrives late cannot end the next one
@@ -731,7 +736,8 @@ function step(S,uid,a){switch(a.t){
   case'unequip':return unequip(S,uid,a.h,a.slot);
   case'drop':return dropItem(S,uid,a.id);
   case'pick':return pickUp(S,uid,a.h,a.id);
-  case'lobby':if(S.phase==='play'&&!S.solo)return false;toLobby(S);return true}
+  // A party goes back only by the word of a member, and only once: a second press that arrives late must not wipe the room again
+  case'lobby':if(S.phase==='lobby'||!S.solo&&(S.phase==='play'||!S.heroes.some(h=>h.owner===uid)))return false;toLobby(S);return true}
   return false}
 
 // ===== pixel sprites (auto-outlined)
@@ -955,7 +961,8 @@ async function act(a){if(!S)return false;
   if(!free())return false;if(canWrite===false){toast(READONLY);return false}
   disarm();panned=false;panT=-1e4;const id=uidStr(),from=S,st=stateRef;
   try{return await save(a,id,r=>{if(r.gone){vanish();return false}if(r.odd){toast(ODD);return false}
-      doubt='';if(r.ok)lastDid=id;sure=true;if(r.T!==S)setState(r.T);if(!r.ok&&ver(r.T,from)>0)toast(a.t==='force'&&r.T.mode==='combat'&&r.T.round===a.r?'Somebody has just acted, so the round goes on.':'The party has moved on, so that is no longer possible.');return r.ok})||false}
+      // Back to the party room, pressed by two: the second finds the party there already, and that is all there is to see
+      doubt='';if(r.ok)lastDid=id;sure=true;if(r.T!==S)setState(r.T);if(!r.ok&&ver(r.T,from)>0&&!(a.t==='lobby'&&r.T.phase==='lobby'))toast(a.t==='force'&&r.T.mode==='combat'&&r.T.round===a.r?'Somebody has just acted, so the round goes on.':'The party has moved on, so that is no longer possible.');return r.ok})||false}
   catch(e){if(st!==stateRef)return false;toast(errMsg(e));if(canWrite===false)render();if(e&&e.code==='unsure'){doubt=id;look(3000)}if(!e||!e.code)console.error(e);return false}}
 
 // Out of the party room, together with one's own heroes. What is still being saved goes first, or a hero just added would stay behind.
@@ -1037,9 +1044,10 @@ const openNote=x=>refocus(()=>$('#open').replaceChildren(el('p','note',x)),'#sol
 function homeInit(){$('#where').textContent='Co-op dungeon crawl';$('#netnote').textContent=online===null?'Connecting. You can play solo meanwhile.':online?(canWrite===false?'This page is shared with you read-only, so you can watch parties but not play. Ask its owner to add you as a Contributor.':'Online. Friends with access to this page can join with your code.'):'Online play isn’t available in this view, so parties stay on this device.';
   $('#openbox').hidden=online===false;drawMine();drawPreview();
   if(online&&!openUnsub){openT=setTimeout(noList,10000);openUnsub=db.collection('g').where('phase','==','lobby').orderBy('created','desc').limit(30).onSnapshot(sn=>{if(!sn.docs.length&&!real(sn))return;clearTimeout(openT);
-      const rows=sn.docs.map(d=>({...d.data(),code:d.id})).filter(d=>d.created>Date.now()-864e5*2).slice(0,8);
+      // Only parties that would open: a heroes field that is no list, or holds more than six, would show as some other number
+      const rows=sn.docs.map(d=>{const o=d.data(),T=isObj(o)&&Array.isArray(o.heroes)&&o.heroes.length<=6&&loadState(o);return T&&T.phase==='lobby'&&T.created>Date.now()-864e5*2?{n:T.heroes.length,created:T.created,code:d.id}:null}).filter(Boolean).slice(0,8);
       if(!rows.length){openNote('No open parties right now. Start one and share the code.');return}
-      refocus(()=>partyRows($('#open'),rows.map(d=>[d.code,`${(d.heroes||[]).length} of 6 heroes · started ${ago(d.created)}`,'Join',String(d.code).toUpperCase()])),'#solo')},
+      refocus(()=>partyRows($('#open'),rows.map(d=>[d.code,`${d.n} of 6 heroes · started ${ago(d.created)}`,'Join',String(d.code).toUpperCase()])),'#solo')},
     ()=>{openUnsub=null;noList()})}}
 const ago=t=>{const m=Math.round((Date.now()-t)/6e4);return m<1?'just now':m<60?m+' min ago':m<2880?Math.round(m/60)+' h ago':Math.round(m/1440)+' days ago'};
 function drawPreview(){const cv=$('#pv'),w=cv.parentElement.clientWidth;if(!w)return;const s=w/(SQ*(W+.5)+1.8),G2=sizeCanvas(cv,s);cv.style.width='100%';cv.style.height='auto';
@@ -1049,9 +1057,11 @@ function drawPreview(){const cv=$('#pv'),w=cv.parentElement.clientWidth;if(!w)re
 // ===== lobby
 // The second half of a double click or double tap, which would take out or add one hero more. A mouse counts its clicks, a finger may not. Keys have no count, and Enter in the name field sends the button a click like that too
 const lastTap={},doubled=(e,k)=>{const t=performance.now();if(!e.detail)return false;if(t-lastTap[k]<400&&(e.detail>1||e.pointerType!=='mouse'&&near(e)))return true;lastTap[k]=t;return false};
-function renderLobby(){const L=S;$('#lcode').textContent=L.solo?'SOLO':String(L.code).toUpperCase();$('#copyc').hidden=!!L.solo;
+// The code of the party on screen: the one this page opened, which is where everybody else finds it, whatever the document says of itself
+const shownCode=()=>String(S.solo?'solo':code||S.code).toUpperCase();
+function renderLobby(){const L=S;$('#lcode').textContent=shownCode();$('#copyc').hidden=!!L.solo;
   $('#lsub').textContent=L.solo?'A party on this device. Add up to six heroes and play them all yourself.':'Friends open this page and enter the code to join. Each player adds their own heroes.';
-  $('#where').textContent=L.solo?'Solo party':'Party '+String(L.code).toUpperCase();
+  $('#where').textContent=L.solo?'Solo party':'Party '+shownCode();
   $('#lcount').textContent=`${L.heroes.length} of 6`;
   const box=$('#lheroes'),fk=document.activeElement.dataset.fk;box.replaceChildren();
   $('#lout').hidden=!out;$('#lout').textContent=out?outTxt()+' You can add heroes again.':'';
@@ -1066,8 +1076,9 @@ function renderLobby(){const L=S;$('#lcode').textContent=L.solo?'SOLO':String(L.
   const n=L.heroes.length,sb=$('#scal');sb.replaceChildren();
   for(let k=1;k<=6;k++){const sc=scale(k),r=el('div','srow'+(k===Math.max(1,n)?' on':''));const bar=el('div','sbar'),i=el('i');i.style.width=(roomFoes(k)/roomFoes(6)*100)+'%';bar.append(i);r.append(el('span','',heroesN(k)),bar,el('span','',`~${Math.round(roomFoes(k))} foes · HP ×${sc.hp.toFixed(2)}`));sb.append(r)}
   const s1=scale(1),s6=scale(6);$('#scalt').textContent=`Foes in a typical room and their health, by party size. A full party of six meets about ${Math.round(roomFoes(6)/roomFoes(1))} times the foes of a lone hero, each with ${Math.round((s6.hp/s1.hp-1)*100)}% more health. A lone hero gets ${apMax(1)} AP a round instead of ${apMax(2)}.`;
-  $('#startb').disabled=!n||canWrite===false;
-  $('#lnote').textContent=n?`Foes hit for ×${scale(n).dmg.toFixed(2)} damage against a party of ${n}. Anyone in the party can start the run.`:'Add at least one hero to start.'}
+  // The run is started by a player with a hero in it, so somebody who is only looking in can't send the party off
+  $('#startb').disabled=!n||canWrite===false||!L.heroes.some(mine);
+  $('#lnote').textContent=n?`Foes hit for ×${scale(n).dmg.toFixed(2)} damage against a party of ${n}. ${L.solo?'Anyone in the party':'Anyone with a hero in the party'} can start the run.`:'Add at least one hero to start.'}
 
 // ===== game screen
 const heroesN=n=>n+(n===1?' hero':' heroes');
@@ -1101,16 +1112,16 @@ function paint(){if(!S||S.phase==='lobby'||!G||$('#game').hidden)return;const g=
 let raf=0;function redraw(){if(!raf&&!document.hidden)raf=requestAnimationFrame(now=>{raf=0;floats=floats.filter(f=>now-f.t0<1300);paint();if(floats.length)redraw()})}
 document.addEventListener('visibilitychange',redraw);
 
-const watching=()=>!S.solo&&canWrite===false;// read-only, so there is no way back to the party room
+const watching=()=>!S.solo&&(canWrite===false||!S.heroes.some(mine));// read-only, or no hero of theirs in the party, so there is no way back to the party room for them
 function render(){if(S)refocus(draw,S.phase==='lobby'?'#hname':'#cv')}
 function draw(){
   if(S.phase==='lobby'){show('lobby');renderLobby();return}
-  show('game');$('#where').textContent=S.solo?'Solo run':'Party '+String(S.code).toUpperCase();
+  show('game');$('#where').textContent=S.solo?'Solo run':'Party '+shownCode();
   ensureSel();if(!curFor){fitIn='';fitMap();gaveWay()}const seek=follow();
   $('#gfloor').textContent=`Floor ${S.floor} of ${FLOORS}`;$('#gtheme').textContent=THEME[themeOf(S.floor)];const gm=$('#gmode');gm.textContent=S.mode==='combat'?`Combat · round ${S.round}`:'Exploring';gm.className='pill'+(S.mode==='combat'?' c':'');
-  $('#gcode').textContent=S.solo?heroesN(S.heroes.length):`Code ${String(S.code).toUpperCase()} · ${heroesN(S.heroes.length)}`;
+  $('#gcode').textContent=S.solo?heroesN(S.heroes.length):`Code ${shownCode()} · ${heroesN(S.heroes.length)}`;
   renderSide();renderFind();renderPick();if(seek)bring(seek);redraw();
-  const ov=$('#over'),was=ov.hidden;$('.play').inert=S.phase!=='play';ov.hidden=!(S.phase==='won'||S.phase==='lost');under(!ov.hidden);if(!ov.hidden){$('#ovt').textContent=S.phase==='won'?'Victory':'Defeated';$('#ovp').textContent=S.phase==='won'?'The Bone Warden is dust. Gather the party for another descent through a new dungeon.':`The party fell on floor ${S.floor}. Regroup and try a fresh dungeon.`;$('#ovb').textContent=watching()?'Back to start':'Back to the party room';if(was)$('#ovb').focus()}
+  const ov=$('#over'),was=ov.hidden;$('.play').inert=S.phase!=='play';ov.hidden=!(S.phase==='won'||S.phase==='lost');under(!ov.hidden);if(!ov.hidden){$('#ovt').textContent=S.phase==='won'?'Victory':'Defeated';$('#ovp').textContent=S.phase==='won'?'The Bone Warden is dust. Gather the party for another descent through a new dungeon.':`The party fell on floor ${S.floor}. Regroup and try a fresh dungeon.`;if(watching()&&canWrite!==false)$('#ovp').textContent+=' Only a player with a hero in this party can take it back to the party room.';$('#ovb').textContent=watching()?'Back to start':'Back to the party room';if(was)$('#ovb').focus()}
   onMap()?tellHex():hush()}
 function bar(fr,col){const b=el('div','hpb'),i=el('i');i.style.width=clamp(fr*100,0,100)+'%';if(col)i.style.background=col;b.append(i);return b}
 // ===== foe card
@@ -1150,7 +1161,9 @@ function itemInfo(it){const d=el('div');d.append(el('b','r'+it.rar,it.n),el('sma
 const smBtn=(t,ghost,fk,fn)=>{const b=el('button','btn sm'+(ghost?' ghost':''),t);b.type='button';b.dataset.fk=fk;b.onclick=e=>{if(!twice(e))fn()};return b};
 function renderGear(h,box){for(const s of SLOTS){const it=h.eq[s],g=el('div','gear'+(it?'':' none')),name=s[0].toUpperCase()+s.slice(1);
     if(!it){g.append(el('div','',name+': empty'));box.append(g);continue}
-    g.append(itemInfo(it));if(mine(h)&&S.phase==='play'){const b=smBtn('Take off',true,'off'+s,()=>act({t:'unequip',h:h.id,slot:s}));b.setAttribute('aria-label','Take off '+it.n);b.disabled=!!gearLock(h)||S.bag.length>=BAG;g.append(b)}box.append(g)}}
+    g.append(itemInfo(it));if(mine(h)&&S.phase==='play'){const b=smBtn('Take off',true,'off'+s,()=>act({t:'unequip',h:h.id,slot:s}));b.setAttribute('aria-label','Take off '+it.n);b.disabled=!!gearLock(h)||S.bag.length>=BAG;g.append(b)}box.append(g)}
+  // Why Take off can't be pressed, when no other reason is given already. Said in words, as a disabled button can't be reached to ask
+  if(mine(h)&&S.phase==='play'&&!gearLock(h)&&S.bag.length>=BAG&&SLOTS.some(s=>h.eq[s])){const n=el('div','note','The bag is full. Drop something to take gear off.');n.style.marginTop='8px';box.append(n)}}
 function renderBag(){const h=selHero(),box=$('#bag'),lock=h?gearLock(h):'';box.replaceChildren();$('#bagt').textContent=`Bag · ${S.bag.length} of ${BAG}`;
   if(!S.bag.length){box.append(el('p','note','Empty. Chests and fallen foes hold gear.'));return}
   if(lock)box.append(el('p','note',lock));
@@ -1192,7 +1205,13 @@ function renderUps(h,box){if(h.up.length){const d=el('div','ups');d.append(el('b
   if(S.mode!=='explore'){box.append(el('div','eff',`Has ${t} to choose once the fight is over.`));return}
   const b=smBtn(`Level up: choose ${t}`,false,'lvl',()=>openPick(h));b.style.marginTop='8px';box.append(b)}
 
-function renderSide(){const fk=document.activeElement&&document.activeElement.dataset.fk;refocus(()=>{drawSide();renderBag();renderCard();if(fk)focusOn(fk)||/^end/.test(fk)&&(focusOn('end')||$('#turnbox').firstChild&&$('#turnbox').focus({preventScroll:true}))||/^quit/.test(fk)&&focusOn('quit')},'#cv')}
+function renderSide(){const a=document.activeElement,fk=a&&a.dataset.fk,nx=fk&&keyed&&gearNext(a);refocus(()=>{drawSide();renderBag();renderCard();if(fk)focusOn(fk)||/^end/.test(fk)&&(focusOn('end')||$('#turnbox').firstChild&&$('#turnbox').focus({preventScroll:true}))||/^quit/.test(fk)&&focusOn('quit')||nx&&nx()},'#cv')}
+// An item equipped, taken off or dropped takes its button along. A keyboard player goes on at the next button of the same kind in the same list (the bag, or the gear worn), else at the one before, else at any other there, and last at the bag itself. Returns what does that, or null
+const GEARK=/^(eq|dr|off)/;
+function gearNext(a){const box=a.closest('#bag,#selcard'),m=box&&a.dataset.fk.match(GEARK);if(!m)return null;
+  const L=[...box.querySelectorAll('button[data-fk]')].map(b=>b.dataset.fk).filter(f=>GEARK.test(f)),i=L.indexOf(a.dataset.fk),after=L.slice(i+1),before=L.slice(0,Math.max(i,0)).reverse(),same=f=>f.startsWith(m[1]);
+  const order=[...after.filter(same),...before.filter(same),...after,...before];
+  return()=>{const b=order.map(f=>[...box.querySelectorAll('button[data-fk]')].find(x=>x.dataset.fk===f&&!x.disabled)).find(Boolean)||$('#bagt');b.focus({preventScroll:true});return document.activeElement===b}}
 function focusOn(fk){const b=[...document.querySelectorAll('.side [data-fk]')].find(x=>x.dataset.fk===fk);if(b)b.focus({preventScroll:true});return!!b}
 // End turn, or the question in its place while one of this player's heroes could still use their AP
 function askEnd(tb){const still=()=>S.heroes.filter(h=>mine(h)&&canStill(S,h)),end=()=>{skillSel=null;act({t:'end',r:S.round})},hs=isArmed('end')?still():[];
@@ -1341,7 +1360,8 @@ document.addEventListener('keydown',e=>{if(!S||S.phase!=='play'||$('#game').hidd
   else if(k==='escape'&&!$('#lvl').hidden)closePick();
   else if(k==='escape'){const s=skillSel,on=onMap();skillSel=null;pinned=null;hover=s&&on?cur:-1;arm(null);renderSide();redraw();if(on)tellHex(s?SK[s].n+' put away.':'')}
   else if(k==='f')nextFoe();
-  else if(k==='?'){const d=$('#keys'),s=d.firstElementChild;byKeys(true);d.open=!d.open;if(d.open){s.focus();d.scrollIntoView({block:'nearest'})}else if(document.activeElement===s)cv.focus({preventScroll:true})}
+  else if(k==='?'){if(e.target.closest('.find'))return;// the open chest or choice keeps the keyboard until it is closed
+    const d=$('#keys'),s=d.firstElementChild;byKeys(true);d.open=!d.open;if(d.open){s.focus();d.scrollIntoView({block:'nearest'})}else if(document.activeElement===s)cv.focus({preventScroll:true})}
   else if(e.target.closest('.find'))return;
   else if(k==='n')nextUp();
   else if(k==='e'){if(focusOn('end')||focusOn('endno')||focusOn('endnow'))document.activeElement.scrollIntoView({block:'nearest'})}
@@ -1357,7 +1377,7 @@ $('#addf').addEventListener('submit',e=>{e.preventDefault();const n=$('#hname'),
 $('#startb').onclick=()=>act({t:'start'});
 $('#leave').onclick=leave;
 $('#waitb').onclick=()=>{location.hash='';route()};
-$('#copyc').onclick=async()=>{try{await navigator.clipboard.writeText(String(S.code).toUpperCase());toast('Code copied.')}catch(e){toast('Copy failed. The code is '+String(S.code).toUpperCase())}};
+$('#copyc').onclick=async()=>{const c=shownCode();try{await navigator.clipboard.writeText(c);toast('Code copied.')}catch(e){toast('Copy failed. The code is '+c)}};
 $('#ovb').onclick=e=>{if(twice(e))return;if(watching()){location.hash='';route()}else act({t:'lobby'})};
 window.addEventListener('hashchange',route);
 
