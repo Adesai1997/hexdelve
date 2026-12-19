@@ -650,11 +650,39 @@ async def trail(pg):
     await pg.wait_for_timeout(1500); a=await look(pg); await pg.evaluate("()=>document.querySelector('#cv').dispatchEvent(new MouseEvent('mouseleave'))"); assert a==await look(pg),'a tap left a way drawn to the hex'
     # the mouse still shows the way, and the keyboard cursor too
     await pg.mouse.move(x,y); assert a!=await look(pg),'a mouse over a hex shows the way'
+# A phone held sideways: the map is a little lower than the card of a foe with much to say. The card lies beside the foe as tall as the map, scrolls by finger to the foe's intent, and never covers its hex. Upright it goes above or below
+async def sideways(pg):
+    S=await node("const S=%s,f=S.foes[0];f.el='armored';f.arm=2;f.st={};L.ail(f,'poison',2,3);L.ail(f,'burn',2,2);f.st.vuln=2;console.log(JSON.stringify(S))"%json.dumps(await fight())); f=S['foes'][0]; cdp=await pg.context.new_cdp_session(pg); tall=0
+    for w,h in((667,375),(740,360),(844,390),(375,667)):
+        await pg.set_viewport_size({'width':w,'height':h}); await load(pg,json.dumps(S))
+        x,y,s=await pg.evaluate("([x,y])=>{const c=document.querySelector('#cv'),m=document.querySelector('#mapw'),q=Math.sqrt(3),at=()=>{const r=c.getBoundingClientRect(),s=r.width/(1.8+q*26.5);return[r.left+.9*s+s*q*(x+.5*(y&1))+s*q/2,r.top+.9*s+s+1.5*s*y,s]};let [X,Y]=at(),b=m.getBoundingClientRect();m.scrollLeft+=X-(b.left+b.width/2);m.scrollTop+=Y-(b.top+b.height/2);return at()}",[f['x'],f['y']]); await settle(pg); await pg.touchscreen.tap(x,y); await settle(pg)
+        c=await pg.evaluate("()=>{const e=document.querySelector('#foe'),r=e.getBoundingClientRect(),h=document.querySelector('.hint').getBoundingClientRect(),m=document.querySelector('#mapw').getBoundingClientRect();return[r.left,r.top,r.right,r.bottom,h.top,m.left,m.right,Math.max(m.top,0),innerWidth,innerHeight,e.scrollHeight>e.clientHeight+1]}")
+        assert await pg.locator('#foe.pin').is_visible(),f'a tap shows the card at {w}x{h}'; assert c[2]<x-s*.9 or c[0]>x+s*.9 or c[3]<y-s or c[1]>y+s,f'the card covers its foe at {w}x{h}: {c} {x} {y}'
+        assert c[3]<=c[4] and c[0]>=c[5] and c[2]<=c[6] and c[1]>=c[7] and c[0]>=0 and c[2]<=c[8] and c[3]<=c[9],f'the card leaves the map or the screen, or covers the hint, at {w}x{h}: {c}'
+        if w>h: assert c[2]<x or c[0]>x,f'the card must lie beside its foe at {w}x{h}: {c} {x}'
+        if c[10]:# taller than the map: a finger on the card brings the intent into sight, and leaves it open
+            tall+=1; X=(c[0]+c[2])/2; touch=lambda t,*Y:cdp.send('Input.dispatchTouchEvent',{'type':t,'touchPoints':[{'x':X,'y':y} for y in Y]})
+            await touch('touchStart',c[3]-12); [await touch('touchMove',c[3]-12-d) for d in(10,20,30,40,50)]; await touch('touchEnd'); await settle(pg); await pg.evaluate("()=>dispatchEvent(new Event('scroll'))")# the card is placed anew on every scroll
+        i=await pg.evaluate("()=>{const c=document.querySelector('#foe').getBoundingClientRect(),i=document.querySelector('#foe .int').getBoundingClientRect();return i.top>=c.top-.5&&i.bottom<=c.bottom+.5}"); assert i and await pg.locator('#foe.pin').is_visible(),f'the intent line is out of reach at {w}x{h}'
+        assert await wide(pg)<=0; await pg.screenshot(path=f'/tmp/hexdelve-s10_sideways_{w}x{h}.png')
+    assert tall,'no card was taller than the map, so its scrolling was not checked'
+# A window taken to a screen of another pixel ratio, at the same size: the map is drawn anew for that ratio, as on a page opened there
+MQ="(()=>{const m=matchMedia.bind(window);window.__mq=[];window.matchMedia=q=>{const l=m(q);__mq.push(l);return l}})()"
+async def ratio(open_):
+    S=json.dumps(await fight()); pg=await open_(**dict(DESK,mock=MQ)); await load(pg,S); cdp=await pg.context.new_cdp_session(pg)
+    for r in(2,1.5,3):
+        await cdp.send('Emulation.setDeviceMetricsOverride',{'width':1280,'height':860,'deviceScaleFactor':r,'mobile':False}); await settle(pg)
+        # Chromium does not tell a page of a ratio changed by emulation, though it does when a window goes to another screen. So the test tells it, on the list the page listens to
+        q=await pg.evaluate("r=>{const l=__mq.filter(l=>l.media.includes('resolution')).pop();if(!l)return'';if(l.matches)return l.media;l.dispatchEvent(new Event('change'));return __mq.filter(l=>l.media.includes('resolution')).pop().media}",r); await settle(pg)
+        assert q.replace(' ','')==f'(resolution:{r:g}dppx)',f'the page must listen for the next change: {q}'
+        d=await pg.evaluate("()=>{const c=document.querySelector('#cv'),b=c.getBoundingClientRect();return[c.width/b.width,c.height/b.height]}"); assert all(abs(v-r)<.01 for v in d),f'backing store at ratio {r}: {d}'
+        fresh=await open_(viewport=DESK['viewport'],device_scale_factor=r); await load(fresh,S); assert await look(pg)==await look(fresh),f'the map at ratio {r} differs from a page opened there'; await fresh.context.close()
+    await pg.context.close()
 BLOCKED="Object.defineProperty(window,'localStorage',{get(){throw new DOMException('no','SecurityError')}})"
 DESK=dict(viewport={'width':1280,'height':860}); PHONE=dict(viewport={'width':375,'height':780},has_touch=True,is_mobile=True); SMALL=dict(viewport={'width':375,'height':780}); LOW=dict(viewport={'width':375,'height':667},has_touch=True,is_mobile=True); FLAT=dict(LOW,viewport={'width':667,'height':375})
 # Each section: what it runs, and the pages it gets. The slow ones first
 SECTIONS={'keyboard':(keys,DESK,False),'keyboard, phone':(keys,PHONE,True),'map caches':(caches,DESK,DESK),'map edges':(edges,'open'),'loot':(loot,DESK,False),'loot, 375px':(loot,SMALL,True),'manners':(manners,DESK,dict(DESK,mock=MOCK)),'level-up':(level,DESK,False),'level-up, phone':(level,PHONE,True),
-  'combat':(combat,DESK,False),'combat, phone':(combat,PHONE,True),'foe card':(inspector,DESK,False),'foe card, phone':(inspector,PHONE,True),'floors':(themes,DESK,False),'floors, phone':(themes,PHONE,True),'opening':(opening,DESK),'online':(online,dict(DESK,mock=MOCK)),'map follows':(camera,LOW,FLAT),'map follows, online':(company,dict(LOW,mock=MOCK)),'screens open at the top':(tops,FLAT),'double taps':(doubles,DESK,LOW),'heard':(heard,DESK),'a turned phone':(turned,LOW),'scrollbars':(bars,'open'),'giving up':(giveup,DESK,False),'giving up, phone':(giveup,LOW,True),'saved run':(saved,DESK,dict(DESK,mock=BLOCKED)),'one run, two tabs':(tabs,DESK),'forced colours':(forced,DESK),'a press midway':(midway,dict(DESK,mock=MOCK),dict(LOW,mock=MOCK),dict(DESK,mock=MOCK.replace('can:async()=>true','can:async()=>false'))),'odd saves':(oddsaves,DESK),'bag by keys':(bagkeys,DESK),'stairs':(stairs,DESK),'home and lobby, 375px':(narrow,PHONE),'a tap leaves no trail':(trail,PHONE)}
+  'combat':(combat,DESK,False),'combat, phone':(combat,PHONE,True),'foe card':(inspector,DESK,False),'foe card, phone':(inspector,PHONE,True),'floors':(themes,DESK,False),'floors, phone':(themes,PHONE,True),'opening':(opening,DESK),'online':(online,dict(DESK,mock=MOCK)),'map follows':(camera,LOW,FLAT),'map follows, online':(company,dict(LOW,mock=MOCK)),'screens open at the top':(tops,FLAT),'double taps':(doubles,DESK,LOW),'heard':(heard,DESK),'a turned phone':(turned,LOW),'scrollbars':(bars,'open'),'giving up':(giveup,DESK,False),'giving up, phone':(giveup,LOW,True),'saved run':(saved,DESK,dict(DESK,mock=BLOCKED)),'one run, two tabs':(tabs,DESK),'forced colours':(forced,DESK),'a press midway':(midway,dict(DESK,mock=MOCK),dict(LOW,mock=MOCK),dict(DESK,mock=MOCK.replace('can:async()=>true','can:async()=>false'))),'odd saves':(oddsaves,DESK),'bag by keys':(bagkeys,DESK),'stairs':(stairs,DESK),'home and lobby, 375px':(narrow,PHONE),'a tap leaves no trail':(trail,PHONE),'foe card, phone sideways':(sideways,FLAT),'pixel ratio, no resize':(ratio,'open')}
 async def main():
     t0=time.time(); errs=[]; bad=[]; pick=sys.argv[1:] or list(SECTIONS); gate=asyncio.Semaphore(6)
     async with async_playwright() as p:

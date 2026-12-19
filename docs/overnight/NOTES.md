@@ -68,6 +68,8 @@ Cloud sessions do not share a home folder, so the notes and the profile live her
 - Every shipped migrate() starts from clone(o), so a field an older page doesn't know survives its writes.
 - tests/odd.js counts the page's loadState( callers (5 since 2026-12-17) and asks whether a new one needs solo. Raise the count only for a caller that must leave solo off.
 - Revive and Mend are refused on a body with nowhere to get up (liftable). rise(S,...,said) tells who really got up.
+- MAPS keeps only the 8 most recently used maps (since 2026-12-18). A test that edits a map from getMap by hand (fight() in tests/rules.js and tests/floors.js) must use it before 8 other map keys come in, or the generated map comes back.
+- The game script sits inside a `{}` block, so Playwright can't reach S and the other globals from evaluate. Add a probe inside the block on a copy of the page (tests/ui_smoke.py has its own ways in).
 - Two implementers on index.html at once: give each a git worktree (`git worktree add <scratch>/wt-x HEAD --detach`) and one named part of the file, then apply both diffs to the run branch. Plain `git apply` per file; `--3way` refuses once the tree has changes.
 
 ## Git rules (Alan's standing rules, from his git-sync skill)

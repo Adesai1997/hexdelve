@@ -262,8 +262,10 @@ function sees(m,x1,y1,x2,y2){const a=I(x1,y1),b=I(x2,y2),c=m.lc||(m.lc=[]),r=c[a
 function seenFrom(m,x,y,r){const c=m.vc||(m.vc={}),k=r+':'+I(x,y);return c[k]||(c[k]=cellsWithin(x,y,r).filter(([a,b])=>sees(m,x,y,a,b)).map(([a,b])=>I(a,b)))}
 
 // ===== procedural floors
-const MAPS={};
-function getMap(seed,floor){const k=seed+':'+floor;if(MAPS[k])return MAPS[k];let m=null;for(let i=0;!m&&i<30;i++)m=gen(seed+i*977,floor);return MAPS[k]=m}
+// The last few maps, the least recently used going first. A map that drops out is made again the same, so nothing may count on keeping the same object
+const MAPS=new Map(),MAPN=8;let mapK='',mapM=null;
+function getMap(seed,floor){const k=seed+':'+floor;if(k===mapK&&mapM)return mapM;let m=MAPS.get(k);if(m)MAPS.delete(k);else for(let i=0;!m&&i<30;i++)m=gen(seed+i*977,floor);
+  MAPS.set(k,m);if(MAPS.size>MAPN)MAPS.delete(MAPS.keys().next().value);mapK=k;mapM=m;return m}
 function bfsAll(t,sx,sy){const d=new Int16Array(W*H).fill(-1),q=[I(sx,sy)];d[q[0]]=0;for(let i=0;i<q.length;i++){const c=q[i];for(const [a,b] of nb(c%W,(c/W)|0)){const k=I(a,b);if(t[k]&&d[k]<0){d[k]=d[c]+1;q.push(k)}}}return d}
 function cellsWithin(x,y,r,eq){const key=I(x,y)*64+r*2+(eq?1:0);if(CW[key])return CW[key];const o=[];for(let yy=Math.max(0,y-r);yy<=Math.min(H-1,y+r);yy++)for(let xx=Math.max(0,x-r-1);xx<=Math.min(W-1,x+r+1);xx++){const d=hd(xx,yy,x,y);if(eq?d===r:d<=r)o.push([xx,yy])}return CW[key]=o}
 function gen(seed,floor){
@@ -526,6 +528,8 @@ function spring(S,u,safe){if(!trapAt(S,u.x,u.y))return 0;S.traps=S.traps.filter(
   if(has(u,'kind')){const d=foeTakes(u,runeDmg(S));u.hp-=d;fx(S,u.x,u.y,'-'+d,'#ff4f6d');log(S,`${foeName(u)} crosses a rune.`,'good');return d}
   // Between fights a rune hurts but never fells
   const d=safe?Math.min(u.hp-1,heroTakes(u,runeDmg(S))):heroTakes(u,runeDmg(S));log(S,d?`${u.name} steps on a rune and takes ${d} damage.`:`${u.name} steps on a rune, but it can’t hurt them any further.`,'warn');if(d)hurt(S,u,d);return d}
+// What a rune would do to a hero who steps on it now: as spring() has it, between fights (walks only) it leaves them 1 HP at least. 0: it can't hurt them any further
+const runeHit=(S,h)=>{const d=heroTakes(h,runeDmg(S));return S.mode==='combat'?d:Math.max(0,Math.min(h.hp-1,d))};
 function startRun(S){S.phase='play';S.floor=1;S.seed=S.lseed=S.useed=(Math.random()*1e9)|0;S.log=S.log.filter(l=>/^h/.test(l.k));S.bag=[];S.rc=0;S.away={};S.heroes.forEach(resetHero);populate(S);log(S,'The party descends into the Hollow Depths. Floor 1, the crypt.','big');if(S.heroes.length===1)log(S,`Alone, ${S.heroes[0].name} gets ${apMax(1)} AP a round instead of ${apMax(2)}.`,'good');const v=reveal(S);wake(S,v)}
 function toLobby(S){S.phase='lobby';S.foes=[];S.loot=[];S.log=[];S.mode='explore';S.ready={};S.bag=[];S.found=null;S.traps=[];S.heroes.forEach(resetHero)}
 
@@ -578,8 +582,11 @@ function burst(S,f){if(S.phase!=='play')return;const n=blast(f),by=u=>hd(u.x,u.y
   for(const o of S.foes.filter(o=>o.hp>0&&by(o))){if(S.phase!=='play')return;if(o.hp<=0)continue;if(!o.awake)wake(S,new Set([I(o.x,o.y)]));const d=foeTakes(o,n);o.hp-=d;fx(S,o.x,o.y,'-'+d,'#ff4f6d');if(o.hp<=0)slain(S,o,'is caught in the blast')}
   if(S.phase==='play')for(const h of live(S).filter(by))if(!h.down)hurt(S,h,heroTakes(h,n))}
 const flanks=(S,h,sk,t)=>sk.flank&&(S.heroes.length===1||S.heroes.some(o=>o!==h&&!o.down&&hd(o.x,o.y,t.x,t.y)===1))?sk.flank:0;
-// What a skill would do to a foe. crit: chance in percent. kills: 'yes', 'crit' (only with one) or ''
-function preview(S,h,id,f){const sk=has(SK,id)&&skOf(h,id);if(!sk||!sk.dmg)return null;const flank=flanks(S,h,sk,f),d=foeTakes(f,sk.dmg+flank+h.pow),crit=gear(h,'crit');return{d,flank,crit,max:crit?d*2:d,kills:f.hp<=d?'yes':crit&&f.hp<=d*2?'crit':''}}
+// What a skill would do to a foe. a: the hex it is aimed at, the foe's own by default. crit: chance in percent, 100 at most. sure: a crit every time, so d counts it
+// d: damage in all, with b of it from the bursts of explosive foes beside it that the same area fells (one link of a chain, never a crit). kills: 'yes', 'crit' (only with one) or ''
+function preview(S,h,id,f,a){const sk=has(SK,id)&&skOf(h,id);if(!sk||!sk.dmg)return null;const crit=Math.min(100,gear(h,'crit')),sure=crit>=100,hit=o=>foeTakes(o,sk.dmg+flanks(S,h,sk,o)+h.pow)*(sure?2:1),flank=flanks(S,h,sk,f),d=hit(f),[cx,cy]=sk.tg==='self'?[h.x,h.y]:a||[f.x,f.y];
+  const b=sk.aoe&&!sk.ally&&d<f.hp?S.foes.reduce((n,e)=>n+(e!==f&&e.el==='explosive'&&e.hp>0&&e.hp<=hit(e)&&hd(e.x,e.y,cx,cy)<=sk.aoe&&hd(e.x,e.y,f.x,f.y)===1?foeTakes(f,blast(e)):0),0):0;
+  return{d:d+b,b,flank,crit,sure,max:crit&&!sure?d*2+b:d+b,kills:f.hp<=d+b?'yes':crit&&!sure&&f.hp<=d*2+b?'crit':''}}
 function hitFoe(S,h,f,b){let d=foeTakes(f,b+h.pow);const c=gear(h,'crit');if(c&&roll(S)()*100<c){d*=2;fx(S,f.x,f.y,'crit','#f4c542')}f.hp-=d;fx(S,f.x,f.y,'-'+d,'#ff4f6d');if(f.hp<=0)slain(S,f,`falls to ${h.name}`);return d}
 // What gnaws at a unit turn by turn: turns left under its name, damage a turn beside it. The stronger dose and the longer clock win
 const AIL={poison:'pd',burn:'bd'};
@@ -617,6 +624,9 @@ function validTarget(S,h,id,x,y){const sk=skOf(h,id);if(!inRange(S,h,sk,x,y))ret
   if(sk.tg==='down'){const a=downAt(S,x,y);return!!a&&liftable(S,a)}
   if(sk.tg==='hex')return sk.tp?!occupied(S,x,y):true;
   return true}
+// Where to aim a skill to hit a foe: its own hex, else for a skill that hurts an area the nearest target whose area holds it (ties by cellsWithin order), else null
+function aimAt(S,h,id,f){const sk=has(SK,id)&&skOf(h,id);if(!sk)return null;if(validTarget(S,h,id,f.x,f.y))return[f.x,f.y];if(!sk.aoe||!sk.dmg||sk.ally)return null;
+  for(let r=1;r<=sk.aoe;r++)for(const [x,y] of cellsWithin(f.x,f.y,r,true))if(validTarget(S,h,id,x,y))return[x,y];return null}
 const skillOk=(S,h,id)=>S.mode==='combat'&&!h.down&&h.ap>=skOf(h,id).ap&&!h.cd[id];
 // Would this skill do anything right now? And does a hero still have a use for their AP? Asked before a turn is ended
 function useful(S,h,id){if(!skillOk(S,h,id))return false;const sk=skOf(h,id),hurt=a=>a.down?liftable(S,a):a.hp<a.mhp||sk.ally&&!!(a.st.poison||a.st.burn),foe=(x,y,r)=>S.foes.some(f=>f.hp>0&&hd(f.x,f.y,x,y)<=r);
@@ -657,8 +667,9 @@ function forceRound(S,uid,now){if(S.phase!=='play'||S.mode!=='combat'||!S.heroes
   log(S,'The round is called early.');if(idle){const gone=waiting(S);gone.forEach(o=>S.away[o]=true);if(gone.length)log(S,`${live(S).filter(h=>gone.includes(h.owner)).map(h=>h.name).join(', ')}: away. Rounds no longer wait for them until their player acts.`)}
   enemyPhase(S);return true}
 const LVHP=4;// what every level gives besides the choice
-function descend(S,uid,hid){const h=own(S,uid,hid);if(!h||S.phase!=='play'||S.mode!=='explore')return false;const st=S.loot.find(l=>l.k==='stairs');if(!st||h.x!==st.x||h.y!==st.y)return false;
-  S.floor++;S.heroes.forEach(x=>{x.lvl++;x.mhp+=LVHP;if(x.down){x.down=false;x.hp=Math.ceil(x.mhp*.5)}else x.hp=Math.min(x.mhp,x.hp+Math.ceil(x.mhp*.5));x.cd={};x.st={};offer(S,x)});
+// Saves are not to be trusted: there is no way down from the last floor, and levels stop at 99 as okState wants
+function descend(S,uid,hid){const h=own(S,uid,hid);if(!h||S.phase!=='play'||S.mode!=='explore'||S.floor>=FLOORS)return false;const st=S.loot.find(l=>l.k==='stairs');if(!st||h.x!==st.x||h.y!==st.y)return false;
+  S.floor++;S.heroes.forEach(x=>{x.lvl=Math.min(99,x.lvl+1);x.mhp+=LVHP;if(x.down){x.down=false;x.hp=Math.ceil(x.mhp*.5)}else x.hp=Math.min(x.mhp,x.hp+Math.ceil(x.mhp*.5));x.cd={};x.st={};offer(S,x)});
   populate(S);log(S,`Floor ${S.floor}${S.floor===FLOORS?', the last':''}: ${THEME[themeOf(S.floor)].toLowerCase()}. Every hero reaches level ${h.lvl}: +${LVHP} max HP and an upgrade to choose.`,'big');wake(S,reveal(S));return true}
 
 // enemy AI
@@ -712,8 +723,8 @@ function intentTxt(S,f){const o=intent(S,f),far=o.x!==f.x||o.y!==f.y,n=o.at&&o.a
     case'go':if(!o.hits.length)return call+(f.st.root?`Likely to stay put: it is rooted and can’t reach ${n}.`:far?`Likely to ${o.rune?`cross a rune for ${o.rune} damage`:`move towards ${n}`}, but can’t attack this turn.`:`Likely to wait: it can’t get any closer to ${n}.`);
       {const dn=o.hits.filter(x=>x.down);return`${call}Likely to ${o.rune?`cross a rune for ${o.rune} damage and attack`:far?'come and attack':'attack'} ${listN(o.hits.map(x=>`${x.n} for ${x.d}`))} damage${FO[f.kind].ail&&dn.length<o.hits.length?FO[f.kind].ail==='burn'?' and set them on fire':' and poison them':''}.${dn.length?` That would bring down ${listN(dn.map(x=>x.n))}.`:''}`}}
   return'Likely to wait.'}
-function previewTxt(S,h,id,f){const p=preview(S,h,id,f);if(!p)return'';const why=[p.flank&&`flank +${p.flank}`,f.arm&&`armor -${f.arm}`,f.st.vuln&&'doom +50%'].filter(Boolean).join(', ');
-  let s=`${SK[id].n}: ${p.d} damage${why?` (${why})`:''}${p.crit?`, or ${p.max} with a crit (${p.crit}% chance)`:''}. ${p.kills==='yes'?'That kills it.':(p.kills?'A crit would kill it. ':'')+`Leaves it at ${f.hp-p.d} HP.`}`;
+function previewTxt(S,h,id,f,a){const p=preview(S,h,id,f,a);if(!p)return'';const why=[p.flank&&`flank +${p.flank}`,f.arm&&`armor -${f.arm}`,f.st.vuln&&'doom +50%',p.sure&&'crit 100%',p.b&&'with a burst'].filter(Boolean).join(', ');
+  let s=`${SK[id].n}: ${p.d} damage${why?` (${why})`:''}${p.crit&&!p.sure?`, or ${p.max} with a crit (${p.crit}% chance)`:''}. ${p.kills==='yes'?'That kills it.':(p.kills?'A crit would kill it. ':'')+`Leaves it at ${f.hp-p.d} HP.`}`;
   if(p.kills&&f.el==='explosive'){const by=live(S).filter(o=>hd(o.x,o.y,f.x,f.y)===1);const then=p.kills==='crit'?'Its burst would then':'Its burst would';s+=by.length?` ${then} hit ${listN(by.map(o=>`${o.name} for ${heroTakes(o,blast(f))}`))}.`:` ${then} reach no hero.`}
   return s}
 function enemyPhase(S){log(S,`Enemy turn, round ${S.round}.`,'warn');foesAct(S);S.foes=S.foes.filter(f=>f.hp>0);if(S.phase!=='play')return;
@@ -814,7 +825,7 @@ function drawMarks(g,G,o){const s=G.s;
   if(o.area){const A=new Set(o.area.hit);g.fillStyle='rgba(255,79,109,.09)';g.strokeStyle='rgba(255,120,140,.75)';g.lineWidth=Math.max(1,s*.07);g.beginPath();for(const i of A){const [cx,cy]=G.c(i%W,(i/W)|0);
       (((i/W)|0)&1?DO:DE).forEach(([a,b],k)=>{const x=i%W+a,y=((i/W)|0)+b;if(inb(x,y)&&A.has(I(x,y)))return;for(const j of[0,1]){const v=Math.PI/180*(60*(j-k)-30);j?g.lineTo(cx+s*Math.cos(v),cy+s*Math.sin(v)):g.moveTo(cx+s*Math.cos(v),cy+s*Math.sin(v))}})}
     g.stroke();for(const i of A){const [cx,cy]=G.c(i%W,(i/W)|0);hexPath(g,cx,cy,s);g.fill()}}
-  if(o.warn>=0){const [cx,cy]=G.c(o.warn%W,(o.warn/W)|0),t='-'+o.hurt;g.font=`700 ${Math.round(Math.max(12,s*.55))}px Inter,sans-serif`;g.textAlign='center';g.lineWidth=3;g.strokeStyle='#0d0a18';g.strokeText(t,cx,cy-s*.95);g.fillStyle='#ffb04d';g.fillText(t,cx,cy-s*.95);g.textAlign='start'}
+  if(o.warn>=0){const [cx,cy]=G.c(o.warn%W,(o.warn/W)|0),t=o.hurt?'-'+o.hurt:'no harm';g.font=`700 ${Math.round(Math.max(12,s*.55))}px Inter,sans-serif`;g.textAlign='center';g.lineWidth=3;g.strokeStyle='#0d0a18';g.strokeText(t,cx,cy-s*.95);g.fillStyle='#ffb04d';g.fillText(t,cx,cy-s*.95);g.textAlign='start'}
   if(o.aoe)for(const i of o.aoe){const [cx,cy]=G.c(i%W,(i/W)|0);hexPath(g,cx,cy,s*.9);g.strokeStyle='#ff4f6d';g.lineWidth=Math.max(2,s*.1);g.stroke()}}
 function drawUnits(g,G,S,o){const s=G.s,all=!!o.all,V=o.vis||new Set();
   const px=Math.max(2,Math.round(s/6.5)),put=(name,x,y,sc)=>{const p=Math.max(2,Math.round(px*(sc||1))),im=sprite(name,p),[cx,cy]=G.c(x,y);g.drawImage(im,Math.round(cx-im.width/2),Math.round(cy+s*.62-im.height))};
@@ -1114,8 +1125,8 @@ const layer=f=>{const c=el('canvas');return()=>{const m=$('#cv'),g=c.getContext(
 const ground=memo(()=>[S,G],layer(g=>drawFloor(g,G,S,{vis:view()}))),units=memo(()=>[S,sel,who(),G],layer(g=>drawUnits(g,G,S,{vis:view(),sel})));
 // What the pointer adds: the way to the hex under it, or the area a skill would hit. Not after a tap: no finger is left over the hex, as with the foe card
 function marks(){if(hover<0||touch||S.phase!=='play')return{};const h=selHero(),x=hover%W,y=(hover/W)|0;
-  if(skillSel){const sk=h&&skOf(h,skillSel);if(h&&sk.tp&&S.traps.includes(hover)&&validTarget(S,h,skillSel,x,y))return{warn:hover,hurt:heroTakes(h,runeDmg(S))};return h&&sk.aoe&&validTarget(S,h,skillSel,x,y)?{aoe:cellsWithin(x,y,sk.aoe).map(c=>I(c[0],c[1])).filter(i=>mapOf(S).t[i])}:{}}
-  if(!walks())return{};const P=reach(),path=[];if(P.d[hover]>0)for(let c=hover;c>=0;c=P.p[c])path.unshift(c);return{path,warn:path.length>1&&S.traps.includes(hover)?hover:-1,hurt:heroTakes(h,runeDmg(S))}}
+  if(skillSel){const sk=h&&skOf(h,skillSel);if(h&&sk.tp&&S.traps.includes(hover)&&validTarget(S,h,skillSel,x,y))return{warn:hover,hurt:runeHit(S,h)};return h&&sk.aoe&&validTarget(S,h,skillSel,x,y)?{aoe:cellsWithin(x,y,sk.aoe).map(c=>I(c[0],c[1])).filter(i=>mapOf(S).t[i])}:{}}
+  if(!walks())return{};const P=reach(),path=[];if(P.d[hover]>0)for(let c=hover;c>=0;c=P.p[c])path.unshift(c);return{path,warn:path.length>1&&S.traps.includes(hover)?hover:-1,hurt:runeHit(S,h)}}
 // The foe on the card: the one under the mouse, else the one picked by tap, click or key
 const inView=f=>!!f&&f.hp>0&&view().has(I(f.x,f.y));
 function cardFoe(){if(!S||S.phase!=='play')return null;const f=hover>=0&&!touch&&foeAt(S,hover%W,(hover/W)|0);return inView(f)?f:S.foes.find(x=>x.id===pinned&&inView(x))||null}
@@ -1141,15 +1152,16 @@ function bar(fr,col){const b=el('div','hpb'),i=el('i');i.style.width=clamp(fr*10
 // ===== foe card
 const cardFill=memo(()=>[S,cardFoe(),skillSel,sel,who()],()=>{const f=cardFoe(),h=selHero(),b=$('#foeb'),e=elite(f);$('#foet').textContent=foeName(f);b.replaceChildren();if(e)b.append(el('div','elt',`Elite: ${e.d}`));if(FO[f.kind].d)b.append(el('div','elt',FO[f.kind].d));
   b.append(el('div','nums',`HP ${f.hp}/${f.mhp} · Damage ${f.dmg} · Armor ${f.arm||0} · Move ${foeMv(f)} · Range ${FO[f.kind].r}`));
-  if(skillSel&&h&&SK[skillSel].dmg)b.append(el('div','pre',validTarget(S,h,skillSel,f.x,f.y)?previewTxt(S,h,skillSel,f):`${SK[skillSel].n} can’t reach it from here.`));
+  if(skillSel&&h&&SK[skillSel].dmg){const a=aimAt(S,h,skillSel,f),on=a&&(a[0]===f.x&&a[1]===f.y||SK[skillSel].tg==='self');b.append(el('div','pre',!a?`${SK[skillSel].n} can’t reach it from here.`:previewTxt(S,h,skillSel,f,a)+(on?'':` Aim at a hex ${hd(a[0],a[1],f.x,f.y)>1?'near':'beside'} it.`)))}
   effects(f).forEach(x=>b.append(el('div','',x)));b.append(el('div','int',intentTxt(S,f)))});
 function renderCard(){const f=cardFoe(),c=$('#foe');if(!S||S.phase!=='play'||!S.foes.some(x=>x.id===pinned&&inView(x)))pinned=null;c.hidden=!f;if(!f)return;cardFill();c.classList.toggle('pin',f.id===pinned);placeCard()}
 // The card lies over the map and moves nothing. It takes the side of the foe with room for it: beside the foe on a wide map, else the top or bottom edge, always clear of its hex and of the hint line
+// Beside the foe it may be as tall as the map shows, as on a phone held sideways, and scrolls within itself. Above or below it gets only what is free there, so the foe stays in sight
 function placeCard(){const c=$('#foe'),f=cardFoe();if(c.hidden||!f||!G)return;const o=$('#mapbox').getBoundingClientRect(),m=$('#mapw').getBoundingClientRect(),k=cv.getBoundingClientRect(),g=8,T=Math.max(m.top,0)+g,B=Math.min($('.hint').getBoundingClientRect().top,innerHeight)-g,L=m.left+g,R=m.left+$('#mapw').clientWidth-g,[a,b]=G.c(f.x,f.y),x=k.left+a,y=k.top+b,r=G.s*1.1+g;
-  c.style.maxHeight='';const w=c.offsetWidth,h=c.offsetHeight,right=x+r+w<=R,up=y-r-T,down=B-y-r;let X,Y,H=1e4;
-  if((right||x-r-w>=L)&&h<=B-T){X=right?x+r:x-r-w;Y=clamp(y-h/2,T,B-h)}
-  else{const me=selHero(),over=up>=h&&down>=h?!(me&&me.y<f.y):up>down;H=Math.max(over?up:down,90);X=clamp(x-w/2,L,Math.max(L,R-w));Y=over?T:B-Math.min(h,H)}
-  c.style.maxHeight=H+'px';c.style.left=X-o.left+'px';c.style.top=Y-o.top+'px'}
+  const t=c.dataset.f===String(f.id)?c.scrollTop:0;c.dataset.f=f.id;c.style.maxHeight='';const w=c.offsetWidth,h=c.offsetHeight,right=x+r+w<=R,up=y-r-T,down=B-y-r;let X,Y,H;
+  if(right||x-r-w>=L){X=right?x+r:x-r-w;H=Math.max(B-T,0);Y=clamp(y-h/2,T,B-Math.min(h,H))}
+  else{const me=selHero(),over=up>=h&&down>=h?!(me&&me.y<f.y):up>down;H=Math.max(over?up:down,0);X=clamp(x-w/2,L,Math.max(L,R-w));Y=over?T:B-Math.min(h,H)}
+  c.style.maxHeight=H+'px';c.style.left=X-o.left+'px';c.style.top=Y-o.top+'px';c.scrollTop=t}// a card read by finger stays where it was scrolled to
 function pin(f){pinned=f?f.id:null;renderCard();redraw()}
 // F goes through the foes in sight, nearest first. The keyboard cursor goes along when it is on the map
 function nextFoe(){const h=selHero(),on=onMap(),d=f=>h?hd(h.x,h.y,f.x,f.y):0,fs=S.foes.filter(inView).sort((a,b)=>d(a)-d(b));if(!fs.length){if(keyed)speak('No foe in sight.');return}const f=fs[(fs.findIndex(x=>on?I(x.x,x.y)===cur:x.id===pinned)+1)%fs.length];
@@ -1253,7 +1265,7 @@ function callRound(tb,up,away){const b=el('button','btn ghost','End the round no
 function drawSide(){clearInterval(tickT);const h=selHero(),sc=$('#selcard'),ac=$('#actions'),tb=$('#turnbox');sc.replaceChildren();ac.replaceChildren();tb.replaceChildren();
   let hint='';
   if(h){const c=el('div','sel');c.append(spriteCanvas(h.cls,5),el('h2','',h.name),el('span','note',`Level ${h.lvl} ${CL[h.cls].n} · ${S.solo?'yours':mine(h)?'yours':'ally’s'}`));const hb=el('div');hb.append(bar(h.hp/h.mhp),el('small','note',` ${h.hp}/${h.mhp} HP${h.down?' · fallen':''}`));c.append(hb);sc.append(c);
-    const st=el('div','stats');[`Power ${h.pow}`,`Armor ${h.arm+(h.st.guard?2:0)}`,S.mode==='combat'?`AP ${h.ap}/${apMax(S.heroes.length)}`:null,S.mode==='combat'?`Move ${h.mp}/${h.mv}`:`Move ${h.mv}`,gear(h,'crit')?`Crit ${gear(h,'crit')}%`:null,gear(h,'leech')?`Lifesteal ${gear(h,'leech')}%`:null,...h.items].filter(Boolean).forEach(t=>st.append(el('span','chip',t)));sc.append(st);effects(h).forEach(x=>sc.append(el('div','eff',x)));renderUps(h,sc);renderGear(h,sc)}
+    const st=el('div','stats');[`Power ${h.pow}`,`Armor ${h.arm+(h.st.guard?2:0)}`,S.mode==='combat'?`AP ${h.ap}/${apMax(S.heroes.length)}`:null,S.mode==='combat'?`Move ${h.mp}/${h.mv}`:`Move ${h.mv}`,gear(h,'crit')?`Crit ${Math.min(100,gear(h,'crit'))}%`:null,gear(h,'leech')?`Lifesteal ${gear(h,'leech')}%`:null,...h.items].filter(Boolean).forEach(t=>st.append(el('span','chip',t)));sc.append(st);effects(h).forEach(x=>sc.append(el('div','eff',x)));renderUps(h,sc);renderGear(h,sc)}
   if(h&&mine(h)&&S.phase==='play'){
     if(h.down)hint='This hero has fallen. An ally can revive them, or they rise when the fight ends.';
     else if(S.mode==='combat'&&S.ready[who()])hint='Your turn is over. The dungeon answers once everyone has ended theirs.';
@@ -1268,7 +1280,7 @@ function drawSide(){clearInterval(tickT);const h=selHero(),sc=$('#selcard'),ac=$
     if(up&&!done){if(os.length)tb.append(el('div','note',`${n} still to end their turn:`),waitList(os));askEnd(tb)}
     else{tb.append(el('div','',(up?'':'Your heroes have fallen. ')+(os.length?`Waiting for ${n} to end their turn:`:'Still standing:')),waitList(os.length?os:owners(S)));callRound(tb,up,!os.length)}
     tb.className='turn'}else tb.className='';
-  if(h&&mine(h)&&!h.down&&S.phase==='play'&&(!skillSel||SK[skillSel].tp)&&S.traps.some(k=>view().has(k)))hint+=` Glowing runes hurt whoever steps on them: ${heroTakes(h,runeDmg(S))} for ${h.name}. Walks go around them.`;
+  if(h&&mine(h)&&!h.down&&S.phase==='play'&&(!skillSel||SK[skillSel].tp)&&S.traps.some(k=>view().has(k))){const n=runeHit(S,h);hint+=` Glowing runes hurt whoever steps on them${n?`: ${n} for ${h.name}`:`, but one can’t hurt ${h.name} any further`}. Walks go around them.`}
   $('#hint').textContent=hint;
   const pb=$('#party');pb.replaceChildren();for(const x of S.heroes){const r=el('button','prow'+(x.id===sel?' on':'')+(x.down?' dn':''));r.type='button';r.dataset.fk='p'+x.id;r.setAttribute('aria-pressed',x.id===sel);const d=el('i');d.style.background=ownerColor(S,x.owner);const t=el('div');t.append(el('div','',x.name===CL[x.cls].n?x.name:`${x.name} · ${CL[x.cls].n}`),bar(x.hp/x.mhp));if(x.pick.length&&S.phase==='play')t.append(el('span','badge',1+x.due>1?`${1+x.due} upgrades to choose`:'Upgrade to choose'));r.append(d,t,el('span','note',S.mode==='combat'&&!x.down?S.away[x.owner]?'away':`${x.ap} AP${S.ready[x.owner]?' ✓':''}`:x.down?'fallen':`${x.hp} HP`));r.setAttribute('aria-label',[heroTxt(x),S.mode==='combat'&&!x.down&&r.lastChild.textContent.replace(' ✓',', turn over'),...[...t.querySelectorAll('.badge')].map(b=>b.textContent)].filter(Boolean).join(', '));
     r.onclick=()=>{sel=x.id;skillSel=null;arm(null);render()};pb.append(r)}
@@ -1337,7 +1349,7 @@ function hexTxt(i){const x=i%W,y=(i/W)|0,h=selHero(),m=mapOf(S),V=view().has(i);
   if(foe)o.push(`${foeName(foe)}${elite(foe)?', elite':''}, ${foe.hp} of ${foe.mhp} HP.`,...effects(foe));
   for(const a of us)o.push(heroTxt(a)+(a.id===sel?', chosen.':'.'),...(a.down?[]:effects(a)));
   if(l)o.push(l.k==='stairs'?'Stairs down.':l.k==='chest'?l.used?'Open chest.':'Chest.':l.used?'Used shrine.':'Shrine.');
-  if(S.traps.includes(i))o.push(h?`Glowing rune, ${heroTakes(h,runeDmg(S))} damage to ${h.name}.`:'Glowing rune.');
+  if(S.traps.includes(i))o.push(!h?'Glowing rune.':runeHit(S,h)?`Glowing rune, ${runeHit(S,h)} damage to ${h.name}.`:`Glowing rune. It can’t hurt ${h.name} any further.`);
   if(!o.length)o.push(inR(S.vault)?'Vault floor.':inR(S.haven)?'Shrine room floor.':'Floor.');if(!V)o.push('Out of sight now.');if(!h)return o.join(' ');
   if(skillSel){const sk=skOf(h,skillSel);if(!validTarget(S,h,skillSel,x,y))o.push(`${d>skRange(h,sk)?'Out of range':'Not a target'} for ${sk.n}.`);
     else{o.push(`In range for ${sk.n}.`);if(foe&&sk.dmg)o.push(previewTxt(S,h,skillSel,foe));if(sk.aoe){const L=S.foes.filter(a=>inView(a)&&hd(a.x,a.y,x,y)<=sk.aoe);o.push(L.length?`Would hit ${listN(L.map(foeName))}.`:'Would hit no foe.')}}}
@@ -1400,6 +1412,8 @@ window.addEventListener('hashchange',route);
 
 // ===== start: render offline first, light up online play when the platform answers
 history.scrollRestoration='manual';me='solo';route();
+// A window taken to a screen of another pixel ratio keeps its size, so no observer sees it. Each change asks anew about the ratio it brought
+(function dpr(){if(!window.matchMedia)return;const q=matchMedia(`(resolution: ${devicePixelRatio||1}dppx)`),f=()=>{q.removeListener(f);dpr();if(S&&S.phase!=='lobby'&&!$('#game').hidden){fitMap();paint();placeCard()}if(!$('#home').hidden)drawPreview()};q.addListener(f)})();
 // The platform can take a minute to answer, or answer null. Solo play works all the while
 (async()=>{let u=null;try{if(window.claude&&claude.use){const q=claude.use('user');db=await claude.use('db');if(db)u=user=await lim(()=>q,20000).catch(()=>null)}}catch(e){db=null}
   if(db){me=u?await lim(()=>u.id(),20000).catch(()=>null):null;if(!me){try{me=localStorage.getItem('hexdelve-id')}catch(e){}if(!me||me==='solo'){me='g'+uidStr();try{localStorage.setItem('hexdelve-id',me)}catch(e){}}}

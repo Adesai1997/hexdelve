@@ -262,4 +262,37 @@ test('the run is won the moment the Bone Warden falls: an area skill hits nothin
   S=fight(yard,[['mage',7,6],['knight',7,8]],[['warden',10,6,{hp:1,mhp:70,el:'explosive',dmg:4}],['goblin',11,6]]);assert(skill(S,'h0','fireball',10,6));assert.strictEqual(S.phase,'won');same(tail(S),[]);assert.strictEqual(S.foes.find(f=>f.id==='f1').hp,60,'the goblin after it is not hit');
   // A goblin's burst that brings the Warden down: the blast goes no further
   S=fight(yard,[['ranger',5,6],['knight',5,8]],[['goblin',9,6,{...boom}],['warden',10,6,{hp:1,mhp:70,el:'explosive',dmg:4}],['goblin',9,7,{...boom}]]);assert(skill(S,'h0','shot',9,6));assert.strictEqual(S.phase,'won');same(tail(S),[]);assert.strictEqual(S.foes.find(f=>f.id==='f2').hp,1,'the second goblin is not caught')});
+// What an area skill reaches, and what its card says, against the real cast
+const loss=(S,id,[x,y])=>{const T=plain(S);assert(skill(T,'h0',id,x,y),id);return S.foes.map(f=>{const g=T.foes.find(o=>o.id===f.id);return g?f.hp-g.hp:f.hp})};
+test('an area skill reaches a foe from a hex beside it: the card aims there and says what the cast does',()=>{
+  let S=fight(row(8,2,14),[['mage',2,8]],[['goblin',8,8,{hp:20}]]),h=S.heroes[0],f=S.foes[0];const ring=plain(L.cellsWithin(8,8,1,true));
+  assert(!L.validTarget(S,h,'fireball',8,8));same(L.aimAt(S,h,'fireball',f),[7,8]);same(L.cellsWithin(8,8,1,true),ring,'cached lists stay as they were');
+  const p=L.preview(S,h,'fireball',f,[7,8]);assert.strictEqual(loss(S,'fireball',[7,8])[0],p.d);assert(L.previewTxt(S,h,'fireball',f,[7,8]).startsWith(`Fireball: ${p.d} damage. Leaves it at ${20-p.d} HP.`));
+  assert.strictEqual(L.aimAt(S,h,'bolt',f),null,'a single target has no way round');f.x=9;assert.strictEqual(L.aimAt(S,h,'fireball',f),null,'out of reach of every area');
+  S=fight(row(8,2,14),[['warlock',2,8]],[['goblin',8,8,{hp:20}]]);same(L.aimAt(S,S.heroes[0],'swarm',S.foes[0]),[7,8]);assert.strictEqual(loss(S,'swarm',[7,8])[0],L.preview(S,S.heroes[0],'swarm',S.foes[0],[7,8]).d);
+  S=fight(row(8,2,14),[['mage',5,8]],[['goblin',7,8,{hp:20}]]);h=S.heroes[0];h.up=['nova'];same(L.aimAt(S,h,'nova',S.foes[0]),[5,8],'a skill on the caster aims at the caster');h.up=[];
+  S=fight(row(8,2,14),[['mage',2,8]],[['goblin',6,8]]);same(L.aimAt(S,S.heroes[0],'fireball',S.foes[0]),[6,8],'its own hex first')});
+test('an area skill that fells an explosive foe: its burst on the foe beside it is on the card',()=>{
+  const mk=(hp,swap,o)=>{const fs=[['goblin',7,8,{el:'explosive',hp:1,dmg:6,...o}],['brute',8,8,{hp,mhp:60}]];return fight(row(8,2,14),[['mage',3,8]],swap?fs.reverse():fs)};
+  for(const swap of[false,true])for(const [hp,at] of[[18,[7,8]],[25,[7,8]],[25,[8,8]],[9,[7,8]]]){const S=mk(hp,swap),h=S.heroes[0],b=S.foes.find(f=>f.kind==='brute'),p=L.preview(S,h,'fireball',b,at),say=L.previewTxt(S,h,'fireball',b,at),real=loss(S,'fireball',at)[S.foes.indexOf(b)];
+    assert.strictEqual(Math.min(p.d,hp),real,say);assert.strictEqual(p.kills==='yes',real>=hp,say);assert.strictEqual(p.b,hp>9?9:0,'nothing more for a foe the cast kills by itself');assert.strictEqual(/with a burst/.test(say),hp>9,say);if(hp===18)assert(say.endsWith('That kills it.'),say);if(hp===25)assert(say.includes('Leaves it at 7 HP'),say)}
+  let S=mk(25,false,{hp:20});assert.strictEqual(L.preview(S,S.heroes[0],'fireball',S.foes[1]).b,0,'an explosive foe the cast leaves standing does not burst');assert.strictEqual(loss(S,'fireball',[8,8])[1],9);
+  S=fight(row(8,2,14),[['mage',3,8]],[['goblin',6,8,{el:'explosive',hp:1,dmg:6}],['brute',8,8,{hp:25}]]);assert.strictEqual(L.preview(S,S.heroes[0],'fireball',S.foes[1],[7,8]).b,0,'not beside it: no burst reaches it');
+  S=mk(25,false);S.heroes[0].eq.trinket={id:'a',slot:'trinket',base:'x',rar:0,ilvl:1,n:'x',af:[],st:{crit:20}};assert(L.previewTxt(S,S.heroes[0],'fireball',S.foes[1]).startsWith('Fireball: 18 damage (with a burst), or 27 with a crit (20% chance). A crit would kill it. Leaves it at 7 HP.'))});
+test('a certain crit: the card counts it, kills when it kills, and shows at most 100%',()=>{
+  const it=(id,slot,st)=>({id,slot,base:'x',rar:3,ilvl:3,n:'x'+id,af:[],st});
+  for(const ups of[['crit','crit'],['crit','crit','crit']]){const S=fight(row(8,2,12),[['rogue',4,8]],[['goblin',5,8,{hp:12}]]),h=S.heroes[0];h.up=ups;L.wear(h,'weapon',{...it('a','weapon',{crit:30}),w:'dagger'});L.wear(h,'trinket',it('b','trinket',{crit:20}));
+    const p=L.preview(S,h,'stab',S.foes[0]),say=L.previewTxt(S,h,'stab',S.foes[0]);assert(p.sure&&p.crit===100&&p.kills==='yes'&&p.d===p.max,say);assert.strictEqual(say,`Backstab: ${p.d} damage (flank +3, crit 100%). That kills it.`);
+    for(let i=0;i<50;i++){const T=plain(S);T.rc=i;assert(skill(T,'h0','stab',5,8));assert(!T.foes.length&&T.fx.some(q=>q.s==='-'+p.d))}
+    S.foes[0].hp=60;assert(L.previewTxt(S,h,'stab',S.foes[0]).endsWith(`Leaves it at ${60-p.d} HP.`));assert.strictEqual(loss(S,'stab',[5,8])[0],p.d)}});
+test('what a rune would do between fights is what it does: never past 1 HP',()=>{
+  for(const [mode,hp] of[['explore',3],['explore',1],['explore',30],['combat',3],['combat',30]]){const S=fight(row(8,2,12),[['mage',3,8]],mode==='combat'?[['goblin',12,8]]:[]);S.mode=mode;S.traps=[I(4,8)];const h=S.heroes[0];h.hp=hp;
+    const n=L.runeHit(S,h);assert(act(S,{t:'move',h:'h0',x:4,y:8}));assert.strictEqual(hp-h.hp,Math.min(hp,n),`${mode}, ${hp} HP`);assert.strictEqual(n,mode==='combat'?L.heroTakes(h,L.runeDmg(S)):Math.min(hp-1,L.heroTakes(h,L.runeDmg(S))));
+    if(!n)assert(/can’t hurt them any further/.test(S.log[S.log.length-1].t))}});
+test('no way down from the last floor, and levels stop at 99, whatever a save holds',()=>{
+  let S=fight(yard,[['knight',7,6]]);S.mode='explore';S.foes=[];S.loot=[{k:'stairs',x:7,y:6}];S.floor=L.FLOORS;const was=JSON.stringify(S);assert(!act(S,{t:'descend',h:'h0'}));assert.strictEqual(JSON.stringify(S),was);
+  S=fight(yard,[['knight',7,6],['mage',8,6]]);S.mode='explore';S.foes=[];S.loot=[{k:'stairs',x:7,y:6}];S.heroes[0].lvl=99;S.heroes[1].lvl=98;assert(act(S,{t:'descend',h:'h0'}));same(S.heroes.map(h=>h.lvl),[99,99]);assert(L.loadState(plain(S)))});
+test('the map cache keeps the last few maps, and a map made again is the same map',()=>{const dump=m=>JSON.stringify([[...m.t],m.rooms,m.end]),a=L.getMap(7101,1),was=dump(a);
+  for(let s=1;s<=7;s++)L.getMap(7101+s,2);assert.strictEqual(L.getMap(7101,1),a,'still kept, and used again');for(let s=1;s<=7;s++)L.getMap(7201+s,2);assert.strictEqual(L.getMap(7101,1),a,'touched, so the others went first');
+  for(let s=1;s<=8;s++)L.getMap(7301+s,3);const b=L.getMap(7101,1);assert.notStrictEqual(b,a,'dropped after 8 others');assert.strictEqual(dump(b),was);assert(!b.lc&&!b.vc,'sight is worked out again')});
 console.log('PASS: fallen heroes, resting foes, lone heroes, players who leave, giving up, the party room and the End turn question, elites, intents and damage previews');
