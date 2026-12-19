@@ -666,6 +666,55 @@ async def sideways(pg):
         i=await pg.evaluate("()=>{const c=document.querySelector('#foe').getBoundingClientRect(),i=document.querySelector('#foe .int').getBoundingClientRect();return i.top>=c.top-.5&&i.bottom<=c.bottom+.5}"); assert i and await pg.locator('#foe.pin').is_visible(),f'the intent line is out of reach at {w}x{h}'
         assert await wide(pg)<=0; await pg.screenshot(path=f'/tmp/hexdelve-s10_sideways_{w}x{h}.png')
     assert tall,'no card was taller than the map, so its scrolling was not checked'
+# One hero alone in a fight, set up further by js with S, m, h and out (what else to hand back) at hand
+async def alone(cls,js):
+    return await node("""const S=L.newState('solo','solo');S.solo=true;L.apply(S,'solo',{t:'add',cls:'%s',name:'Ilsa'});L.apply(S,'solo',{t:'start'});S.seed=S.lseed=S.useed=77;S.log=[];
+      const m=L.mapOf(S),h=S.heroes[0],out={},gob=(id,[x,y])=>({id,kind:'goblin',x,y,hp:40,mhp:40,dmg:3,arm:0,awake:true,g:1,st:{}});S.loot=[];S.traps=[];S.seen='1'.repeat(W*H);S.mode='combat';S.round=1;S.ready={};h.ap=L.apMax(1);h.mp=h.mv;h.cd={};S.foes=[];
+      %s
+      S.tf=S.seed+':'+S.floor;
+      console.log(JSON.stringify({S,...out}))"""%(cls,js))
+# Bring hex x,y to the middle of the map box and onto the screen; where it is then, and the hex size
+CENTRE="([x,y])=>{const c=document.querySelector('#cv'),m=document.querySelector('#mapw'),q=Math.sqrt(3),at=()=>{const r=c.getBoundingClientRect(),s=r.width/(1.8+q*26.5);return[r.left+.9*s+s*q*(x+.5*(y&1))+s*q/2,r.top+.9*s+s+1.5*s*y,s]};let [X,Y]=at(),b=m.getBoundingClientRect();m.scrollLeft+=X-(b.left+b.width/2);m.scrollTop+=Y-(b.top+b.height/2);[X,Y]=at();if(Y<0||Y>innerHeight-60)scrollBy(0,Y-innerHeight/2);return at()}"
+# An area skill and a foe out of its reach, left of the hero, so the hex to aim at is on the side the card takes first: the card says to aim beside the foe and keeps off that hex, so one click or tap there casts. The keyboard cursor says the same, and at a hex in reach what the area does to each foe in it
+async def aiming(*pgs):
+    A=await alone('mage',"""let done=false;for(let i=0;i<W*H&&!done;i++){if(!m.t[i])continue;h.x=i%W;h.y=i/W|0;for(const c of L.cellsWithin(h.x,h.y,6,true)){if(c[0]>=h.x-2||!m.t[L.I(...c)]||!L.sees(m,h.x,h.y,...c))continue;S.foes=[gob('f',c)];const a=L.aimAt(S,h,'fireball',S.foes[0]);if(a&&(a[0]!==c[0]||a[1]!==c[1])){out.a=a;out.pre=L.previewTxt(S,h,'fireball',S.foes[0],a);done=true;break}}}""")
+    S,(ax,ay),pre=A['S'],A['a'],A['pre']; f=S['foes'][0]; dealt=int(pre.split(' damage')[0].split()[-1])
+    for pg in pgs:
+        touch=await pg.evaluate("()=>matchMedia('(pointer:coarse)').matches"); size=await pg.evaluate("()=>innerWidth+'x'+innerHeight"); await load(pg,json.dumps(S))
+        async def poke(x,y): await (pg.touchscreen.tap(x,y) if touch else pg.mouse.click(x,y)); await settle(pg)
+        x,y,s=await pg.evaluate(CENTRE,[f['x'],f['y']]); await settle(pg); await poke(x,y); await (pg.tap if touch else pg.click)('[data-fk=skfireball]'); await settle(pg)
+        await pg.evaluate(CENTRE,[f['x'],f['y']]); await pg.evaluate("()=>dispatchEvent(new Event('scroll'))"); await settle(pg); await pg.wait_for_timeout(450)
+        assert pre+' Aim at a hex beside it.' in await pg.text_content('#foe .pre'),f'the card must tell where to aim at {size}'
+        x,y,s=await pg.evaluate(CENTRE,[f['x'],f['y']]); u,v=await hexat(pg,ax,ay)
+        c=await pg.evaluate("()=>{const r=document.querySelector('#foe').getBoundingClientRect();return[r.left,r.top,r.right,r.bottom]}")
+        for X,Y in((x,y),(u,v)): assert c[2]<X-s*.9 or c[0]>X+s*.9 or c[3]<Y-s or c[1]>Y+s,f'the card covers the foe or the hex to aim at, at {size}: {c} {X} {Y}'
+        assert 0<=v<=await pg.evaluate("innerHeight") and await pg.evaluate("([x,y])=>document.elementFromPoint(x,y)===document.querySelector('#cv')",[u,v]),f'the hex to aim at is not the map\'s at {size}'
+        await pg.screenshot(path=f'/tmp/hexdelve-s11_aim_{size}.png'); await poke(u,v); T=await state(pg); assert T['foes'][0]['hp']==40-dealt and T['heroes'][0]['ap']==S['heroes'][0]['ap']-2,f'one {"tap" if touch else "click"} beside the foe casts at {size}'
+    # by keys: F speaks what the card says, and a hex in reach tells each foe the area hits, three at most
+    pg=pgs[0]; K=pg.keyboard; said=lambda:pg.evaluate("()=>new Promise(r=>setTimeout(()=>r(document.querySelector('#sayhex').textContent.trim()),180))")
+    await load(pg,json.dumps(S)); await pg.locator('#cv').focus(); await K.press('Home'); await K.press('2'); await K.press('f'); t=await said(); assert t==f'Goblin, 40 of 40 HP. {pre} Aim at a hex beside it.',t
+    await K.press('Escape'); await K.press('Escape')
+    B=await alone('mage',"""const v=()=>L.vis(S);let done=false;for(let i=0;i<W*H&&!done;i++){if(!m.t[i])continue;h.x=i%W;h.y=i/W|0;const V=v();for(const t of L.cellsWithin(h.x,h.y,5)){const n=L.cellsWithin(...t,1).filter(c=>m.t[L.I(...c)]&&V.has(L.I(...c))&&(c[0]!==h.x||c[1]!==h.y));
+        if(L.hd(h.x,h.y,...t)<2||n.length<5||!L.validTarget(S,h,'fireball',...t))continue;S.foes=n.slice(0,5).map((c,k)=>Object.assign(gob('f'+k,c),{hp:20+k}));if(!S.foes.every(f=>v().has(L.I(f.x,f.y))))continue;out.t=t;out.say=S.foes.filter(f=>L.hd(f.x,f.y,...t)<=1).sort((a,b)=>L.hd(a.x,a.y,...t)-L.hd(b.x,b.y,...t)).slice(0,3).map(f=>L.previewTxt(S,h,'fireball',f,t,L.foeName(f)));done=true;break}}""")
+    T=B['S']; h=T['heroes'][0]; await load(pg,json.dumps(T)); await pg.locator('#cv').focus(); await K.press('2'); await K.press('Home')# picking puts the cursor on a target, Home brings it back to the hero
+    for n,(a,b) in((B['t'][1]-h['y'],('ArrowUp','ArrowDown')),(B['t'][0]-h['x'],('ArrowLeft','ArrowRight'))):
+        for _ in range(abs(n)): await K.press(b if n>0 else a)
+    t=await said(); assert 'In range for Fireball.' in t and all(p in t for p in B['say']) and t.endswith(' And 2 more.') and t.count(' damage')==3,t
+# A rune that would bring a hero down in a fight says so: in the hint, on the keyboard line, and on the map in the colour of danger
+async def runes(pg):
+    for hp in(12,5):
+        R=await alone('rogue',"""const c=m.rooms.slice().sort((a,b)=>b.cells.length-a.cells.length)[0].cells;h.x=c[c.length-1][0];h.y=c[c.length-1][1];const t=c.find(([x,y])=>L.hd(x,y,h.x,h.y)===3);S.traps=[L.I(...t)];
+          const fc=c.filter(([x,y])=>L.hd(x,y,h.x,h.y)>=2&&L.hd(x,y,...t)>=2)[0];S.foes=[gob('f',fc)];h.hp=%d;out.t=t;out.n=L.runeHit(S,h)"""%hp)
+        S,t,n=R['S'],R['t'],R['n']; down=n>=hp; await load(pg,json.dumps(S)); line=f'That would bring down Ilsa.'
+        assert (line in await pg.text_content('#hint'))==down,await pg.text_content('#hint')
+        x,y,s=await pg.evaluate(CENTRE,t); await pg.mouse.move(x,y); await settle(pg)
+        red,orange=await pg.evaluate("([x,y,s])=>{const c=document.querySelector('#cv'),r=c.getBoundingClientRect(),k=c.width/r.width,d=c.getContext('2d').getImageData((x-r.left-s*1.5)*k,(y-r.top-s*1.5)*k,s*3*k,s*k).data;let a=0,b=0;for(let i=0;i<d.length;i+=4){if(d[i]>240&&Math.abs(d[i+1]-79)<12&&Math.abs(d[i+2]-109)<12)a++;if(d[i]>240&&Math.abs(d[i+1]-176)<12&&Math.abs(d[i+2]-77)<12)b++}return[a,b]}",[x,y,s])
+        assert (red>8 and orange<3) if down else (orange>8 and red<3),f'the mark over the rune at {hp} HP: {red} red, {orange} orange pixels'
+        await pg.locator('#cv').focus(); await pg.keyboard.press('Home')
+        for k,(a,b) in((t[1]-S['heroes'][0]['y'],('ArrowUp','ArrowDown')),(t[0]-S['heroes'][0]['x'],('ArrowLeft','ArrowRight'))):
+            for _ in range(abs(k)): await pg.keyboard.press(b if k>0 else a)
+        w=await pg.evaluate("()=>new Promise(r=>setTimeout(()=>r(document.querySelector('#sayhex').textContent.trim()),180))"); assert f'Glowing rune, {n} damage to Ilsa.' in w and (line in w)==down,w
+        await pg.screenshot(path=f'/tmp/hexdelve-s12_rune_{hp}hp.png')
 # A window taken to a screen of another pixel ratio, at the same size: the map is drawn anew for that ratio, as on a page opened there
 MQ="(()=>{const m=matchMedia.bind(window);window.__mq=[];window.matchMedia=q=>{const l=m(q);__mq.push(l);return l}})()"
 async def ratio(open_):
@@ -682,7 +731,7 @@ BLOCKED="Object.defineProperty(window,'localStorage',{get(){throw new DOMExcepti
 DESK=dict(viewport={'width':1280,'height':860}); PHONE=dict(viewport={'width':375,'height':780},has_touch=True,is_mobile=True); SMALL=dict(viewport={'width':375,'height':780}); LOW=dict(viewport={'width':375,'height':667},has_touch=True,is_mobile=True); FLAT=dict(LOW,viewport={'width':667,'height':375})
 # Each section: what it runs, and the pages it gets. The slow ones first
 SECTIONS={'keyboard':(keys,DESK,False),'keyboard, phone':(keys,PHONE,True),'map caches':(caches,DESK,DESK),'map edges':(edges,'open'),'loot':(loot,DESK,False),'loot, 375px':(loot,SMALL,True),'manners':(manners,DESK,dict(DESK,mock=MOCK)),'level-up':(level,DESK,False),'level-up, phone':(level,PHONE,True),
-  'combat':(combat,DESK,False),'combat, phone':(combat,PHONE,True),'foe card':(inspector,DESK,False),'foe card, phone':(inspector,PHONE,True),'floors':(themes,DESK,False),'floors, phone':(themes,PHONE,True),'opening':(opening,DESK),'online':(online,dict(DESK,mock=MOCK)),'map follows':(camera,LOW,FLAT),'map follows, online':(company,dict(LOW,mock=MOCK)),'screens open at the top':(tops,FLAT),'double taps':(doubles,DESK,LOW),'heard':(heard,DESK),'a turned phone':(turned,LOW),'scrollbars':(bars,'open'),'giving up':(giveup,DESK,False),'giving up, phone':(giveup,LOW,True),'saved run':(saved,DESK,dict(DESK,mock=BLOCKED)),'one run, two tabs':(tabs,DESK),'forced colours':(forced,DESK),'a press midway':(midway,dict(DESK,mock=MOCK),dict(LOW,mock=MOCK),dict(DESK,mock=MOCK.replace('can:async()=>true','can:async()=>false'))),'odd saves':(oddsaves,DESK),'bag by keys':(bagkeys,DESK),'stairs':(stairs,DESK),'home and lobby, 375px':(narrow,PHONE),'a tap leaves no trail':(trail,PHONE),'foe card, phone sideways':(sideways,FLAT),'pixel ratio, no resize':(ratio,'open')}
+  'combat':(combat,DESK,False),'combat, phone':(combat,PHONE,True),'foe card':(inspector,DESK,False),'foe card, phone':(inspector,PHONE,True),'floors':(themes,DESK,False),'floors, phone':(themes,PHONE,True),'opening':(opening,DESK),'online':(online,dict(DESK,mock=MOCK)),'map follows':(camera,LOW,FLAT),'map follows, online':(company,dict(LOW,mock=MOCK)),'screens open at the top':(tops,FLAT),'double taps':(doubles,DESK,LOW),'heard':(heard,DESK),'a turned phone':(turned,LOW),'scrollbars':(bars,'open'),'giving up':(giveup,DESK,False),'giving up, phone':(giveup,LOW,True),'saved run':(saved,DESK,dict(DESK,mock=BLOCKED)),'one run, two tabs':(tabs,DESK),'forced colours':(forced,DESK),'a press midway':(midway,dict(DESK,mock=MOCK),dict(LOW,mock=MOCK),dict(DESK,mock=MOCK.replace('can:async()=>true','can:async()=>false'))),'odd saves':(oddsaves,DESK),'bag by keys':(bagkeys,DESK),'stairs':(stairs,DESK),'home and lobby, 375px':(narrow,PHONE),'a tap leaves no trail':(trail,PHONE),'foe card, phone sideways':(sideways,FLAT),'pixel ratio, no resize':(ratio,'open'),'aiming an area':(aiming,DESK,dict(DESK,viewport={'width':1024,'height':768},has_touch=True,is_mobile=True),FLAT,LOW),'runes that fell':(runes,DESK)}
 async def main():
     t0=time.time(); errs=[]; bad=[]; pick=sys.argv[1:] or list(SECTIONS); gate=asyncio.Semaphore(6)
     async with async_playwright() as p:
