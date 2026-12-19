@@ -75,3 +75,12 @@ Clear defects found that night were fixed at once (bf2ab81, 2a9c7ef, ecd4b58). T
 48. On a desktop, the chest and level-up panels can cover the hero. "Back to the party room" says nothing to screen readers, and buttons say "Tap again" to keyboard users too.
 49. A party with a "created" time far in the future stays at the top of the open-party list for good. Ignore times more than a day ahead?
 50. A vault's guards and an elite are announced again each time their group wakes. Since 2026-12-17 the vault line only comes while a chest is left; the elite line needs a new saved field to stop repeating.
+
+## Found on the night of 2026-12-18 (proposals, not asked for by Alan)
+Clear defects found that night were fixed at once (f7b9632, 6c17aa8). These are product choices: wait for Alan's word.
+51. The party room says foes hit "×1.06" harder for two heroes, but damage is rounded on small numbers, so for two heroes only 2 of 33 foe kinds hit harder, and for four a goblin goes from 3 to 4 (+33%). Change the text to the real numbers, or round by chance?
+52. Total crit has no cap: gear stops at 50%, but Keen eye can be offered again, so two of them and full gear reach 100% or more. The text is right since tonight; should crit stop at, say, 75%?
+53. Between 901 and about 1060 px wide the map scrolls sideways, while at 900 px it fits (two columns start at 901). Raise the two-column width to about 1080 px, or narrow the side panel there?
+54. Status icons and their turn counts are small (about 8 px tall on a phone) and a little blurred at pixel ratio 1. Draw them at whole pixels with a larger floor?
+55. "Aim at a hex beside it" picks the first hex that works, not the best: another hex beside the foe can do more or less, as when an exploding foe is in one area and not the other. Name the hex ("to its east") or pick the one that does most?
+56. On very small phones held sideways (568x320) the foe card above or below a foe can be as short as 45 px. It no longer covers the foe, as it did in about half the positions. Scroll the map so the foe sits nearer an edge?

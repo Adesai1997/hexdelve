@@ -70,6 +70,8 @@ Cloud sessions do not share a home folder, so the notes and the profile live her
 - Revive and Mend are refused on a body with nowhere to get up (liftable). rise(S,...,said) tells who really got up.
 - MAPS keeps only the 8 most recently used maps (since 2026-12-18). A test that edits a map from getMap by hand (fight() in tests/rules.js and tests/floors.js) must use it before 8 other map keys come in, or the generated map comes back.
 - The game script sits inside a `{}` block, so Playwright can't reach S and the other globals from evaluate. Add a probe inside the block on a copy of the page (tests/ui_smoke.py has its own ways in).
+- Rune texts go through runeHit(S,h) and aiming texts through aimAt(S,h,id,f) and previewTxt(...,a): the card, the hint, the keyboard line and the map mark must all ask them, never heroTakes or validTarget alone (since 2026-12-18).
+- Headless Chromium does not fire a `(resolution: …dppx)` media change when CDP changes the pixel ratio. ui_smoke's 'pixel ratio, no resize' section fires the listener itself.
 - Two implementers on index.html at once: give each a git worktree (`git worktree add <scratch>/wt-x HEAD --detach`) and one named part of the file, then apply both diffs to the run branch. Plain `git apply` per file; `--3way` refuses once the tree has changes.
 
 ## Git rules (Alan's standing rules, from his git-sync skill)
