@@ -21,7 +21,7 @@ Both batches are on the live Hexdelve page, and nothing is half done. Nothing is
 - **"Aim at a hex beside it" takes the first hex that works**, not the best one. Choosing which hex to advise is proposal 55.
 - **Spoken area previews stop at three foes**, nearest first, then "And N more."
 - **No pull request.** As on every night, main moves only by fast-forward, after the tests pass.
-- **I stopped at 00:45** with time left, to keep part of your usage in reserve; it can't be measured from here. The second hunt found less than the first, and the online part found nothing.
+- **I stopped at 00:40** with time left, to keep part of your usage in reserve; it can't be measured from here. The second hunt found less than the first, and the online part found nothing.
 
 ## What was checked
 
@@ -42,7 +42,7 @@ Both batches are on the live Hexdelve page, and nothing is half done. Nothing is
 
 ## The run
 
-- **Time:** two batches, 23:09 to 00:45, one reviewer each.
+- **Time:** two batches, 23:09 to 00:40, one reviewer each.
 - **Usage:** it can't be measured from here, so I paced by feel.
 - **What I didn't do:** spend money, sign in, write to the party database, or change sharing. Every publish kept the page's permissions as they were.
 
