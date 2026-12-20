@@ -97,6 +97,7 @@ test('an action made on another floor or in another run is refused, without k or
       {const S=plain(S0);if(S0.solo)S.solo=true;assert(!L.apply(S,'a',{...a,k}),`${n} with k ${k}`);same(S,S0,`${n}: nothing changes`)}
     for(const k of[undefined,null,here]){const S=plain(S0);if(S0.solo)S.solo=true;assert(L.apply(S,'a',k===undefined?a:{...a,k}),`${n} with k ${k}`)}}
   // Two tabs show the same choice. The first takes it and the next level’s choices come up; the press in the second tab must not take one of those
-  const S=ways.pick[0](),h=S.heroes[0];h.due=1;const first=h.pick.join(),u=h.pick[0];assert(L.apply(S,'a',{t:'pick',h:h.id,id:u,of:first}));assert.strictEqual(S.heroes[0].due,0);S.heroes[0].pick=[u,...S.heroes[0].pick.filter(x=>x!==u)].slice(0,3);
+  // The choice is a general one, as those may be taken again: one for the class never is
+  const S=ways.pick[0](),h=S.heroes[0];h.due=1;const first=h.pick.join(),u=h.pick.find(x=>!L.UP[x].cls);assert(L.apply(S,'a',{t:'pick',h:h.id,id:u,of:first}));assert.strictEqual(S.heroes[0].due,0);S.heroes[0].pick=[u,...S.heroes[0].pick.filter(x=>x!==u)].slice(0,3);
   const b=plain(S);assert(!L.apply(S,'a',{t:'pick',h:h.id,id:u,of:first}),'the same press from the other tab');same(S,b);for(const of of['',u,7])assert(!L.apply(S,'a',{t:'pick',h:h.id,id:u,of}));assert(L.apply(plain(S),'a',{t:'pick',h:h.id,id:u}),'an older page sends no of');assert(L.apply(S,'a',{t:'pick',h:h.id,id:u,of:S.heroes[0].pick.join()}))});
 console.log('PASS: odd data and texts');

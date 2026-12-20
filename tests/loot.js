@@ -33,6 +33,11 @@ test('chest: worn when it fits an empty slot, else bagged; big parties can get t
     for(const it of f.items){const on=!!h.eq[it.slot]&&h.eq[it.slot].id===it.id;assert.strictEqual(on,f.eq.includes(it.id));assert(on||S.bag.some(b=>b.id===it.id));on?worn++:bagged++;if(!on)assert(h.eq[it.slot]||!L.canUse(h,it))}}assert(worn&&bagged&&two)});
 test('a full bag drops the least valuable item and says so',()=>{const S=game(['knight']);for(let i=0;i<L.BAG;i++)S.bag.push(item('b'+i,'armor',{arm:2}));S.bag[4].st={mhp:1};const it=L.dropLoot(S,0,0,{min:2});assert(it.rar>=2);assert.strictEqual(S.bag.length,L.BAG);assert(!S.bag.some(b=>b.id==='b4')&&S.log.some(l=>/bag is full/.test(l.t)));
   S.heroes[0].eq.armor=item('x','armor',{arm:1});refuse(S,'p0',{t:'unequip',h:'h0',slot:'armor'},'unequip into a full bag')});
+test('a chest into a full bag: its line never puts in the bag what was left behind, and an older item pushed out is named after it',()=>{
+  const open=low=>{const S=game(['knight'],7),h=S.heroes[0];for(const s of L.SLOTS)h.eq[s]=item('w'+s,s,{arm:1},s==='weapon'?{w:'blade'}:{});for(let i=0;i<L.BAG;i++)S.bag.push(item('b'+i,'armor',{pow:50}));if(low)S.bag[4].st={mhp:1};
+    const c=L.mapOf(S).rooms[0].cells[6];S.loot=[{k:'chest',x:c[0],y:c[1]}];assert(L.apply(S,'p0',{t:'move',h:'h0',x:c[0],y:c[1]}));const it=S.found.items[0],t=S.log.map(l=>l.t),i=t.findIndex(x=>x.startsWith('H0 opens a chest: '+it.n));assert(i>=0&&S.found.items.length===1);assert.strictEqual(S.bag.length,L.BAG);return{S,it,t,i}};
+  let {S,it,t,i}=open(false);assert(t[i].endsWith('. The bag is full, so it is left behind.'),t[i]);assert(!t.some(x=>/It goes in the bag/.test(x)));assert(!S.bag.some(b=>b.id===it.id));same(S.found.lost,[it.id]);assert.strictEqual(t.filter(x=>x.includes(it.n)).length,1,'one line for it');
+  ({S,it,t,i}=open(true));assert(t[i].endsWith('. It goes in the bag.'),t[i]);assert.strictEqual(t[i+1],'The bag is full. Thing b4 is left behind.');assert(S.bag.some(b=>b.id===it.id)&&!S.bag.some(b=>b.id==='b4'));same(S.found.lost,[])});
 test('foes sometimes drop loot into the bag',()=>{let n=0;for(let s=0;s<600;s++){const S=game(['knight'],s+1),h=S.heroes[0],c=L.mapOf(S).rooms[0].cells[1];foe(S,c[0],c[1],{hp:1});assert(L.apply(S,'p0',{t:'skill',h:'h0',s:'strike',x:c[0],y:c[1]}));n+=S.bag.length}assert(n>10&&n<80,'drops '+n)});
 
 // combat effects

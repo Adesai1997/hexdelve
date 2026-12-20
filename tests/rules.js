@@ -295,4 +295,9 @@ test('no way down from the last floor, and levels stop at 99, whatever a save ho
 test('the map cache keeps the last few maps, and a map made again is the same map',()=>{const dump=m=>JSON.stringify([[...m.t],m.rooms,m.end]),a=L.getMap(7101,1),was=dump(a);
   for(let s=1;s<=7;s++)L.getMap(7101+s,2);assert.strictEqual(L.getMap(7101,1),a,'still kept, and used again');for(let s=1;s<=7;s++)L.getMap(7201+s,2);assert.strictEqual(L.getMap(7101,1),a,'touched, so the others went first');
   for(let s=1;s<=8;s++)L.getMap(7301+s,3);const b=L.getMap(7101,1);assert.notStrictEqual(b,a,'dropped after 8 others');assert.strictEqual(dump(b),was);assert(!b.lc&&!b.vc,'sight is worked out again')});
+test('a second, shorter Doom mark or stun never cuts a longer one short: the longer clock wins, as with every other effect',()=>{
+  const S=fight(yard,[['warlock',5,6],['warlock',5,8],['knight',7,7]],[['goblin',8,7,{hp:90,mhp:90}]]),[a,b]=S.heroes,f=S.foes[0];a.lvl=2;a.up=['doom'];assert.strictEqual(L.skOf(a,'doom').vuln,3);assert.strictEqual(L.skOf(b,'doom').vuln,2);
+  assert(skill(S,'h0','doom',8,7));assert.strictEqual(f.st.vuln,3);assert(skill(S,'h1','doom',8,7));assert.strictEqual(f.st.vuln,3,'the shorter mark keeps the longer clock');
+  const T=fight(yard,[['warlock',5,6]],[['goblin',8,7,{hp:90,mhp:90,st:{vuln:1}}]]);assert(skill(T,'h0','doom',8,7));assert.strictEqual(T.foes[0].st.vuln,2,'a longer mark still lengthens a shorter one');
+  f.st.stun=2;assert(skill(S,'h2','bash',8,7));assert.strictEqual(f.st.stun,2,'a stun of 1 leaves a stun of 2 as it was');delete f.st.stun;S.heroes[2].cd={};S.heroes[2].ap=2;assert(skill(S,'h2','bash',8,7));assert.strictEqual(f.st.stun,1)});
 console.log('PASS: fallen heroes, resting foes, lone heroes, players who leave, giving up, the party room and the End turn question, elites, intents and damage previews');

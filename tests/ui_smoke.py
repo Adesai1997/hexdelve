@@ -73,6 +73,54 @@ async def loot(pg,narrow):
     await load(pg,json.dumps(S)); c=await pg.locator('#bag .item',has=pg.locator('[data-fk=eqb3]')).locator('.cmp').text_content()
     assert '+30% crit chance (+20% with your gear)' in c and '+20% lifesteal (+5% with your gear)' in c and c.count('with your gear')==2,c; assert await wide(pg)<=0,'page scrolls sideways'
     await pg.locator('#bag .item',has=pg.locator('[data-fk=eqb3]')).screenshot(path=f'/tmp/hexdelve-loot4_caps_{tag}.png')
+# Keys that leave an open chest or level-up choice backwards reach the side panel, and what they reach is not under the panel, which is fixed over the bottom of a phone. A tap focuses where it is and scrolls nothing
+CLEAR="()=>{const a=document.activeElement,r=a.getBoundingClientRect(),p=[...document.querySelectorAll('.find:not([hidden])')].map(f=>f.getBoundingClientRect());return{fk:a.dataset.fk||a.id||a.tagName,inside:!!a.closest('.find'),under:p.some(f=>r.bottom>f.top&&r.top<f.bottom&&r.right>f.left&&r.left<f.right),seen:r.top>-1&&r.bottom<innerHeight+1,y:scrollY,at:[r.top,r.bottom,...p.map(f=>f.top)].map(Math.round)}}"
+async def clear(party,*pgs):
+    f=await save(geared=True); S=f['S']; h=S['heroes'][0]; T=json.loads(json.dumps(S)); T['heroes'][0].update(lvl=2,pick=['tough','power','bash'],up=[])
+    for pg in pgs:
+        K=pg.keyboard; size=await pg.evaluate("()=>innerWidth+'x'+innerHeight")
+        async def out(what):
+            for i in range(2):
+                await K.press('Shift+Tab'); await settle(pg); c=await pg.evaluate(CLEAR)
+                assert not c['inside'] and not c['under'] and c['seen'],f'{what} at {size}, Shift+Tab {i+1}: {c}'
+        # the chest, opened by the keyboard cursor
+        await load(pg,json.dumps(S)); await pg.locator('#cv').focus(); await K.press('Home')
+        for n,(a,b) in((f['c']['y']-h['y'],('ArrowUp','ArrowDown')),(f['c']['x']-h['x'],('ArrowLeft','ArrowRight'))):
+            for _ in range(abs(n)): await K.press(b if n>0 else a)
+        await K.press('Enter'); await settle(pg); assert await pg.locator('#find').is_visible(),f'the chest at {size}'; await out('the chest')
+        await pg.screenshot(path=f'/tmp/hexdelve-s13_clear_chest_{size}.png')
+        # the level-up choice, from its first upgrade
+        await load(pg,json.dumps(T)); await pg.focus('[data-fk=lvl]'); await K.press('Enter'); await settle(pg); assert await pg.locator('#lvl').is_visible(),f'the choice at {size}'
+        await pg.focus('#lvl [data-fk=uptough]'); await out('the level-up choice')
+        # a click is no key: the Keys list, pressed where it peeks out above the panel, opens where it is and the page stays put. On a wide screen nothing of the side panel lies under it
+        if size=='1280x860': continue
+        await load(pg,json.dumps(T)); await pg.locator('[data-fk=lvl]').click(); await settle(pg)
+        x,y=await pg.evaluate("()=>{const s=document.querySelector('#keys summary'),p=document.querySelector('#lvl').getBoundingClientRect();scrollBy({top:s.getBoundingClientRect().top-p.top+20,behavior:'instant'});const r=s.getBoundingClientRect();return[(r.left+r.right)/2,r.top+8]}")
+        await settle(pg); was=await pg.evaluate("scrollY"); await pg.mouse.click(x,y); await settle(pg); c=await pg.evaluate(CLEAR)
+        assert c['fk']=='SUMMARY' and c['under'] and c['y']==was and await pg.evaluate("document.querySelector('#keys').open"),f'a click under the panel at {size}: {c}, the page was at {was}'
+    await rebuilt(party,f)
+# Only a key lifts. Another player's move builds the panels anew and puts the focus back without one, and the page stays where it is, even with that focus under the open chest: the wheel took it there, which is no tap. Real time goes by first (the clock runs: no stop() here), so the last key is long past
+async def rebuilt(pg,f):
+    S=json.loads(json.dumps(f['S'])); h=S['heroes'][0]; K=pg.keyboard; del S['solo']; S.update(code='abcde',rev=1); [x.update(owner=o) for x,o in zip(S['heroes'],('me','you'))]
+    async def push(): await pg.evaluate("()=>{const s=JSON.parse(JSON.stringify(window.__get('g/abcde')));s.rev++;window.__set('g/abcde',s)}"); await settle(pg)
+    await pg.evaluate("s=>window.__set('g/abcde',s)",S); await pg.evaluate("location.hash='party-abcde'"); await pg.wait_for_selector('.prow'); await settle(pg)
+    await pg.locator('#cv').focus(); await K.press('Home')
+    for n,(a,b) in((f['c']['y']-h['y'],('ArrowUp','ArrowDown')),(f['c']['x']-h['x'],('ArrowLeft','ArrowRight'))):
+        for _ in range(abs(n)): await K.press(b if n>0 else a)
+    await K.press('Enter'); await pg.wait_for_selector('#find:not([hidden])'); await settle(pg)
+    for i in range(8):# back to a button of the side panel, which a move builds anew
+        await K.press('Shift+Tab'); await settle(pg); c=await pg.evaluate(CLEAR)
+        if await pg.evaluate("()=>!!document.activeElement.closest('.side [data-fk]')"): break
+    else: assert False,f'Shift+Tab reaches no button of the side panel: {c}'
+    async def wheel(c): await pg.mouse.move(100,100); await pg.mouse.wheel(0,c['at'][0]-c['at'][2]-20); await pg.wait_for_timeout(200); c=await pg.evaluate(CLEAR); assert c['under'] and not c['inside'],f'the wheel takes the focus under the chest: {c}'; return c
+    # the wheel takes it under the chest, and the keys reach it again: they lift it
+    y=(await wheel(c))['y']; await K.press('Shift+Tab'); await K.press('Tab'); await settle(pg); l=await pg.evaluate(CLEAR); assert l['fk']==c['fk'] and l['y']!=y and not l['under'] and l['seen'],f'lifted, online: {l}'
+    c=await wheel(l); t=await pg.evaluate("performance.now()"); await pg.wait_for_timeout(700)
+    assert await pg.evaluate("performance.now()")-t>500,'the page clock must run here'
+    c=await pg.evaluate(CLEAR); assert c['under'] and not c['inside'],f'nothing moves while the time goes by: {c}'
+    await pg.evaluate("()=>window.__was=document.activeElement"); await push(); await pg.wait_for_timeout(100); n=await pg.evaluate(CLEAR)
+    assert await pg.locator('#find').is_visible() and await pg.evaluate("()=>document.activeElement!==window.__was&&document.activeElement.isConnected"),f'the move builds the panel anew: {n}'
+    assert n['fk']==c['fk'] and n['y']==c['y'],f'a rebuild puts the focus back and the page stays put: {c} -> {n}'
 # What can't be read as a save must not stop the page
 async def oddsaves(pg):
     for raw in('{bad','[]','7','null','{"v":1}','{"v":9,"phase":"rift","heroes":[{}]}','{"v":1,"phase":"play","heroes":[null]}'):
@@ -731,7 +779,7 @@ BLOCKED="Object.defineProperty(window,'localStorage',{get(){throw new DOMExcepti
 DESK=dict(viewport={'width':1280,'height':860}); PHONE=dict(viewport={'width':375,'height':780},has_touch=True,is_mobile=True); SMALL=dict(viewport={'width':375,'height':780}); LOW=dict(viewport={'width':375,'height':667},has_touch=True,is_mobile=True); FLAT=dict(LOW,viewport={'width':667,'height':375})
 # Each section: what it runs, and the pages it gets. The slow ones first
 SECTIONS={'keyboard':(keys,DESK,False),'keyboard, phone':(keys,PHONE,True),'map caches':(caches,DESK,DESK),'map edges':(edges,'open'),'loot':(loot,DESK,False),'loot, 375px':(loot,SMALL,True),'manners':(manners,DESK,dict(DESK,mock=MOCK)),'level-up':(level,DESK,False),'level-up, phone':(level,PHONE,True),
-  'combat':(combat,DESK,False),'combat, phone':(combat,PHONE,True),'foe card':(inspector,DESK,False),'foe card, phone':(inspector,PHONE,True),'floors':(themes,DESK,False),'floors, phone':(themes,PHONE,True),'opening':(opening,DESK),'online':(online,dict(DESK,mock=MOCK)),'map follows':(camera,LOW,FLAT),'map follows, online':(company,dict(LOW,mock=MOCK)),'screens open at the top':(tops,FLAT),'double taps':(doubles,DESK,LOW),'heard':(heard,DESK),'a turned phone':(turned,LOW),'scrollbars':(bars,'open'),'giving up':(giveup,DESK,False),'giving up, phone':(giveup,LOW,True),'saved run':(saved,DESK,dict(DESK,mock=BLOCKED)),'one run, two tabs':(tabs,DESK),'forced colours':(forced,DESK),'a press midway':(midway,dict(DESK,mock=MOCK),dict(LOW,mock=MOCK),dict(DESK,mock=MOCK.replace('can:async()=>true','can:async()=>false'))),'odd saves':(oddsaves,DESK),'bag by keys':(bagkeys,DESK),'stairs':(stairs,DESK),'home and lobby, 375px':(narrow,PHONE),'a tap leaves no trail':(trail,PHONE),'foe card, phone sideways':(sideways,FLAT),'pixel ratio, no resize':(ratio,'open'),'aiming an area':(aiming,DESK,dict(DESK,viewport={'width':1024,'height':768},has_touch=True,is_mobile=True),FLAT,LOW),'runes that fell':(runes,DESK)}
+  'combat':(combat,DESK,False),'combat, phone':(combat,PHONE,True),'foe card':(inspector,DESK,False),'foe card, phone':(inspector,PHONE,True),'floors':(themes,DESK,False),'floors, phone':(themes,PHONE,True),'opening':(opening,DESK),'online':(online,dict(DESK,mock=MOCK)),'map follows':(camera,LOW,FLAT),'map follows, online':(company,dict(LOW,mock=MOCK)),'screens open at the top':(tops,FLAT),'double taps':(doubles,DESK,LOW),'heard':(heard,DESK),'a turned phone':(turned,LOW),'scrollbars':(bars,'open'),'giving up':(giveup,DESK,False),'giving up, phone':(giveup,LOW,True),'saved run':(saved,DESK,dict(DESK,mock=BLOCKED)),'one run, two tabs':(tabs,DESK),'forced colours':(forced,DESK),'a press midway':(midway,dict(DESK,mock=MOCK),dict(LOW,mock=MOCK),dict(DESK,mock=MOCK.replace('can:async()=>true','can:async()=>false'))),'odd saves':(oddsaves,DESK),'bag by keys':(bagkeys,DESK),'stairs':(stairs,DESK),'home and lobby, 375px':(narrow,PHONE),'a tap leaves no trail':(trail,PHONE),'foe card, phone sideways':(sideways,FLAT),'pixel ratio, no resize':(ratio,'open'),'aiming an area':(aiming,DESK,dict(DESK,viewport={'width':1024,'height':768},has_touch=True,is_mobile=True),FLAT,LOW),'runes that fell':(runes,DESK),'focus clear of a panel':(clear,dict(viewport={'width':375,'height':667},mock=MOCK),dict(viewport={'width':375,'height':667}),dict(viewport={'width':740,'height':360}),DESK)}
 async def main():
     t0=time.time(); errs=[]; bad=[]; pick=sys.argv[1:] or list(SECTIONS); gate=asyncio.Semaphore(6)
     async with async_playwright() as p:

@@ -422,7 +422,8 @@ function rollUps(R,h){const all=Object.keys(UP).filter(u=>upHas(h,u)&&!(UP[u].cl
 // One more level. The choice stays open for as long as its player likes; further ones wait in line as a number, h.due, and are rolled when their turn comes
 function offer(S,h){if(h.pick.length)h.due++;else h.pick=rollUps(roll(S),h)}
 // of: the choices the player was looking at, so a press that arrives after another one took them can't take one of the next. Older pages don't send it
-function pickUp(S,uid,hid,u,of){const h=own(S,uid,hid);if(!idle(S)||!h||h.down||typeof u!=='string'||!h.pick.includes(u)||of!=null&&of!==h.pick.join())return false;const st=UP[u].st||{};
+// A class upgrade counts once a hero, so one already taken is refused even if odd data offers it
+function pickUp(S,uid,hid,u,of){const h=own(S,uid,hid);if(!idle(S)||!h||h.down||typeof u!=='string'||!h.pick.includes(u)||!has(UP,u)||UP[u].cls&&h.up.includes(u)||of!=null&&of!==h.pick.join())return false;const st=UP[u].st||{};
   log(S,`${h.name} chooses ${UP[u].n}. ${upTxt(h,u)}`,'good');for(const k of FLAT)h[k]+=st[k]||0;h.hp+=st.mhp||0;h.up.push(u);h.pick=[];if(h.due){h.due--;offer(S,h)}fx(S,h.x,h.y,UP[u].n,'#f4c542');wake(S,reveal(S));return true}
 // Party-size scaling: more foes per room, more health and a little more damage per hero
 // Foes in an average occupied room on floor 1, for the lobby: the budget over the mean cost, plus the usual overshoot less what elites take up (fits 600 seeds per size)
@@ -462,7 +463,10 @@ if(!Number.isInteger(S.rc))S.rc=0;if(!isObj(S.ready)||Array.isArray(S.ready))S.r
   if(!S.found||!Number.isFinite(S.found.n)||!Array.isArray(S.found.items)||!S.found.items.every(okItem)||!Array.isArray(S.found.eq)||!Array.isArray(S.found.lost))S.found=null;else S.found.items=tidyItems(S.found.items);
   for(const h of S.heroes)if(isObj(h)){if(has(CL,h.cls))h.name=heroName(h.name,h.cls);h.items=Array.isArray(h.items)?h.items.map(x=>tidy(x,60)).filter(Boolean):[];const e=h.eq&&typeof h.eq==='object'?h.eq:{};h.eq={};for(const s of SLOTS)h.eq[s]=tidyItems([e[s]])[0]||null;
     // up: upgrades taken. pick: those on offer, if any. due: choices still in line behind it. A tab on an older page starts a run without clearing them: more choices than levels gives that away
-    const ids=k=>Array.isArray(h[k])?h[k].filter((u,i,a)=>typeof u==='string'&&upHas(h,u)&&(k==='up'||a.indexOf(u)===i)):[];h.up=ids('up');h.pick=ids('pick').slice(0,3);h.due=Number.isInteger(h.due)&&h.due>0?Math.min(h.due,9):0;if(h.up.length+h.due+(h.pick.length?1:0)>h.lvl-1){h.up=[];h.pick=[];h.due=0}}
+    // General upgrades may be taken again, a class upgrade only once: a second copy of one in up, or one in pick that is already taken, would count twice in skOf.
+    // Choices are counted against levels as the lists were found. A copy dropped here, or an offer left empty, becomes a choice in line, so the hero still has one choice a level. Only odd data gets here; a choice in line with no offer shows at the next descent, so on the last floor it is lost
+    const ids=k=>Array.isArray(h[k])?h[k].filter(u=>typeof u==='string'&&upHas(h,u)):[],up=ids('up'),pick=ids('pick');h.up=up.filter((u,i)=>!UP[u].cls||up.indexOf(u)===i);h.pick=pick.filter((u,i)=>pick.indexOf(u)===i&&!(UP[u].cls&&h.up.includes(u))).slice(0,3);h.due=Number.isInteger(h.due)&&h.due>0?Math.min(h.due,9):0;
+    if(up.length+h.due+(pick.length?1:0)>h.lvl-1){h.up=[];h.pick=[];h.due=0}else h.due=Math.min(9,h.due+up.length-h.up.length+(pick.length&&!h.pick.length?1:0))}
   for(const k of['lseed','useed'])if(!Number.isFinite(S[k]))S[k]=null;// the run that gear and upgrades belong to
   // fc: fights begun so far, so an End turn meant for one fight is not counted in the next. Older pages keep it as it is and begin fights without counting them
   if(!Number.isSafeInteger(S.fc)||S.fc<0)S.fc=0;
@@ -558,11 +562,14 @@ const roll=S=>rng(Math.imul(S.seed|0,31)+S.floor*7919+Math.imul(++S.rc,0x9E3779B
 function newItem(S,o){const R=roll(S);return genItem(R,Math.max(S.floor,...S.heroes.map(h=>h.lvl)),{...o,id:'i'+S.rc,cls:pk(R,S.heroes).cls})}
 // Swaps what a hero wears in a slot and returns the old item. Health is only ever clamped, so swapping cannot heal or kill
 function wear(h,slot,it){const old=h.eq[slot];for(const k of FLAT)h[k]+=(it&&it.st[k]||0)-(old&&old.st[k]||0);h.eq[slot]=it||null;h.hp=clamp(h.hp,1,h.mhp);return old}
-function stow(S,it){S.bag.push(it);if(S.bag.length<=BAG)return;let k=0;S.bag.forEach((b,i)=>{if(worth(b)<worth(S.bag[k]))k=i});log(S,`The bag is full. ${S.bag.splice(k,1)[0].n} is left behind.`,'loot')}
+// Returns what was left behind for want of room, it or an older item, or null. quiet: the caller says so itself
+function stow(S,it,quiet){S.bag.push(it);if(S.bag.length<=BAG)return null;let k=0;S.bag.forEach((b,i)=>{if(worth(b)<worth(S.bag[k]))k=i});const out=S.bag.splice(k,1)[0];if(!quiet)log(S,`The bag is full. ${out.n} is left behind.`,'loot');return out}
 // A drop straight into the bag. opts: p (chance, default certain), q (quality bonus), min (lowest rarity)
 function dropLoot(S,x,y,opts){const o=opts||{};if(o.p!=null&&roll(S)()>=o.p)return null;const it=newItem(S,{q:o.q,min:o.min});log(S,`Loot for the bag: ${it.n} (${itemKind(it).toLowerCase()}, ${itemTxt(it)}).`,'loot');fx(S,x,y,it.base,'#f4c542');stow(S,it);return it}
 function openChest(S,h){const n=1+(roll(S)()<.2*(S.heroes.length-3)?1:0),f={n:S.rc,h:h.id,items:[],eq:[],lost:[]};
-  for(let i=0;i<n;i++){const it=newItem(S),on=!h.eq[it.slot]&&canUse(h,it);f.items.push(it);log(S,`${h.name} opens a chest: ${it.n} (${itemKind(it).toLowerCase()}, ${itemTxt(it)}). ${on?'Equipped.':'It goes in the bag.'}`,'loot');fx(S,h.x,h.y,it.base,'#f4c542');if(on){wear(h,it.slot,it);f.eq.push(it.id)}else stow(S,it)}
+  // Stowed before the line is written, so the line never puts in the bag what did not fit. An older item pushed out gets a line of its own after it
+  for(let i=0;i<n;i++){const it=newItem(S),on=!h.eq[it.slot]&&canUse(h,it);f.items.push(it);if(on){wear(h,it.slot,it);f.eq.push(it.id)}const out=on?null:stow(S,it,true);
+    log(S,`${h.name} opens a chest: ${it.n} (${itemKind(it).toLowerCase()}, ${itemTxt(it)}). ${on?'Equipped.':out===it?'The bag is full, so it is left behind.':'It goes in the bag.'}`,'loot');fx(S,h.x,h.y,it.base,'#f4c542');if(out&&out!==it)log(S,`The bag is full. ${out.n} is left behind.`,'loot')}
   f.lost=f.items.filter(it=>!f.eq.includes(it.id)&&!S.bag.some(b=>b.id===it.id)).map(it=>it.id);S.found=clone(f);wake(S,reveal(S))}
 const idle=S=>S.phase==='play'&&S.mode==='explore';
 function equip(S,uid,hid,id){const h=own(S,uid,hid),i=S.bag.findIndex(b=>b.id===id);if(!idle(S)||!h||h.down||i<0||!canUse(h,S.bag[i]))return false;
@@ -649,7 +656,8 @@ function useSkill(S,uid,hid,id,x,y){const h=own(S,uid,hid),sk=!!h&&has(SK,id)&&s
     if(foe&&!t.awake)wake(S,new Set([I(t.x,t.y)]));// a wide area can reach round a corner. The group wakes even when the blow kills
     if(sk.heal){heal(S,t,sk.heal);if(sk.ally)cure(t)}
     if(sk.dmg){const b=flanks(S,h,sk,t);if(b)fx(S,t.x,t.y,'flank','#f4c542');const d=hitFoe(S,h,t,sk.dmg+b);dealt+=d;if(sk.leech&&!h.down)heal(S,h,Math.ceil(d/2))}
-    if(foe&&t.hp>0){if(sk.stun)t.st.stun=sk.stun;if(sk.root)t.st.root=Math.max(t.st.root||0,sk.root);if(sk.poison)poison(t,sk.poison);if(sk.dmg&&venom)poison(t,venom);if(sk.vuln){t.st.vuln=sk.vuln;fx(S,t.x,t.y,'doomed','#d94fa0')}}
+    // As with ailments, the longer clock wins: a second, shorter stun or Doom mark never cuts the first one short
+    if(foe&&t.hp>0){if(sk.stun)t.st.stun=Math.max(t.st.stun||0,sk.stun);if(sk.root)t.st.root=Math.max(t.st.root||0,sk.root);if(sk.poison)poison(t,sk.poison);if(sk.dmg&&venom)poison(t,venom);if(sk.vuln){t.st.vuln=Math.max(t.st.vuln||0,sk.vuln);fx(S,t.x,t.y,'doomed','#d94fa0')}}
   }
   // Fractions of a point are rolled, so a small percentage stays small
   if(dealt&&thirst&&S.phase==='play'&&!h.down&&h.hp<h.mhp){const n=Math.floor(dealt*thirst/100+roll(S)());if(n)heal(S,h,n)}
@@ -878,7 +886,7 @@ const ODD='This party was saved by a different version of the game. Reload the p
 const under=x=>{const b=$('claude-header');if(b)b.inert=x};// the bar lies under the end screen
 function show(v){const was=$('#'+v).hidden;refocus(()=>{for(const id of['home','wait','lobby','game'])$('#'+id).hidden=id!==v;if(v!=='game'){$('#over').hidden=true;under(false);hush()}if(was)window.scrollTo(0,0)},{home:'#solo',wait:'#waitb',lobby:'#hname',game:'#cv'}[v]);if(was&&v==='game')curFor=''}
 // keyed: the last thing used was the keyboard, not a pointer. True until a pointer shows up
-let keyed=true,typed=-1e4;// typed: when the focus last left a text field by itself. What is still being typed then is no shortcut
+let keyed=true,typed=-1e4,keyAt=-1e4;// typed: when the focus last left a text field by itself. What is still being typed then is no shortcut
 // Runs f. If it took away, hid or disabled what had the focus, a keyboard player goes on at q instead of at the top of the page
 function refocus(f,q){const a=document.activeElement,b=document.body;f();const n=document.activeElement;if(keyed&&a&&a!==b&&(n===b||n===a)&&(!a.isConnected||a.disabled||a.closest('[hidden]'))){if(q==='#cv'&&S){follow(true);if(a.matches('input'))typed=performance.now()}$(q).focus({preventScroll:q==='#cv'})}}// the cursor starts at the hero, so a key meant for the old place can't send anyone off
 // ===== speech: one polite live region with a line for what happened and a line for the hex under the cursor. A short wait lets quick changes run together, so only the last hex is read
@@ -1373,9 +1381,12 @@ $('#foe').onclick=()=>refocus(()=>{hover=-1;pin(null)},'#cv');// the whole card 
 $('#mapw').addEventListener('scroll',()=>{const p=boxPos();if(p!==boxAt){boxAt=p;panned=true;panT=performance.now()}placeCard()});for(const k of['touchstart','touchend','touchcancel'])$('#mapw').addEventListener(k,e=>{held=e.targetTouches.length},{passive:true});window.addEventListener('scroll',placeCard);window.addEventListener('resize',placeCard);
 cv.addEventListener('contextmenu',e=>{if(skillSel){e.preventDefault();skillSel=null;renderSide();redraw()}});
 // These keys mean somebody plays by keyboard. A shortcut beside the mouse, such as F or 1, does not
-document.addEventListener('keydown',e=>{tapC=-1;if(e.ctrlKey||e.metaKey||e.altKey)return;if(e.repeat&&/^(Enter| )$/.test(e.key)&&e.target.closest('button'))e.preventDefault();// held down, it must not press what comes next
+document.addEventListener('keydown',e=>{tapC=-1;if(e.ctrlKey||e.metaKey||e.altKey)return;if(/^(Tab|Enter| |Arrow.*)$/.test(e.key))keyAt=performance.now();if(e.repeat&&/^(Enter| )$/.test(e.key)&&e.target.closest('button'))e.preventDefault();// held down, it must not press what comes next
   if(document.activeElement!==cv&&(e.key==='Tab'||!e.target.closest('input'))&&/^(Tab|Enter| |Arrow.*)$/.test(e.key))byKeys(true)},true);
 document.addEventListener('pointerdown',()=>byKeys(false),true);
+// An open chest or level-up panel is fixed over the bottom of a narrow screen, and the browser scrolls to what the keys reach only when it is off screen. So whatever the keys reach under the panel is lifted above it: a scroll of the page that the key asked for. Only just after a key (keyAt): a panel rebuilt by another player's move puts the focus back without a key, and then the page must stay where it is. A tap focuses what is in plain sight, and the map box keeps its own scrolling (toView)
+document.addEventListener('focusin',e=>{const t=e.target;if(!keyed||performance.now()-keyAt>300||!(t instanceof Element)||t.closest('.find,.mapw'))return;const r=t.getBoundingClientRect(),p=[...document.querySelectorAll('.find:not([hidden])')].map(f=>f.getBoundingClientRect()).find(f=>r.bottom>f.top&&r.top<f.bottom&&r.right>f.left&&r.left<f.right);
+  if(p)scrollBy({top:Math.max(0,Math.min(r.bottom+12-p.top,r.top-12)),behavior:'instant'})});// taller than the room above the panel: its top comes first
 // Other players' moves build the panels anew, also between press and release, and then the browser finds no click or puts it on whatever lies there. So if the pressed button has gone, the one now in its place is clicked here, provided it still means the same, and the browser's own click is dropped
 // sense: what a button would do. A party row only picks its hero, whatever else it says by now. slip: the farthest a finger strays in a tap
 let press=null,used=false;
