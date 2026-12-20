@@ -4,7 +4,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Text;
 
-namespace Hexdelve.Rules
+namespace Hexdelve.Core
 {
     public static class Js
     {
@@ -37,14 +37,29 @@ namespace Hexdelve.Rules
 
         public static int Clamp(int v, int a, int b) { return Math.Max(a, Math.Min(b, v)); }
 
+        // Number::toString: the shortest digits that read back the same, placed as JavaScript places them
         public static string Num(double v)
         {
+            if (double.IsNaN(v)) return "NaN";
+            if (double.IsInfinity(v)) return v > 0 ? "Infinity" : "-Infinity";
             if (v == 0) return "0";
-            if (v == Math.Floor(v) && Math.Abs(v) < 1e21) return ((long)v).ToString(CultureInfo.InvariantCulture);
-            return v.ToString("R", CultureInfo.InvariantCulture);
+            if (Math.Abs(v) < 9007199254740992 && v == Math.Floor(v)) return ((long)v).ToString(CultureInfo.InvariantCulture);
+            string r = Math.Abs(v).ToString("R", CultureInfo.InvariantCulture), m = r; int e = 0;
+            int ei = r.IndexOfAny(new[] { 'E', 'e' });
+            if (ei >= 0) { m = r.Substring(0, ei); e = int.Parse(r.Substring(ei + 1), NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture); }
+            int dot = m.IndexOf('.'); string digits = m.Replace(".", ""); int n = (dot >= 0 ? dot : m.Length) + e;
+            int lead = 0; while (lead < digits.Length - 1 && digits[lead] == '0') { lead++; n--; }
+            digits = digits.Substring(lead).TrimEnd('0'); if (digits.Length == 0) digits = "0";
+            int k = digits.Length; string o;
+            if (k <= n && n <= 21) o = digits + new string('0', n - k);
+            else if (0 < n && n <= 21) o = digits.Substring(0, n) + "." + digits.Substring(n);
+            else if (-6 < n && n <= 0) o = "0." + new string('0', -n) + digits;
+            else { int x = n - 1; o = digits.Substring(0, 1) + (k > 1 ? "." + digits.Substring(1) : "") + "e" + (x >= 0 ? "+" : "-") + Math.Abs(x).ToString(CultureInfo.InvariantCulture); }
+            return v < 0 ? "-" + o : o;
         }
 
         public static string Num(int v) { return v.ToString(CultureInfo.InvariantCulture); }
+        public static string Num(long v) { return v.ToString(CultureInfo.InvariantCulture); }
 
         static bool IsJsSpace(char c)
         {

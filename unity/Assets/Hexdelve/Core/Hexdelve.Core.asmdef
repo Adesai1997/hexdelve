@@ -1,6 +1,6 @@
 {
-    "name": "Hexdelve.Rules",
-    "rootNamespace": "Hexdelve.Rules",
+    "name": "Hexdelve.Core",
+    "rootNamespace": "Hexdelve.Core",
     "references": [],
     "includePlatforms": [],
     "excludePlatforms": [],

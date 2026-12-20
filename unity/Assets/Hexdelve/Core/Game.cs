@@ -3,7 +3,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 
-namespace Hexdelve.Rules
+namespace Hexdelve.Core
 {
     public static partial class Rules
     {
@@ -18,7 +18,7 @@ namespace Hexdelve.Rules
         public static Func<long> NextSeed = () => { lock (Dice) return Dice.Next(1000000000); };
 
         // ===== small helpers
-        public static string Where(State S) { return S.Seed + ":" + S.Floor; }
+        public static string Where(State S) { return Js.Num(S.Seed) + ":" + Js.Num(S.Floor); }
         public static Map MapOf(State S) { return GetMap(S.Seed, S.Floor); }
         public static List<Hero> Live(State S) { return S.Heroes.Where(h => !h.Down).ToList(); }
         public static Hero DownAt(State S, int x, int y) { return S.Heroes.FirstOrDefault(h => h.Down && h.X == x && h.Y == y); }
@@ -137,7 +137,7 @@ namespace Hexdelve.Rules
             // The vault: two chests behind a bigger group, with an elite whenever one fits. The haven: a shrine and no foes at all
             var V = Rng((double)S.Seed * 17 + f * 977);
             var big = Enumerable.Range(0, m.Rooms.Count).Where(i => i != 0 && i != m.End && m.Rooms[i].Cells.Count > 14).ToList();
-            S.Tf = S.Seed + ":" + f; S.Vault = big.Count > 0 && V() < .5 ? Pk(V, big) : -1; S.Haven = -1;
+            S.Tf = Js.Num(S.Seed) + ":" + Js.Num(f); S.Vault = big.Count > 0 && V() < .5 ? Pk(V, big) : -1; S.Haven = -1;
             for (int i = 1; i < m.Rooms.Count; i++)
             {
                 var rm = m.Rooms[i];
@@ -640,7 +640,7 @@ namespace Hexdelve.Rules
         static bool EndTurn(State S, string uid)
         {
             if (S.Phase != "play" || S.Mode != "combat" || S.IsReady(uid) || !Owners(S).Contains(uid)) return false;
-            S.Ready[uid] = true; if (Waiting(S).Count == 0) EnemyPhase(S); return true;
+            S.Ready[State.Key(uid)] = true; if (Waiting(S).Count == 0) EnemyPhase(S); return true;
         }
 
         // Ends the round without the others: for a player who has ended their turn, or a member whose heroes have all fallen once nothing happened for IDLE ms
@@ -653,7 +653,7 @@ namespace Hexdelve.Rules
             Log(S, "The round is called early.");
             if (idle)
             {
-                var gone = Waiting(S); foreach (var g in gone) S.Away[g] = true;
+                var gone = Waiting(S); foreach (var g in gone) S.Away[State.Key(g)] = true;
                 if (gone.Count > 0) Log(S, string.Join(", ", Live(S).Where(h => gone.Contains(h.Owner)).Select(h => h.Name)) + ": away. Rounds no longer wait for them until their player acts.");
             }
             EnemyPhase(S); return true;
@@ -853,7 +853,7 @@ namespace Hexdelve.Rules
         {
             if (a == null) return false;
             var fx0 = S.Fx; S.Fx = new List<Fx>(); bool ok = Step(S, uid, a);
-            if (!ok) S.Fx = fx0; else if (S.Away != null && uid != null) S.Away.Remove(uid);
+            if (!ok) S.Fx = fx0; else if (S.Away != null) S.Away.Remove(State.Key(uid));
             return ok;
         }
 

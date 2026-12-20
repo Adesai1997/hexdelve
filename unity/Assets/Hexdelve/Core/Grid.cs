@@ -3,7 +3,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 
-namespace Hexdelve.Rules
+namespace Hexdelve.Core
 {
     public class Room
     {
@@ -20,6 +20,7 @@ namespace Hexdelve.Rules
         internal Dictionary<long, int[]> Vc;
     }
 
+    // Not thread-safe: maps, sight and neighbour lists are cached in statics, as in index.html. Call the rules from one thread
     public static partial class Rules
     {
         public const int W = 26, H = 18, FLOORS = 3, SIGHT = 6;
@@ -59,7 +60,7 @@ namespace Hexdelve.Rules
         static readonly Dictionary<int, List<(int x, int y)>> CW = new Dictionary<int, List<(int x, int y)>>();
 
         // Neighbours and areas are shared, so never change one in place
-        public static List<(int x, int y)> Nb(int x, int y)
+        public static IReadOnlyList<(int x, int y)> Nb(int x, int y)
         {
             int i = I(x, y);
             if (i >= 0 && i < NB.Length && NB[i] != null) return NB[i];
@@ -120,7 +121,7 @@ namespace Hexdelve.Rules
         }
 
         // Hexes within r (eq: at exactly r), row by row. The key mirrors index.html's, collisions and all
-        public static List<(int x, int y)> CellsWithin(int x, int y, int r, bool eq = false)
+        public static IReadOnlyList<(int x, int y)> CellsWithin(int x, int y, int r, bool eq = false)
         {
             int key = I(x, y) * 64 + r * 2 + (eq ? 1 : 0);
             List<(int x, int y)> o;
@@ -155,7 +156,7 @@ namespace Hexdelve.Rules
 
         public static Map GetMap(long seed, int floor)
         {
-            string k = seed + ":" + floor;
+            string k = Js.Num(seed) + ":" + Js.Num(floor);
             for (var n = MAPS.First; n != null; n = n.Next)
                 if (n.Value.Key == k) { if (n != MAPS.Last) { MAPS.Remove(n); MAPS.AddLast(n); } return n.Value.Value; }
             Map m = null;

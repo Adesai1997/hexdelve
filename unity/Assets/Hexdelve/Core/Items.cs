@@ -3,7 +3,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 
-namespace Hexdelve.Rules
+namespace Hexdelve.Core
 {
     public class ItemOpts { public string Id, Slot, Cls; public int Q, Min; }
 

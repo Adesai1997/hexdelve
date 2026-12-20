@@ -2,7 +2,7 @@
 using System;
 using System.Collections.Generic;
 
-namespace Hexdelve.Rules
+namespace Hexdelve.Core
 {
     public class ClassDef { public string Id, N, Role; public int Hp, Pow, Arm, Mv; public string[] Sk; }
 

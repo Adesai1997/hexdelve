@@ -37,8 +37,13 @@ function extra(S,uids){const u=pick([...uids,'stranger']),h=pick(S.heroes)||{},h
     ()=>({t:'move',h:h.id,x:Math.floor(R()*28)-1,y:Math.floor(R()*20)-1}),()=>({t:'move',h:hm.id,x:2.5,y:3}),
     ()=>({t:'skill',h:hm.id,s:pick([...(L.CL[hm.cls]?L.CL[hm.cls].sk:[]),'revive','strike','zap']),x:Math.floor(R()*26),y:Math.floor(R()*18)}),
     ()=>({t:'descend',h:hm.id}),()=>({t:'end',k:'nope'}),()=>({t:'end',k:S.seed+':'+S.floor,r:S.round}),()=>({t:'rm',id:h.id,o:R()<.5?undefined:h.owner}),
-    ()=>({t:'add',cls:pick([...CLS,'bard']),name:'X'}),()=>({t:'start'}),()=>({t:'leave'}),()=>R()<.1?{t:'lobby'}:{t:'nothing'}];
-  return[u,pick(opts)()]}
+    ()=>({t:'add',cls:pick([...CLS,'bard']),name:'X'}),()=>({t:'start'}),()=>({t:'leave'}),()=>R()<.1?{t:'lobby'}:{t:'nothing'},
+    // Fields of the wrong type: JavaScript compares them and they never match, so these are refused. A name that is not text gives the class name
+    ()=>({t:'end',r:String(S.round)}),()=>({t:'end',k:5}),()=>({t:'end',fc:true}),()=>({t:'end',r:S.round,fc:[S.fc]}),()=>({t:'rm',id:h.id,o:5}),
+    ()=>({t:'pick',h:hm.id,id:(hm.pick||[])[0],of:hm.pick}),()=>({t:'pick',h:hm.id,id:(hm.pick||[])[0],of:7}),()=>({t:'move',h:5,x:3,y:3}),()=>({t:'move',h:hm.id,x:1e20,y:3}),
+    ()=>({t:'skill',h:hm.id,s:['strike'],x:hm.x,y:hm.y}),()=>({t:'force',now:'soon'}),()=>({t:'equip',h:hm.id,id:{}}),()=>({t:'add',cls:pick(CLS),name:{n:1}}),()=>({t:7}),
+    ()=>({t:'drop',id:true}),()=>({t:'unequip',h:hm.id,slot:0}),()=>({t:'descend',h:[hm.id]})];
+  return[R()<.04?null:u,pick(opts)()]}
 
 function runs(N,SEED,onStep){const B=require(path.join(__dirname,'..','..','tests','bot.js'));let r=0;
   for(const n of[1,2,3,4,5,6])for(let k=0;k<N;k++,r++){
@@ -68,6 +73,10 @@ const N=+arg[1]||6,SEED=+arg[2]||20261220;
 {const lines=[],slots=[undefined,'weapon','armor','trinket'];let s=0;for(let l=0;l<=11;l++)for(const slot of slots)for(const cls of[undefined,...CLS])for(const q of[0,1])for(const min of[0,1,3]){s++;
   const o={id:'i'+s,slot,cls,q,min},it=L.genItem(L.rng(s*2654435761),l,o);lines.push(JSON.stringify({seed:s*2654435761,l,o,it:canon(it)}))}
   fs.writeFileSync(path.join(out,'items.jsonl'),lines.join('\n')+'\n')}
+// Numbers as JavaScript writes them: tiny, huge, negative, fractional
+{const v=[0,-0,1,-3,0.5,1.5,-2.5,0.1,1/3,2/3,1e-6,1e-7,0.00001,123.456,1e20,1e21,1.5e21,9.3e18,2**53,2**53+2,-(2**60),1766200000000,0.000123,5e-324,1.7976931348623157e308,-1e-7,12345678901234567890];
+  for(let i=1;i<200;i++)v.push(Math.sin(i)*10**((i%40)-20),i/7,-i*1e15/3);
+  fs.writeFileSync(path.join(out,'numbers.jsonl'),v.map(x=>JSON.stringify({v:x,s:String(x)})).join('\n')+'\n')}
 // Runs: the state's hash after every action, and what the page would show every few actions
 const seen=new Set(),tally={},EV={won:/Depths are yours/,lost:/party has fallen/,'floor 3':/^Floor 3/,burst:/bursts\./,'warden calls':/calls up its servants/,rune:/rune/,shrine:/shrine/,vault:/treasure vault/,carried:/carried .* along/,away:/: away\./,'called early':/called early/,upgrade:/ chooses /,equip:/ equips /,'take off':/ takes off /,'left behind':/left behind/,revive:/back on their feet/,mend:/ mends /,poison:/suffers from poison|succumbs/,fire:/ burns\./,elite:/an elite:/,'taken out':/taken out of the party/,chest:/opens a chest/};
 const count=S=>{for(const l of S.log)if(!seen.has(l)){seen.add(l);for(const k in EV)if(EV[k].test(l.t))tally[k]=(tally[k]||0)+1}};

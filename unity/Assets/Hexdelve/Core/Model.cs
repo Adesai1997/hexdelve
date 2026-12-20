@@ -2,7 +2,7 @@
 // Fields that JavaScript leaves out until they are set (Foe.El, Loot.Used, Item.W) are null or false here.
 using System.Collections.Generic;
 
-namespace Hexdelve.Rules
+namespace Hexdelve.Core
 {
     public abstract class Unit
     {
@@ -105,10 +105,12 @@ namespace Hexdelve.Rules
         public double At, F; // online: time of the last action, lease number of the last write
         public List<string> Did = new List<string>();
         public Dictionary<string, bool> Away = new Dictionary<string, bool>();
-        public bool Solo; // put on by the page for a solo game, never saved
+        public bool Solo; // put on by the page for a solo game. Saved, but dropped on load (see StateJson.FromTree)
 
-        public bool IsReady(string uid) { bool v; return Ready.TryGetValue(uid, out v) && v; }
-        public bool IsAway(string uid) { bool v; return Away.TryGetValue(uid, out v) && v; }
+        // JavaScript keys a missing player id as "null"
+        public static string Key(string uid) { return uid ?? "null"; }
+        public bool IsReady(string uid) { bool v; return Ready.TryGetValue(Key(uid), out v) && v; }
+        public bool IsAway(string uid) { bool v; return Away.TryGetValue(Key(uid), out v) && v; }
     }
 
     // One action, as a page sends it. Anything may be missing, so every field can be null

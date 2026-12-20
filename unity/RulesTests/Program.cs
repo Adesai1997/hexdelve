@@ -7,7 +7,7 @@ using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
-using Hexdelve.Rules;
+using Hexdelve.Core;
 
 static class Program
 {
@@ -21,7 +21,7 @@ static class Program
         Console.WriteLine($"culture {CultureInfo.CurrentCulture.Name}: {(-3).ToString()} {(1.5).ToString()}");
         int ids = 0;
         Rules.NewId = () => Convert36(++ids).PadLeft(7, '0');
-        Maps(dir); Items(dir);
+        Numbers(dir); Maps(dir); Items(dir);
         int steps = 0, uis = 0, runs = 0;
         foreach (var f in Directory.GetFiles(dir, "run*.jsonl").OrderBy(x => x, StringComparer.Ordinal)) { var r = Run(f, () => ids, n => ids = n); steps += r.Item1; uis += r.Item2; runs++; }
         Console.WriteLine($"runs: {runs} runs, {steps} steps and {uis} page checks match");
@@ -42,6 +42,18 @@ static class Program
     static double? Num(Dictionary<string, object> o, string k) { object v; return o != null && o.TryGetValue(k, out v) && v is double ? (double?)(double)v : null; }
 
     static void Fail(string what) { Console.WriteLine("DIFF " + what); failures++; }
+
+    static void Numbers(string dir)
+    {
+        int n = 0;
+        foreach (var o in Lines(Path.Combine(dir, "numbers.jsonl")))
+        {
+            string got = Js.Num(Num(o, "v").Value);
+            if (got != Str(o, "s")) { Fail($"number {Str(o, "s")}: c# {got}"); return; }
+            n++;
+        }
+        Console.WriteLine($"numbers: {n} written as JavaScript writes them");
+    }
 
     static void Maps(string dir)
     {
@@ -77,16 +89,6 @@ static class Program
         Console.WriteLine($"items: {n} items match");
     }
 
-    static GameAction Act(Dictionary<string, object> a)
-    {
-        Func<string, int?> i = k => { var v = Num(a, k); return v != null && v.Value == Math.Floor(v.Value) ? (int?)(int)v.Value : null; };
-        return new GameAction
-        {
-            T = Str(a, "t"), Cls = Str(a, "cls"), Name = Str(a, "name"), Id = Str(a, "id"), O = Str(a, "o"), H = Str(a, "h"), S = Str(a, "s"), Slot = Str(a, "slot"), Of = Str(a, "of"), K = Str(a, "k"),
-            X = i("x"), Y = i("y"), R = Num(a, "r"), Fc = Num(a, "fc"), Rev = Num(a, "rev"), Now = Num(a, "now"),
-        };
-    }
-
     // What the page would show, built exactly as ui() in make_fixtures.js
     static string Ui(State S, Func<int> idGet, Action<int> idSet)
     {
@@ -117,12 +119,12 @@ static class Program
         foreach (var rec in Lines(file))
         {
             object init;
-            if (rec.TryGetValue("init", out init)) { S = StateJson.FromTree((Dictionary<string, object>)Json.Parse((string)init)); idSet(0); continue; }
+            if (rec.TryGetValue("init", out init)) { S = StateJson.FromTree((Dictionary<string, object>)Json.Parse((string)init), true); idSet(0); continue; }
             int step = (int)Num(rec, "step").Value; var seed = Num(rec, "seed");
             if (seed != null) Rules.NextSeed = () => (long)seed.Value;
             var a = (Dictionary<string, object>)rec["a"];
             bool ok;
-            try { ok = Rules.Apply(S, Str(rec, "u"), Act(a)); }
+            try { ok = Rules.Apply(S, Str(rec, "u"), ActionJson.FromTree(a)); }
             catch (Exception e) { Fail($"{name} step {step} {Json.Write(a)}: {e}"); return Tuple.Create(steps, uis); }
             string canon = StateJson.Write(S, true);
             if (ok != (bool)rec["ok"] || Hash(canon) != Str(rec, "h"))

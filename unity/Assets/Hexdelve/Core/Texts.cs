@@ -2,7 +2,7 @@
 using System.Collections.Generic;
 using System.Linq;
 
-namespace Hexdelve.Rules
+namespace Hexdelve.Core
 {
     public static partial class Rules
     {

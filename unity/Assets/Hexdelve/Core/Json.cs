@@ -6,7 +6,7 @@ using System.Globalization;
 using System.Linq;
 using System.Text;
 
-namespace Hexdelve.Rules
+namespace Hexdelve.Core
 {
     public static class Json
     {
@@ -137,7 +137,6 @@ namespace Hexdelve.Rules
         public static Dictionary<string, object> ToTree(State S)
         {
             var o = D();
-            if (S.Solo) o["solo"] = true;
             o["v"] = S.V; o["code"] = S.Code; o["by"] = S.By; o["phase"] = S.Phase; o["created"] = S.Created; o["seed"] = (double)S.Seed; o["floor"] = (double)S.Floor;
             o["mode"] = S.Mode; o["round"] = (double)S.Round; o["heroes"] = S.Heroes.Select(Hero).ToList(); o["foes"] = S.Foes.Select(Foe).ToList();
             o["loot"] = S.Loot.Select(Loot).ToList(); o["seen"] = S.Seen; o["ready"] = Bools(S.Ready);
@@ -148,6 +147,7 @@ namespace Hexdelve.Rules
             o["traps"] = S.Traps.Select(t => (object)(double)t).ToList(); o["vault"] = (double)S.Vault; o["haven"] = (double)S.Haven; o["tf"] = S.Tf;
             o["lseed"] = S.Lseed == null ? null : (object)(double)S.Lseed.Value; o["useed"] = S.Useed == null ? null : (object)(double)S.Useed.Value;
             o["at"] = S.At; o["f"] = S.F; o["did"] = S.Did.Cast<object>().ToList(); o["away"] = Bools(S.Away); o["fc"] = (double)S.Fc;
+            if (S.Solo) o["solo"] = true; // last, where the page puts it on
             return o;
         }
 
@@ -200,11 +200,15 @@ namespace Hexdelve.Rules
         static Dictionary<string, int> IntMap(object v) { var d = new Dictionary<string, int>(); var o = O(v); if (o != null) foreach (var p in o) if (p.Value is double) d[p.Key] = (int)(double)p.Value; return d; }
         static Dictionary<string, bool> BoolMap(object v) { var d = new Dictionary<string, bool>(); var o = O(v); if (o != null) foreach (var p in o) if (p.Value is bool) d[p.Key] = (bool)p.Value; return d; }
 
-        public static State FromTree(Dictionary<string, object> o)
+        // solo is dropped, as migrate() in index.html drops it: from a party it would let any member send everyone back to the lobby
+        public static State FromTree(Dictionary<string, object> o) { return FromTree(o, false); }
+
+        // keepSolo: for a state this page holds itself, as for clone() in index.html, never for one read from a save or another page
+        public static State FromTree(Dictionary<string, object> o, bool keepSolo)
         {
             var S = new State
             {
-                Solo = B(o, "solo"), V = G(o, "v") is double ? (double)G(o, "v") : Rules.SAVEV, Code = Sx(o, "code"), By = Sx(o, "by"), Phase = Sx(o, "phase") ?? "lobby",
+                Solo = keepSolo && B(o, "solo"), V = G(o, "v") is double ? (double)G(o, "v") : Rules.SAVEV, Code = Sx(o, "code"), By = Sx(o, "by"), Phase = Sx(o, "phase") ?? "lobby",
                 Created = Dbl(o, "created"), Seed = G(o, "seed") is double ? (long)(double)G(o, "seed") : 1, Floor = I(o, "floor", 1), Mode = Sx(o, "mode") ?? "explore", Round = I(o, "round"),
                 Heroes = L(o, "heroes").Select(x => ReadHero(O(x))).ToList(), Foes = L(o, "foes").Select(x => ReadFoe(O(x))).ToList(),
                 Loot = L(o, "loot").Select(x => { var l = O(x); return new Loot { K = Sx(l, "k"), X = I(l, "x"), Y = I(l, "y"), Used = B(l, "used") }; }).ToList(),
@@ -249,9 +253,42 @@ namespace Hexdelve.Rules
         }
     }
 
+    public static class ActionJson
+    {
+        // A field that is there with the wrong type: JavaScript compares it, and it never matches. Null would mean "not sent", which is let through
+        public const string Invalid = "\u0000invalid";
+
+        static string Str(Dictionary<string, object> a, string k) { object v; if (!a.TryGetValue(k, out v) || v == null) return null; return v as string ?? Invalid; }
+
+        // Strings where JavaScript only reads a string and treats anything else as missing (a name that is not text becomes the class name)
+        static string Text(Dictionary<string, object> a, string k) { object v; return a.TryGetValue(k, out v) ? v as string : null; }
+
+        static double? Number(Dictionary<string, object> a, string k) { object v; if (!a.TryGetValue(k, out v) || v == null) return null; return v is double ? (double)v : double.NaN; }
+
+        // A hex: a whole number, or off the board (JavaScript's Number.isInteger and inb refuse both the same way)
+        static int? Hex(Dictionary<string, object> a, string k)
+        {
+            object v; if (!a.TryGetValue(k, out v) || !(v is double)) return null;
+            double d = (double)v; if (d != Math.Floor(d) || double.IsInfinity(d)) return null;
+            return d < -1 || d > 1000 ? -1 : (int)d;
+        }
+
+        public static GameAction FromTree(object tree)
+        {
+            var a = tree as Dictionary<string, object>; if (a == null) return null;
+            return new GameAction
+            {
+                T = Text(a, "t"), Cls = Text(a, "cls"), Name = Text(a, "name"), Id = Str(a, "id"), O = Str(a, "o"), H = Str(a, "h"), S = Str(a, "s"), Slot = Str(a, "slot"),
+                Of = Str(a, "of"), K = Str(a, "k"), X = Hex(a, "x"), Y = Hex(a, "y"), R = Number(a, "r"), Fc = Number(a, "fc"), Rev = Number(a, "rev"), Now = Number(a, "now"),
+            };
+        }
+
+        public static GameAction Read(string json) { return FromTree(Json.Parse(json)); }
+    }
+
     public static partial class Rules
     {
         // clone() in index.html is a JSON round trip, and so is this
-        public static State Clone(State S) { return StateJson.FromTree((Dictionary<string, object>)Json.Parse(StateJson.Write(S))); }
+        public static State Clone(State S) { return StateJson.FromTree((Dictionary<string, object>)Json.Parse(StateJson.Write(S)), true); }
     }
 }
