@@ -20,7 +20,7 @@ One batch went live on the Hexdelve page, and nothing is left half done. You don
 - **A duplicate class upgrade from odd data becomes a choice in line.** It shows at the next descent. That keeps one choice per level, but on the last floor the choice never comes (proposal 59). Normal play can't produce this.
 - **One test line changed.** tests/odd.js now takes a general upgrade in its two-tabs test, because a class upgrade can no longer be taken twice. The test still checks the same thing.
 - **No pull request.** As on every night, main moves only by fast-forward, after the tests pass.
-- **I stopped at 00:15 with time left**, to keep part of your usage in reserve. It can't be measured from here. The third hunt found no clear defects.
+- **I stopped at 00:12 with time left**, to keep part of your usage in reserve. It can't be measured from here. The third hunt found no clear defects.
 
 ## What was checked
 
@@ -38,7 +38,7 @@ One batch went live on the Hexdelve page, and nothing is left half done. You don
 
 ## The run
 
-- **Time:** one batch, 23:09 to 00:15, with one reviewer.
+- **Time:** one batch, 23:09 to 00:12, with one reviewer.
 - **Usage:** it can't be measured from here, so I paced by feel.
 - **What I didn't do:** spend money, sign in, write to the party database, or change sharing. The publish kept the page's permissions as they were.
 
