@@ -72,6 +72,10 @@ Cloud sessions do not share a home folder, so the notes and the profile live her
 - The game script sits inside a `{}` block, so Playwright can't reach S and the other globals from evaluate. Add a probe inside the block on a copy of the page (tests/ui_smoke.py has its own ways in).
 - Rune texts go through runeHit(S,h) and aiming texts through aimAt(S,h,id,f) and previewTxt(...,a): the card, the hint, the keyboard line and the map mark must all ask them, never heroTakes or validTarget alone (since 2026-12-18).
 - Headless Chromium does not fire a `(resolution: …dppx)` media change when CDP changes the pixel ratio. ui_smoke's 'pixel ratio, no resize' section fires the listener itself.
+- A class upgrade counts once a hero (since 2026-12-19): pickUp refuses one already taken, and migrate keeps the first copy and turns the rest into a choice in line. General upgrades may still repeat. A test that takes the same upgrade twice must take a general one.
+- stow(S,it,quiet) returns what it left behind (the new item or an older one) or null; with quiet the caller writes the line. openChest stows before it writes the chest line.
+- The focus lift above an open chest or level-up panel on a phone runs only within 300 ms of a key (keyAt). A panel rebuilt by another player's move puts the focus back without a key, and the page must not scroll then.
+- Never import tests/ui_smoke.py from a hunting script: importing runs it and writes tests/__pycache__. Copy its helpers instead.
 - Two implementers on index.html at once: give each a git worktree (`git worktree add <scratch>/wt-x HEAD --detach`) and one named part of the file, then apply both diffs to the run branch. Plain `git apply` per file; `--3way` refuses once the tree has changes.
 
 ## Git rules (Alan's standing rules, from his git-sync skill)

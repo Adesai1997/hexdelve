@@ -84,3 +84,10 @@ Clear defects found that night were fixed at once (f7b9632, 6c17aa8). These are 
 54. Status icons and their turn counts are small (about 8 px tall on a phone) and a little blurred at pixel ratio 1. Draw them at whole pixels with a larger floor?
 55. "Aim at a hex beside it" picks the first hex that works, not the best: another hex beside the foe can do more or less, as when an exploding foe is in one area and not the other. Name the hex ("to its east") or pick the one that does most?
 56. On very small phones held sideways (568x320) the foe card above or below a foe can be as short as 45 px. It no longer covers the foe, as it did in about half the positions. Scroll the map so the foe sits nearer an edge?
+
+## Found on the night of 2026-12-19 (proposals, not asked for by Alan)
+Clear defects found that night were fixed at once (9eb7129). These are product choices: wait for Alan's word.
+57. A chest opened with a full bag puts the find in the bag and throws out the least valuable older item. The log names it, but the chest panel shows only the new item. Name the item that was pushed out in the panel?
+58. Party data from another page can hold a unit standing in a wall, two living units on one hex, a hero "down" with health left, or negative health. Loading accepts it and play goes on without errors. Refuse such a party, or put it right on load?
+59. If odd saved data holds a class upgrade twice, the copy becomes a choice in line. That choice shows at the next descent, so on the last floor it is never offered. Normal play can't produce this. Offer it at once instead?
+60. When saving fails (storage full), the warning says the run "is lost when you close or reload the page", but a reload brings back the last point that was saved, without saying so. Reword the warning ("progress since the last save is lost"), or say on reload that the run went back?
