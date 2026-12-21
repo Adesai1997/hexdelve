@@ -27,6 +27,7 @@ Cloud sessions do not share a home folder, so the notes and the profile live her
 - Some sessions have Artifact instead of get_artifact / publish_files. Publish with `url` and `file_path`, leave `capabilities` out (they carry over), and it keeps sharing as it is.
 - The first publish of a night is refused until the live page has been read in full. If the live page equals main at the start of the night (check with cmp against the saved copy), publishing again after the refusal goes through. It may take two refusals: first the differences are shown, then the same content is refused once more.
 - A read with `path: index.html` saves the live page wrapped in the platform's own html/head/body, so cmp with main always differs. Check that main's whole file is contained in it, plus the batch's markers.
+- A second publish in the same session, after this session's own publish is still the live version, goes through at once (2026-12-20).
 
 ## Never touch
 - Other repos. The user's other scheduled tasks.
@@ -76,6 +77,9 @@ Cloud sessions do not share a home folder, so the notes and the profile live her
 - stow(S,it,quiet) returns what it left behind (the new item or an older one) or null; with quiet the caller writes the line. openChest stows before it writes the chest line.
 - The focus lift above an open chest or level-up panel on a phone runs only within 300 ms of a key (keyAt). A panel rebuilt by another player's move puts the focus back without a key, and the page must not scroll then.
 - Never import tests/ui_smoke.py from a hunting script: importing runs it and writes tests/__pycache__. Copy its helpers instead.
+- The toast lets taps through (pointer-events:none) and is at most min(90vw,640px) wide (since 2026-12-20). Never put a control in it.
+- After the last level-up choice (since 2026-12-20): after a key, the focus goes to the level-up button if one is left, else to the map through refocus(); without a key (a click, another player's move) to the picked hero's row ('p'+sel). Never to the first .side button: for a geared hero that is Take off. closePick runs inside refocus.
+- Focusing #cv runs mapFocus -> go -> toView, which can scroll the page for a keyboard player. Don't hand the focus to the map on another player's move.
 - Two implementers on index.html at once: give each a git worktree (`git worktree add <scratch>/wt-x HEAD --detach`) and one named part of the file, then apply both diffs to the run branch. Plain `git apply` per file; `--3way` refuses once the tree has changes.
 
 ## Git rules (Alan's standing rules, from his git-sync skill)

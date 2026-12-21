@@ -78,7 +78,7 @@ Clear defects found that night were fixed at once (bf2ab81, 2a9c7ef, ecd4b58). T
 
 ## Found on the night of 2026-12-18 (proposals, not asked for by Alan)
 Clear defects found that night were fixed at once (f7b9632, 6c17aa8). These are product choices: wait for Alan's word.
-51. The party room says foes hit "×1.06" harder for two heroes, but damage is rounded on small numbers, so for two heroes only 2 of 33 foe kinds hit harder, and for four a goblin goes from 3 to 4 (+33%). Change the text to the real numbers, or round by chance?
+51. The party room says foes hit "×1.06" harder for two heroes, but damage is rounded on small numbers, so for two heroes only 2 of 33 foe kinds hit harder, and for four a goblin goes from 3 to 4 (+33%). Change the text to the real numbers, or round by chance? (2026-12-20: measured over floor 1, the real factor is ×1.00 for two and three heroes, shown ×1.06 and ×1.12; ×1.24 for four, shown ×1.18; ×1.38 for six, shown ×1.30.)
 52. Total crit has no cap: gear stops at 50%, but Keen eye can be offered again, so two of them and full gear reach 100% or more. The text is right since tonight; should crit stop at, say, 75%?
 53. Between 901 and about 1060 px wide the map scrolls sideways, while at 900 px it fits (two columns start at 901). Raise the two-column width to about 1080 px, or narrow the side panel there?
 54. Status icons and their turn counts are small (about 8 px tall on a phone) and a little blurred at pixel ratio 1. Draw them at whole pixels with a larger floor?
@@ -91,3 +91,13 @@ Clear defects found that night were fixed at once (9eb7129). These are product c
 58. Party data from another page can hold a unit standing in a wall, two living units on one hex, a hero "down" with health left, or negative health. Loading accepts it and play goes on without errors. Refuse such a party, or put it right on load?
 59. If odd saved data holds a class upgrade twice, the copy becomes a choice in line. That choice shows at the next descent, so on the last floor it is never offered. Normal play can't produce this. Offer it at once instead?
 60. When saving fails (storage full), the warning says the run "is lost when you close or reload the page", but a reload brings back the last point that was saved, without saying so. Reword the warning ("progress since the last save is lost"), or say on reload that the run went back?
+
+## Found on the night of 2026-12-20 (proposals, not asked for by Alan)
+Clear defects found that night were fixed at once (c2b02fd, 70138d9). 61 to 66 are product choices: wait for Alan's word. 67 is quality work a nightly run may take.
+61. The party room says a lone hero meets "~2 foes" a room, but over 400 seeds it is about 2.5. The estimate (roomFoes) runs 0.1 to 0.28 under the real average for every party size, which only shows when the rounding tips, as it does for one hero. Refit the estimate, or show one decimal?
+62. Poison and Doom on a foe vanish when its group loses track of the party: a group that goes back to rest has its effects cleared, and resting foes take no poison ticks. Venom blade, Bat swarm and gear poison then do less than their text says. Let effects run on while foes rest?
+63. Overkill counts towards healing. Drain, gear lifesteal and a vampiric elite heal from the whole hit, not from the health that was there: a Drain of 6 on a foe with 1 HP heals 3. The texts say "the damage dealt". Count only what was taken? Goes with 39.
+64. On a small phone held sideways (568x320), an open chest or level-up panel covers the whole map below the top bar. Its content scrolls, so it can be used, but no part of the map shows until it is closed. Goes with 48 and 56.
+65. Text ignores the browser's own font-size setting, as every size is in pixels (page zoom works, so this meets WCAG). With text at 200%, the home heading's last word runs off the right edge at 1280 px, and at 375 px "Defeated" widens the end card so its text and button are cut off. Move to rem, or cap those two headings?
+66. A full repaint after every action redraws the whole floor. In headless Chromium at 4x CPU throttling it takes 48 ms (1280 px, pixel ratio 2) to 87 ms (375 px, pixel ratio 3), mostly the browser rasterising the canvas, not the game's own drawing (about 4 ms). Worth measuring on a real phone before changing anything.
+67. Hovering a foe plays its turn on a copy twice (once for the card, once for the threat area): about 3 ms extra at 4x throttling. Remember intent per state and foe. Low value; mind the cache traps in NOTES.
