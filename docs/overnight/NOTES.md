@@ -80,6 +80,8 @@ Cloud sessions do not share a home folder, so the notes and the profile live her
 - The toast lets taps through (pointer-events:none) and is at most min(90vw,640px) wide (since 2026-12-20). Never put a control in it.
 - After the last level-up choice (since 2026-12-20): after a key, the focus goes to the level-up button if one is left, else to the map through refocus(); without a key (a click, another player's move) to the picked hero's row ('p'+sel). Never to the first .side button: for a geared hero that is Take off. closePick runs inside refocus.
 - Focusing #cv runs mapFocus -> go -> toView, which can scroll the page for a keyboard player. Don't hand the focus to the map on another player's move.
+- foesAct walks a snapshot of every foe (since 2026-12-21): those awake at the round's start take their turn, the others doze(): poison, stun, root and Doom run on, and poison may kill them. A foe that loses track keeps its effects. In a fight intent() plays a sleeper's round too, and threat() lets a sleeper that poison kills first stop blocking the way. Between fights nothing runs.
+- hitFoe returns the health the hit really took, not the blow (since 2026-12-21). Drain, lifesteal and vampiric heals count only that.
 - Two implementers on index.html at once: give each a git worktree (`git worktree add <scratch>/wt-x HEAD --detach`) and one named part of the file, then apply both diffs to the run branch. Plain `git apply` per file; `--3way` refuses once the tree has changes.
 
 ## Git rules (Alan's standing rules, from his git-sync skill)
