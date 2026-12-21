@@ -595,7 +595,8 @@ const flanks=(S,h,sk,t)=>sk.flank&&(S.heroes.length===1||S.heroes.some(o=>o!==h&
 function preview(S,h,id,f,a){const sk=has(SK,id)&&skOf(h,id);if(!sk||!sk.dmg)return null;const crit=Math.min(100,gear(h,'crit')),sure=crit>=100,hit=o=>foeTakes(o,sk.dmg+flanks(S,h,sk,o)+h.pow)*(sure?2:1),flank=flanks(S,h,sk,f),d=hit(f),[cx,cy]=sk.tg==='self'?[h.x,h.y]:a||[f.x,f.y];
   const b=sk.aoe&&!sk.ally&&d<f.hp?S.foes.reduce((n,e)=>n+(e!==f&&e.el==='explosive'&&e.hp>0&&e.hp<=hit(e)&&hd(e.x,e.y,cx,cy)<=sk.aoe&&hd(e.x,e.y,f.x,f.y)===1?foeTakes(f,blast(e)):0),0):0;
   return{d:d+b,b,flank,crit,sure,max:crit&&!sure?d*2+b:d+b,kills:f.hp<=d+b?'yes':crit&&!sure&&f.hp<=d*2+b?'crit':''}}
-function hitFoe(S,h,f,b){let d=foeTakes(f,b+h.pow);const c=gear(h,'crit');if(c&&roll(S)()*100<c){d*=2;fx(S,f.x,f.y,'crit','#f4c542')}f.hp-=d;fx(S,f.x,f.y,'-'+d,'#ff4f6d');if(f.hp<=0)slain(S,f,`falls to ${h.name}`);return d}
+// Returns the health the hit really took, so what heals from it (Drain, lifesteal) never counts a blow past the last point
+function hitFoe(S,h,f,b){let d=foeTakes(f,b+h.pow);const c=gear(h,'crit');if(c&&roll(S)()*100<c){d*=2;fx(S,f.x,f.y,'crit','#f4c542')}const took=Math.min(d,f.hp);f.hp-=d;fx(S,f.x,f.y,'-'+d,'#ff4f6d');if(f.hp<=0)slain(S,f,`falls to ${h.name}`);return took}
 // What gnaws at a unit turn by turn: turns left under its name, damage a turn beside it. The stronger dose and the longer clock win
 const AIL={poison:'pd',burn:'bd'};
 function ail(u,k,n,turns){const d=AIL[k];u.st[d]=u.st[k]?Math.max(u.st[d]||0,n):n;u.st[k]=Math.max(u.st[k]||0,turns)}
@@ -693,17 +694,17 @@ function stepToward(S,f,t){const m=mapOf(S),s=I(f.x,f.y),src=cellsWithin(t.x,t.y
   for(const c of q)if(df[c]>=0&&df[c]*10+d[c]<bs){bs=df[c]*10+d[c];best=c}
   if(df[best]!==0){let k=runes.find(k=>src.includes(k));if(k==null&&best===s)k=runes.find(k=>dg[k]>=0&&dg[k]<dg[s]);if(k!=null)best=k}
   f.x=best%W;f.y=(best/W)|0}
-function attack(S,f,t){const b=FO[f.kind],hits=(b.boss?live(S).filter(h=>hd(h.x,h.y,f.x,f.y)===1):[t]).map(h=>({id:h.id,n:h.name,d:heroTakes(h,f.dmg),h}));
+function attack(S,f,t){const b=FO[f.kind],hits=(b.boss?live(S).filter(h=>hd(h.x,h.y,f.x,f.y)===1):[t]).map(h=>{const d=heroTakes(h,f.dmg);return{id:h.id,n:h.name,d,took:Math.min(d,h.hp),h}});
   log(S,`${foeName(f)} ${b.ail?b.ail==='burn'?'throws embers at':'puffs spores at':b.r>1?'shoots':b.boss?'cleaves':'hits'} ${hits.map(x=>x.n).join(', ')}.`);
   for(const x of hits){hurt(S,x.h,x.d);if(b.ail&&!x.h.down)ail(x.h,b.ail,b.ad,b.at)}
-  if(f.el==='vampiric'){const n=Math.min(f.mhp-f.hp,hits.reduce((a,x)=>a+x.d,0));if(n>0){f.hp+=n;fx(S,f.x,f.y,'+'+n,'#57b85a')}}
+  if(f.el==='vampiric'){const n=Math.min(f.mhp-f.hp,hits.reduce((a,x)=>a+x.took,0));if(n>0){f.hp+=n;fx(S,f.x,f.y,'+'+n,'#57b85a')}}
   return hits.map(x=>({id:x.id,n:x.n,d:x.d,down:x.h.down}))}
 const tick=f=>{if(f.st.root)f.st.root--;if(f.st.vuln)f.st.vuln--};
 // A group nods off together, once every one of them is out of sight and over 12 steps away. The boss never does, so its guards stay up too
 function onGuard(S){const V0=vis(S),hf=field(S,live(S).map(h=>I(h.x,h.y)));return new Set(S.foes.filter(f=>{const k=I(f.x,f.y);return f.awake&&(FO[f.kind].boss||V0.has(k)||hf[k]>=0&&hf[k]<=12)}).map(f=>f.g))}
 // One foe's turn. Returns what it did. k: rest, poison (it died of it), stun, mend (who, n), go (at: the hero it went for, hits) or none. calls: servants called up first
 function foeTurn(S,f,near){const m=mapOf(S),b=FO[f.kind],o={k:'none',calls:0,hits:[]};
-  if(!near.has(f.g)){f.awake=false;f.st={};o.k='rest';return o}
+  if(!near.has(f.g)){f.awake=false;o.k=doze(S,f);return o}
   if(f.st.poison){f.hp-=f.st.pd;f.st.poison--;fx(S,f.x,f.y,'-'+f.st.pd,'#9be15d');if(f.hp<=0){slain(S,f,'succumbs to poison');o.k='poison';return o}}
   if(f.st.stun){f.st.stun--;fx(S,f.x,f.y,'stunned','#f4c542');tick(f);o.k='stun';return o}
   if(b.boss&&S.round%3===0){const free=nb(f.x,f.y).filter(([a,c])=>m.t[I(a,c)]&&!occupied(S,a,c)&&!trapAt(S,a,c)).slice(0,2);free.forEach(c=>mkFoe(S,'goblin',c,f.g,true));o.calls=free.length;if(free.length)log(S,'The Bone Warden calls up its servants.','warn')}
@@ -712,14 +713,18 @@ function foeTurn(S,f,near){const m=mapOf(S),b=FO[f.kind],o={k:'none',calls:0,hit
   const t=chooseTarget(S,f);
   if(t){o.k='go';o.at={id:t.id,n:t.name};if(!fcanHit(S,f,f.x,f.y,t)&&!f.st.root){stepToward(S,f,t);o.rune=spring(S,f)}if(fcanHit(S,f,f.x,f.y,t))o.hits=attack(S,f,t)}
   tick(f);return o}
+// A foe that rests while the fight goes on keeps what ails it, and the clocks run on: poison still hurts and may kill it, stun, root and Doom wear off. Between fights nothing runs
+// Returns poison when it dies of it, else rest
+function doze(S,f){if(f.st.poison){f.hp-=f.st.pd;f.st.poison--;fx(S,f.x,f.y,'-'+f.st.pd,'#9be15d');if(f.hp<=0){slain(S,f,'succumbs to poison');return'poison'}}if(f.st.stun)f.st.stun--;tick(f);return'rest'}
 // What the heroes suffer and then the foes' turns, always in the order of S.foes, until the run is over. A foe woken on the way waits for the next round
 // last: stop after this foe and return what it did. Nothing comes back when it did not live to have its turn, or the run ended before
-function foesAct(S,last){ailing(S);if(ended(S))return;const near=onGuard(S);for(const f of S.foes.filter(f=>f.awake)){const o=f.hp>0?foeTurn(S,f,near):undefined;if(f===last)return o;if(ended(S))return}}
+// Foes asleep when the round starts only doze, in the same order, so a card that plays the round on a copy meets the same poison deaths and bursts
+function foesAct(S,last){ailing(S);if(ended(S))return;const near=onGuard(S),up=new Set(S.foes.filter(f=>f.awake));for(const f of [...S.foes]){if(!up.has(f)){const k=f.hp>0?doze(S,f):'';if(f===last)return k?{k:k==='poison'?'poison':'asleep',calls:0,hits:[]}:undefined;if(ended(S))return;continue}const o=f.hp>0?foeTurn(S,f,near):undefined;if(f===last)return o;if(ended(S))return}}
 // What a foe would do if the round ended now: its real turn, played on a copy after those of the foes before it. x, y: where it would end up
-// k as for foeTurn, or asleep, or blast: an earlier foe's burst kills it before its turn (nothing else can). none: the run is over by then
-function intent(S,f){if(!f.awake)return{k:'asleep',calls:0,hits:[],x:f.x,y:f.y};const T=clone(S),g=T.foes[S.foes.indexOf(f)],o=foesAct(T,g)||{k:f.hp>0&&g.hp<=0?'blast':'none',calls:0,hits:[]};return{...o,x:g.x,y:g.y}}
+// k as for foeTurn, or asleep, or blast: an earlier foe's burst kills it before its turn (nothing else can). none: the run is over by then. In a fight a sleeper's round is played too, as its poison still runs
+function intent(S,f){if(!f.awake&&S.mode!=='combat')return{k:'asleep',calls:0,hits:[],x:f.x,y:f.y};const T=clone(S),g=T.foes[S.foes.indexOf(f)],o=foesAct(T,g)||{k:f.hp>0&&g.hp<=0?'blast':f.awake?'none':'asleep',calls:0,hits:[]};return{...o,x:g.x,y:g.y}}
 // Hexes a foe can walk to this coming turn, and those it could then hit. Foes that can walk or die before it is their turn do not stand in its way, and the hex its card has it end on is always in: a hero who falls before its turn opens a way too
-function threat(S,f){if(!f.awake||f.st.stun)return{go:[],hit:[]};const m=mapOf(S),i=S.foes.indexOf(f),stays=(o,k)=>k>=i||!o.awake||(o.st.root||o.st.stun)&&!(o.st.poison&&o.hp<=o.st.pd),w=foeSteps({...S,foes:S.foes.filter(stays)},f),o=intent(S,f),go=f.st.root?[I(f.x,f.y)]:[...new Set([...w.q,...w.runes,I(o.x,o.y)])],hit=new Set();for(const c of go)for(const k of seenFrom(m,c%W,(c/W)|0,FO[f.kind].r))if(m.t[k])hit.add(k);return{go,hit:[...hit]}}
+function threat(S,f){if(!f.awake||f.st.stun)return{go:[],hit:[]};const m=mapOf(S),i=S.foes.indexOf(f),stays=(o,k)=>k>=i||(!o.awake||o.st.root||o.st.stun)&&!(o.st.poison&&o.hp<=o.st.pd),w=foeSteps({...S,foes:S.foes.filter(stays)},f),o=intent(S,f),go=f.st.root?[I(f.x,f.y)]:[...new Set([...w.q,...w.runes,I(o.x,o.y)])],hit=new Set();for(const c of go)for(const k of seenFrom(m,c%W,(c/W)|0,FO[f.kind].r))if(m.t[k])hit.add(k);return{go,hit:[...hit]}}
 // The same in words, for the page
 function effects(u){const s=u.st||{},o=[];
   if(s.stun)o.push('Stunned: loses its next '+(s.stun>1?turnsN(s.stun):'turn')+'.');if(s.root)o.push(`Rooted: can’t move for ${turnsN(s.root)}.`);if(s.poison)o.push(`Poisoned: ${s.pd||0} damage a turn, ${turnsN(s.poison)} left.`);if(s.burn)o.push(`On fire: ${s.bd||0} damage a turn, ${turnsN(s.burn)} left.`);if(s.vuln)o.push(`Doomed: takes 50% more damage from hits, ${turnsN(s.vuln)} left.`);
@@ -727,7 +732,7 @@ function effects(u){const s=u.st||{},o=[];
 const listN=a=>a.length<2?a.join(''):a.slice(0,-1).join(', ')+' and '+a[a.length-1];
 function intentTxt(S,f){const o=intent(S,f),far=o.x!==f.x||o.y!==f.y,n=o.at&&o.at.n,call=o.calls?'Likely to call up servants. ':'';
   // Why it waits or cannot come closer stays unsaid, as the reason may be a foe out of sight
-  switch(o.k){case'asleep':return'Asleep. It has not noticed you.';case'rest':return'Likely to lose track of you and settle down.';case'poison':return`Likely to die of poison before it acts${f.el==='explosive'?', and to burst':''}.`;case'stun':return'Stunned, so it loses its coming turn.';case'blast':return`Likely to be caught in a blast before it acts${f.el==='explosive'?', and to burst':''}.`;
+  switch(o.k){case'asleep':return'Asleep. It has not noticed you.';case'rest':return'Likely to lose track of you and settle down.';case'poison':return`${f.awake?'Likely to die of poison before it acts':'Asleep, but likely to die of poison this round'}${f.el==='explosive'?', and to burst':''}.`;case'stun':return'Stunned, so it loses its coming turn.';case'blast':return`Likely to be caught in a blast before it acts${f.el==='explosive'?', and to burst':''}.`;
     case'mend':{const w=S.foes.find(x=>x.id===o.w);return`Likely to mend ${w&&vis(S).has(I(w.x,w.y))?o.who:'a foe out of sight'} for ${o.n}.`}
     case'go':if(!o.hits.length)return call+(f.st.root?`Likely to stay put: it is rooted and can’t reach ${n}.`:far?`Likely to ${o.rune?`cross a rune for ${o.rune} damage`:`move towards ${n}`}, but can’t attack this turn.`:`Likely to wait: it can’t get any closer to ${n}.`);
       {const dn=o.hits.filter(x=>x.down);return`${call}Likely to ${o.rune?`cross a rune for ${o.rune} damage and attack`:far?'come and attack':'attack'} ${listN(o.hits.map(x=>`${x.n} for ${x.d}`))} damage${FO[f.kind].ail&&dn.length<o.hits.length?FO[f.kind].ail==='burn'?' and set them on fire':' and poison them':''}.${dn.length?` That would bring down ${listN(dn.map(x=>x.n))}.`:''}`}}
