@@ -199,10 +199,10 @@ async def level(pg,touch):
         await pg.keyboard.press('Tab'); assert await fk()=='up'+S['heroes'][0]['pick'][0]; await pg.keyboard.press('Enter'); k=0
     T=await state(pg); assert T['heroes'][0]['up']==[S['heroes'][0]['pick'][k]] and T['heroes'][0]['pick']==[] and len(T['heroes'][1]['pick'])==3
     assert await pg.text_content('#lvlt')=='Ilsa has reached level 2','the next hero follows'; assert f'{want[k][0]}: {want[k][2]}' in await pg.text_content('#selcard .ups')
-    # one hero with two choices in line: a double tap takes one, and the focus lands in the side panel after the last
+    # one hero with two choices in line: a double tap takes one, and after the last, by keys, the focus is on the map
     Q=json.loads(json.dumps(T)); Q['heroes'][1]['pick']=[]; Q['heroes'][0].update(up=[],pick=['tough','power','bash'],due=1,lvl=3); await load(pg,json.dumps(Q)); await press('[data-fk=lvl]'); await pg.wait_for_timeout(450); await stop(pg); await press('[data-fk=uptough]')
     await soon(pg); await pg.evaluate("()=>document.querySelectorAll('#lvl .up')[0].dispatchEvent(new MouseEvent('click',{detail:2,bubbles:true}))"); h=(await state(pg))['heroes'][0]; assert h['up']==['tough'] and len(h['pick'])==3,'a double tap must not take the next choice'; await tick(pg)
-    await pg.locator('#lvl .up').first.focus(); await pg.keyboard.press('Enter'); h=(await state(pg))['heroes'][0]; assert len(h['up'])==2 and h['pick']==[] and await box.is_hidden(); assert await pg.evaluate("()=>!!document.activeElement.closest('.side')"),'focus lost after the last choice'
+    await pg.locator('#lvl .up').first.focus(); await pg.keyboard.press('Enter'); h=(await state(pg))['heroes'][0]; assert len(h['up'])==2 and h['pick']==[] and await box.is_hidden(); assert await fk()=='cv',f'after the last choice by keys the focus is on {await fk()}, not the map'
     await load(pg,json.dumps(T)); await press('[data-fk=lvl]')
     # a fight hides it and says why, an opened chest goes first
     await press('[data-fk=later]'); assert await pg.text_content('[data-fk=lvl]')=='Level up: choose for Ilsa','the way back without picking the hero first'; await press('[data-fk=lvl]'); assert await pg.text_content('#lvlt')=='Ilsa has reached level 2'; await press('[data-fk=later]'); await press('.prow:nth-child(2)'); await press('[data-fk=lvl]'); assert await box.is_visible(); F=json.loads(json.dumps(T)); F['mode']='combat'; F['round']=1; await load(pg,json.dumps(F)); await press('.prow:nth-child(2)'); assert await box.is_hidden() and 'once the fight is over' in await pg.text_content('#selcard') and await pg.locator('[data-fk=lvl]').count()==0
@@ -688,6 +688,13 @@ async def bagkeys(pg):
     await K.press('Escape'); assert await pg.locator('#find').is_hidden()
     T=json.loads(json.dumps(S)); T['heroes'][0].update(lvl=2,pick=['tough','power','bash'],up=[]); await load(pg,json.dumps(T)); await pg.focus('[data-fk=lvl]'); await K.press('Enter'); await pg.focus('#lvl [data-fk=uptough]'); await K.press('?'); assert await fk()=='uptough' and not await pg.evaluate("()=>document.querySelector('#keys').open"),'? must not leave the choice'
     await K.press('Escape'); assert await pg.locator('#lvl').is_hidden(); await pg.focus('#cv'); await K.press('?'); assert await pg.evaluate("()=>document.querySelector('#keys').open"),'? still opens the list on the map'
+    # the last choice taken by keys hands the focus to the map, not to the first button of the side panel (Take off), so the next Enter changes no gear
+    await load(pg,json.dumps(T)); await pg.focus('[data-fk=lvl]'); await K.press('Enter'); await K.press('Tab'); assert await fk()=='uptough'; await K.press('Enter'); await settle(pg); U=await state(pg)
+    assert U['heroes'][0]['up']==['tough'] and U['heroes'][0]['pick']==[] and await pg.locator('#lvl').is_hidden(); assert await fk()=='cv',f'after the last choice the focus is on {await fk()}'
+    await K.press('Enter'); await settle(pg); V=await state(pg); assert V['heroes'][0]['eq']==U['heroes'][0]['eq'] and V['bag']==U['bag'],'a second Enter must not change gear'
+    # a click on the last choice comes after no key, as another player's move would: the focus goes to the hero's row and the page doesn't scroll
+    await load(pg,json.dumps(T)); await pg.focus('[data-fk=lvl]'); await K.press('Enter'); await pg.wait_for_timeout(450); y=await pg.evaluate('scrollY'); await pg.click('#lvl [data-fk=uptough]'); await settle(pg)
+    assert (await state(pg))['heroes'][0]['up']==['tough'] and await pg.locator('#lvl').is_hidden(); assert await fk()=='p'+T['heroes'][0]['id'] and await pg.evaluate('scrollY')==y,f'after a click on the last choice the focus is on {await fk()}'
 # On a phone a tap leaves nothing behind on the map: no way to the hex that was tapped and no area, as no finger is over it any more
 async def trail(pg):
     S=await node("const S=%s,[k,c]=S.heroes,P=L.paths(S,c),i=P.d.findIndex((d,i)=>d===3&&L.canEnd(S,i%%W,i/W|0,c)&&L.sees(L.mapOf(S),c.x,c.y,i%%W,i/W|0));k.x=i%%W;k.y=i/W|0;k.hp-=5;console.log(JSON.stringify(S))"%json.dumps(await fight())); k=S['heroes'][0]; await load(pg,json.dumps(S))
