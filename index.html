@@ -23,7 +23,7 @@ input{font:16px Inter,sans-serif;min-height:44px;padding:8px 12px;border-radius:
 [hidden]{display:none!important}
 .vh{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 /* Forced colours paint over backgrounds, which are all there is to a bar and a dot. A picked button gets a line inside, and a second one outside while it has the keyboard */
-@media (forced-colors:active){.hpb,.sbar,.prow>i,.wl i{forced-color-adjust:none}.hpb,.sbar{border:1px solid CanvasText}[aria-pressed=true]{outline:4px solid Highlight;outline-offset:-5px}[aria-pressed=true]:focus-visible{outline:9px double Highlight}}
+@media (forced-colors:active){.hpb,.sbar,.prow>i,.wl i{forced-color-adjust:none}.hpb,.sbar,.toast{border:1px solid CanvasText}[aria-pressed=true]{outline:4px solid Highlight;outline-offset:-5px}[aria-pressed=true]:focus-visible{outline:9px double Highlight}}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style>
 </head>
@@ -102,6 +102,7 @@ claude-header{display:block;background:var(--bg2);border-bottom:1px solid var(--
 .srow{display:grid;grid-template-columns:76px minmax(0,1fr) 160px;gap:10px;align-items:center;padding:6px 8px;border-radius:8px;font-size:14px;color:var(--mute)}
 .srow.on{background:var(--bg3);color:var(--ink);font-weight:600}
 .sbar{height:12px;background:var(--bg);border-radius:6px;overflow:hidden}.sbar i{display:block;height:100%;background:var(--acc)}
+@media(max-width:374px){.srow{grid-template-columns:auto minmax(0,1fr);gap:6px 10px}.srow>.sbar{grid-column:1/-1;grid-row:2}.srow>span:last-child{text-align:right}}
 .lobbtns{display:flex;gap:10px;margin-top:18px;flex-wrap:wrap}
 @media(max-width:860px){.cols{grid-template-columns:minmax(0,1fr)}.code{font-size:40px}}
 </style>
@@ -169,7 +170,7 @@ claude-header{display:block;background:var(--bg2);border-bottom:1px solid var(--
 .over{position:fixed;inset:0;background:rgba(10,6,20,.8);display:grid;overflow:auto;z-index:5;padding:20px}
 .ovc{margin:auto;background:var(--bg2);border:2px solid var(--gold);border-radius:18px;padding:28px;max-width:440px;text-align:center}
 .ovc h2{font-size:44px;margin:0 0 10px;color:var(--gold)}
-.toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:10px;font-weight:600;z-index:9;max-width:90vw}
+.toast{position:fixed;left:0;right:0;bottom:20px;margin:0 auto;width:max-content;max-width:min(90vw,640px);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:10px;font-weight:600;z-index:9;pointer-events:none}
 /* foe card */
 .mapbox{position:relative}
 .foe{position:absolute;z-index:3;width:min(360px,calc(100% - 16px));overflow:auto;background:var(--bg2);border:2px solid var(--line);border-radius:12px;padding:8px 12px 10px;font-size:14px;line-height:1.4;overflow-wrap:anywhere;box-shadow:0 8px 24px rgba(0,0,0,.5);pointer-events:none}
