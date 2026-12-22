@@ -24,6 +24,8 @@ python3 tests/ui_smoke.py     # headless Chromium: lobby, moves, combat, stairs,
 
 New suites in `tests/` are picked up by `all.js`. Helper files there must be added to its `HELPERS`.
 
+`tools/stress/` holds long, random hunts that are not gates: online co-op chaos on the mock store, random input on the page, whole runs played through the page, and a fuzz of the rules. See its README.
+
 ## Layout of index.html
 
 The pure rules sit between the `// ===== utilities` and `// ===== pixel sprites` markers. `tests/logic.js` loads that slice,

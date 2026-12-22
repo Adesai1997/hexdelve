@@ -1,0 +1,12 @@
+--n 6 --profile mid --secs 420 --settle 20 --seed 301 --fight
+--n 2 --profile fast --fault 0.04 --late 0.15 --burst 3 --alone 0.6 --secs 100 --settle 10 --seed 201
+--n 3 --profile fast --fault 0.05 --late 0.12 --burst 3 --alone 0.5 --secs 100 --settle 10 --seed 202
+--n 6 --profile fast --fault 0.03 --late 0.10 --burst 3 --alone 0.4 --chaos 0.02 --secs 110 --settle 10 --seed 203
+--n 2 --profile mid --fault 0.06 --late 0.15 --burst 3 --alone 0.6 --secs 120 --settle 10 --seed 204
+--n 3 --profile mid --fault 0.08 --late 0.12 --burst 2 --alone 0.5 --chaos 0.02 --secs 120 --settle 10 --seed 205
+--n 6 --profile mid --fault 0.04 --late 0.10 --burst 3 --alone 0.4 --secs 130 --settle 10 --seed 206
+--n 3 --profile fast --fault 0.08 --late 0.2 --burst 4 --alone 0.7 --secs 100 --settle 10 --seed 207
+--n 2 --profile fast --fault 0.03 --late 0.25 --burst 4 --alone 0.8 --secs 100 --settle 10 --seed 208
+--n 6 --profile mid --secs 420 --settle 20 --seed 302 --fight
+--n 6 --profile fast --fault 0.06 --late 0.12 --burst 2 --alone 0.3 --chaos 0.03 --secs 110 --settle 10 --seed 209
+--n 3 --profile mid --fault 0.03 --late 0.15 --burst 3 --alone 0.6 --secs 120 --settle 10 --seed 210

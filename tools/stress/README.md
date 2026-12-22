@@ -1,0 +1,100 @@
+# Stress harnesses
+
+Long, random hunts for defects, kept from the night of 2026-12-21. They are not gates: `tests/all.js` does not run them, and a flag from one is a lead, not a verdict.
+
+- Every script finds the repo from its own place and reads `index.html` there. `PAGE=<file>` tests another page.
+- Everything they write (logs, failing runs, pictures, prepared saves, the hooked copy of the page) goes to `out/` next to the script, or to `OUT=<dir>`. `out/` is ignored by git.
+- `load.js` is shared by the node scripts: the rules of the page, a file or a revision in a vm of their own, as `tests/logic.js` does for the repo's page.
+- Needs node, python3 with playwright and its Chromium. Run one browser job at a time on two cores.
+- An old page comes from git when asked for, never from a stored copy: wherever a page is named, a revision works (`4abf59e`).
+
+## coop/ : online co-op on a mock store
+
+`lib.py` holds the mock (copied from `tests/online.py` on 2026-12-22, never imported; bring later changes over by hand) and a world of players in one browser.
+
+```
+python3 tools/stress/coop/stress.py --n 3 --profile fast --fault 0.05 --late 0.12 --burst 3 --secs 60 --settle 10 --seed 202   # smoke, 75 s
+bash tools/stress/coop/runq.sh                                    # long: the 12 runs of queue.txt, two at a time, 20 minutes, logs in out/q<n>.log
+python3 tools/stress/coop/stress.py --n 4 --secs 150 --fault 0.03 --chaos 0.03 --pages new,4abf59e,517ad8a --seed 12    # three page versions in one party
+python3 tools/stress/coop/lobby.py --profile fast --fault 0.03 --seed 2        # party-room races, six players, four scenes, 60 s
+python3 tools/stress/coop/det.py wipe 8        # scripted late writes: wipe wipe2 mimic ackrace. 30 s each
+python3 tools/stress/coop/det2.py gap 8        # scripted: gap gapre gapctl leave_late leave_late_alone rm_late rm_start tabs2 reloadwin fightsleep sleep_get sleep_set sleep_acq sleep_idle sleep_perf
+python3 tools/stress/coop/away.py              # a player closes the tab in a fight: what it costs the others each round, 80 s
+```
+
+`stress.py`: N players, one hero each, play through the page's own `act()` with `tests/bot.js` as the brain, while the store is slow, fails, answers late and lands writes 4 to 7 s late; tabs reload and close. Every few seconds play stops and every page must show what the store holds. Its options are listed at the top of the file.
+
+Reading it: the `DONE` line counts actions, writes and `forks` (writes that are not part of the final history: late writes that were put right), and ends in `violations <n>`. Each `VIOLATION <kind>` line is printed when found:
+`diverged` a page differs from the store with nobody mending it; `stuck`; `lost` a move was called saved and is not in the final history; `misinformed` a move was called refused and is in it; `doubled` an action counted twice; `rev`, `fc` a counter went back; `state`, `rules` an invariant; `refused state` some page version cannot load a state another wrote (kept in `out/refused_*.json`); `stalled`; `page error`; `harness` the harness's own trouble.
+`det.py` and `det2.py` print a time line and one `RESULT` line; the comment above each case says what it sets up.
+
+Replaying: a seed fixes the dice, not the timing, so a run does not repeat exactly. Run the same line twice more, then once calm (no `--fault`, `--late`, `--chaos`). To pin a sighting down, script its order of events as a case in `det2.py` with `st.fault(who,'set','gate',ev=...)` (a write that lands when you say) and `'ack'` (an answer that waits): that is how all three defects below were proven.
+
+## monkey/ : random input on the solo page
+
+```
+python3 tools/stress/monkey/monkey.py run 1 1 300 2 375x667      # smoke: session 1, 300 events, phone size, 20 s (7 s more the first time, for the prepared saves)
+python3 tools/stress/monkey/monkey.py run 0 300 500 60           # long: up to 300 sessions of 500 events at all three sizes, one hour at most
+python3 tools/stress/monkey/monkey.py replay tools/stress/monkey/out/fail-23.json 2     # play a failing session again, twice
+python3 tools/stress/monkey/monkey.py reduce tools/stress/monkey/out/fail-23.json 4     # cut it down for up to 4 minutes, writes fail-23.json.min.json
+python3 tools/stress/monkey/card.py                               # where the foe card sits while the map is scrolled, four sizes
+```
+
+Seeded taps, clicks, keys, held keys, scrolls, resizes, flips, reloads and typed names at 1280x860, 375x667 and 844x390, starting from a fresh party or from prepared saves (a fight, a chest, a level-up, the boss, nearly won, nearly lost; `gen.js` makes them from the page's rules). After every event: page errors, the state against `okState` and `loadState`, the stored run against memory, units and limits, focus on something hidden, a screen with no way on, sideways scroll, `undefined` or `NaN` in any text, growth of nodes and listeners.
+
+Reading it: one JSON line a session (`ev` inputs, `floor`, `scr` screens seen, `fail`) and a `TOTAL` line with `fails`, the session numbers that failed. `fail` starts with the kind: `hscroll:`, `stuck:`, `save:`, `focus:` and so on.
+A session number alone names its size, start and seed, so `run 23 1 500 5` plays session 23 again. `replay` prints the step and the failure each time: `3 None` means all 3 events passed. `foe-card.min.json` is the night's find, reduced: it passes on the current page and fails on the one before the fix:
+`git show 517ad8a:index.html > tools/stress/monkey/out/old.html; PAGE=tools/stress/monkey/out/old.html python3 tools/stress/monkey/monkey.py replay tools/stress/monkey/foe-card.min.json`
+
+## deep/ : whole solo runs by real input
+
+```
+python3 tools/stress/deep/deep.py run s1 375x667 touch 2 202 60      # smoke: name, size, mouse|touch|kb, heroes, seed, seconds. 55 s
+python3 tools/stress/deep/deep.py batch tools/stress/deep/batch.txt  # long: eight runs, 27 minutes
+python3 tools/stress/deep/deep.py sum                                 # a line a run and totals, from out/res-*.json
+python3 tools/stress/deep/poison.py                                   # what a player is told about a poisoned foe that sleeps, five staged scenes, 10 s
+```
+
+The repo's bot picks each action and the harness carries it out as a player would: taps or clicks on hexes and buttons, or keys alone, from the party room to the boss, the end screen and a new run. On the side it reloads, turns the phone, opens and pins foe cards and lets a monkey loose for a few inputs. After every action the page's state must equal the rules played on a copy, and the floor, the party rows, the hero card, the foe card and the log must say what the state holds. Foe cards are held against the round that follows.
+
+Reading it: the `RESULT` line has `res` (won, lost, unfinished when the time ran out), `deep` (the deepest floor), `fails` and `notes`. A fail starts with its kind (`state:`, `intent:`, `card:`, `show:`, `stuck:`, `reload:`, `flow:`) and is kept in `out/fail-<name>-<n>.json` with the last inputs (`trace`), the state before (`pre`) and the action. A note (`carry: ...`, `covered: ...`) says the harness could not press something; it is a defect only if a player could not either.
+Replaying: the same command plays the same run (the page's clock is held). There is no reducer: add the number of actions after the seconds to stop just after the failing step (the `step` in the failure file). `LAPSE=0.5` makes the bot blunder, so runs are lost and that end screen is played too.
+
+## rules/ : the rules alone, in node
+
+```
+node tools/stress/rules/fuzz.js 1 40                    # smoke: 40 fuzzed fights, 5 s
+SECS=600 node tools/stress/rules/fuzz.js 1 5000         # long: as many as fit in 10 minutes
+node tools/stress/rules/runs.js 3 0 2                   # smoke: 3 whole bot runs with 3 heroes, every round checked
+node tools/stress/rules/balance.js 3 3 70138d9          # smoke: 3 pairs, old rules against new (says nothing yet about balance)
+node tools/stress/rules/balance.js 150 1,2,3,4,6 70138d9      # long: 150 pairs a size, 12 minutes
+for n in 1 2 3 4 6; do node tools/stress/rules/runs.js $n 0 149 70138d9; done; node tools/stress/rules/sum.js     # long: checked runs, and the same table from them
+node tools/stress/rules/size.js                         # the biggest party document in 30 six-hero runs, against the store's 256 KiB
+```
+
+`fuzz.js` builds fights from a seed: 1 to 6 heroes, awake and sleeping foes in several groups, effects on any of them, elites, the boss, runes. `harness.js` wraps the rules so that every real enemy round is traced and held against the foe cards taken just before it; it also checks every blow, vampiric healing, loot, bursts, poison clocks and that a sleeper poisoned to death ends like an awake one. Two seeds in three play each action a second time on a copy of the state (a JSON copy or a loaded one) and compare.
+`runs.js` plays whole runs with the same checks and appends a line a run to `out/runs_<heroes>.jsonl`; delete that file before a new comparison.
+
+Reading it: `fuzz.js` prints one JSON object. `out.fail` must be `{}`; otherwise it names each failure with seeds, and `ONLY=<seed> node tools/stress/rules/fuzz.js` plays one and prints it in full. `stalled` counts fights that pass 300 rounds (3 in 425 on 2026-12-21, none traced to the rules; `STALLONLY=1` prints them with the party and the foes). `stats` says how often each thing happened: a zero there means the run did not cover it. `runs.js` must print `"fails":[]`; a failure carries its seed.
+`balance.js` and `sum.js` give old -> new with the difference and its standard error. Under two standard errors is noise, and under 150 pairs a size nothing is known.
+
+## What the runs of 2026-12-21 found
+
+See `docs/overnight/2026-12-21-morning-report.md` and that night's ledger.
+
+- coop: three defects, all fixed that night. A put-back forgot a second late write that landed during its own save, so the only member online could lose a move on reload (d7bf372; `det.py wipe`). An older copy heard during the page's own save was taken as news, so a mate's move could stay missing (4abf59e). A first write landing late on top of the same save's second try lost the move that try was built on (4fd9bc5). `det2.py gap`, `gapre` and `gapctl` script these two. Each is now a case in `tests/online.py`.
+- monkey: the foe card followed its foe out of the map box and widened the page (d7bf372), in 48,165 inputs over 91 sessions. Nothing else.
+- deep: nothing, in 21 finished runs, 9,828 actions by 24,984 inputs.
+- rules: nothing, in about 990 fuzzed fights and 438 checked runs; no shift in balance outside noise.
+
+## Traps
+
+- All browser harnesses get noisy when the machine is busy: `stuck`, `stalled`, timeouts and `harness` lines appear. Before calling something a defect, see it twice and then not at all in a calm run on an idle machine.
+- A `misinformed` flag for "The party has moved on, so that is no longer possible", where the move's earlier write then landed late and stayed, is the known limit of late writes (backlog 74c), not a new find. So is a reload by the only page open within a second of a late write landing (backlog 71): `stress.py` counts those as "lost: the only page open was reloaded".
+- A settle check must wait for slow writes still on their way (`st.flying` in `stress.py`). Without that it reports a divergence that is not one.
+- A page that is ahead of the store by `f` only, with the same content, is counted ("F ONLY") and not flagged.
+- The monkey seldom gets past floor 1. Use `deep/` for depth, and the prepared saves for the boss and the end screens.
+- `deep.py` notes are the harness's own misses more often than the page's. Read the failure file before believing one.
+- Never import `tests/online.py` or `tests/ui_smoke.py` from a harness: importing runs them. The game script sits in a `{}` block, so each harness adds one probe line to a copy of the page; old revisions need the line `lib.py` calls `mark`.
+- `stress.py --pages` gives each player a page in turn. Revisions before 9eb7129 were not tried.
+- The mock shows what the contract allows, not how the platform behaves. Real delays, lease shortening (`SHORTEN=0` turns it off) and rate limits are unproven.

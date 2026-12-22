@@ -1,0 +1,3 @@
+# Everything the harnesses write: logs, failing seeds, screenshots, generated states, hooked page copies
+**/out/
+__pycache__/

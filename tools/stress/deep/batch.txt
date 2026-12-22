@@ -1,0 +1,9 @@
+# name WxH mode heroes seed seconds: the first round of 2026-12-21 (python3 deep.py batch batch.txt)
+m1 1280x860 mouse 1 101 150
+m3 1280x860 mouse 3 103 200
+m6 1280x860 mouse 6 106 260
+t1 375x667 touch 1 201 150
+t3 375x667 touch 3 203 200
+t6 375x667 touch 6 206 260
+k1 1280x860 kb 1 301 200
+w1 844x390 touch 2 401 200

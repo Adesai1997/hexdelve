@@ -1,0 +1,67 @@
+window.T={S:()=>S,G:()=>G,ui:()=>({sel,skillSel,pinned,hover,cur,touch,keyed,find:find?{h:find.h,items:find.items.map(i=>i.id)}:null,pickFor,armed:armed?armed.k:null,onMap:keyed&&document.activeElement===document.querySelector('#cv'),afk:document.activeElement&&(document.activeElement.dataset.fk||document.activeElement.id)||''}),tie,clone,view:()=>view(),cardFoe:()=>cardFoe(),L:{/*NAMES*/}};
+window.BOT=(()=>{const module={exports:{}},process={env:{LAPSE:'0.1'}};/*BOT*/;return module.exports(window.T.L)})();
+window.X=(()=>{const T=window.T,L=T.L,$=q=>document.querySelector(q);
+const canon=x=>JSON.stringify(x,(k,v)=>v&&typeof v==='object'&&!Array.isArray(v)?Object.fromEntries(Object.keys(v).sort().map(k=>[k,v[k]])):v);
+let exp=null,pred=null,pre='',preIds=new Set();
+function decide(n){const S=T.S();if(!S)return{ph:'none'};const ui=T.ui();exp=null;pred=null;
+  const base={ph:S.phase,mode:S.mode,floor:S.floor,round:S.round,rev:S.rev,ui,n:S.heroes.length,lvl:!$('#lvl').hidden,findOpen:!$('#find').hidden,W:L.W};if(S.phase!=='play')return base;
+  let a=null;const lv=!$('#lvl').hidden&&S.heroes.find(h=>h.id===ui.pickFor&&h.pick.length);
+  if(S.mode==='explore'&&lv)a={t:'pick',h:lv.id,id:lv.pick[Math.floor(Math.random()*lv.pick.length)]};
+  if(!a&&S.mode==='explore'&&n>150&&!S.heroes.some(h=>h.pick.length)){const st=S.loot.find(l=>l.k==='stairs');if(st){const on=S.heroes.find(h=>!h.down&&h.x===st.x&&h.y===st.y);if(on)a={t:'descend',h:on.id};else for(const h of S.heroes){if(h.down)continue;const P=L.paths(S,h);if(P.d[L.I(st.x,st.y)]>0&&L.canEnd(S,st.x,st.y,h)){a={t:'move',h:h.id,x:st.x,y:st.y};break}}}}
+  for(let k=0;!a&&k<40;k++)a=BOT.bot(S,'solo');
+  if(!a)return{...base,stuck:true};
+  const r0=Math.random.get?Math.random.get():null,T2=T.clone(S),ok=L.apply(T2,'solo',T.tie(a));if(r0!=null)Math.random.set(r0);if(ok)T2.rev=(T2.rev||0)+1;exp=canon(ok?T2:S);pre=JSON.stringify(S);preIds=new Set(S.foes.map(f=>f.id));
+  if(a.t==='end')pred=S.foes.map(f=>{const o=L.intent(S,f);return{id:f.id,kind:f.kind,k:o.k,x:o.x,y:o.y,aw:f.awake}});
+  const h=S.heroes.find(x=>x.id===a.h);
+  return{...base,a,ok,hero:h&&{x:h.x,y:h.y,cls:h.cls,name:h.name},keys:h?[...L.CL[h.cls].sk,'revive']:null,tg:a.t==='skill'?L.SK[a.s].tg:null,aoe:a.t==='skill'?L.SK[a.s].aoe||0:0,owned:S.heroes.filter(x=>!x.down).map(x=>x.id)}}
+const panelsTop=()=>Math.min(innerHeight,...['#find','#lvl'].map(q=>$(q)).filter(e=>!e.hidden).map(e=>e.getBoundingClientRect()).filter(r=>r.width>innerWidth/2).map(r=>r.top));
+function pt(x,y){const G=T.G(),cv=$('#cv'),r=cv.getBoundingClientRect(),[cx,cy]=G.c(x,y),px=r.left+cx,py=r.top+cy,mw=$('#mapw'),m=mw.getBoundingClientRect();
+  const inside=px>m.left+3&&px<m.left+mw.clientWidth-3&&py>m.top+3&&py<m.top+mw.clientHeight-3&&px>2&&py>2&&px<innerWidth-2&&py<innerHeight-2,e=inside?document.elementFromPoint(px,py):null;
+  return{x:px,y:py,inside,top:!e?'':e===cv?'cv':e.closest('#foe')?'foe':e.closest('#find')?'find':e.closest('#lvl')?'lvl':e.closest('.hint')?'hint':String(e.id||e.className||e.tagName)}}
+function show(x,y){let p=pt(x,y);if(p.top==='cv')return p;const G=T.G(),mw=$('#mapw'),[cx,cy]=G.c(x,y);mw.scrollLeft=cx-mw.clientWidth/2;mw.scrollTop=cy-(mw.clientHeight-$('.hint').offsetHeight)/2;
+  const low=panelsTop(),py=$('#cv').getBoundingClientRect().top+cy;if(py<24||py>low-24)window.scrollBy(0,py-low/2);return pt(x,y)}
+function btn(q){const e=[...document.querySelectorAll(q)].find(e=>e.getClientRects().length&&!e.disabled);if(!e)return null;let r;
+  const ok=()=>{r=e.getBoundingClientRect();const x=r.left+r.width/2,y=r.top+r.height/2;if(x<0||y<0||x>=innerWidth||y>=innerHeight)return false;const t=document.elementFromPoint(x,y);return!!t&&(e.contains(t)||t.closest('button')===e)};
+  if(!ok()){e.scrollIntoView({block:'center',inline:'nearest'});if(!ok()){const low=panelsTop();window.scrollBy(0,r.top+r.height/2-low/2)}}
+  const good=ok();let cover='';if(!good){const t=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);cover=t?(t.closest('#find')?'find':t.closest('#lvl')?'lvl':t.closest('#foe')?'foe':String(t.id||t.className||t.tagName)):'off'}
+  return{x:r.left+r.width/2,y:r.top+r.height/2,ok:good,cover,txt:e.textContent.slice(0,40),fk:e.dataset.fk||e.id}}
+function tabs(q){const tgt=[...document.querySelectorAll(q)].find(e=>e.getClientRects().length&&!e.disabled);if(!tgt)return null;
+  const F=[...document.querySelectorAll('button,input,summary,a[href],[tabindex]')].filter(e=>!e.disabled&&e.tabIndex>=0&&e.getClientRects().length&&!e.closest('[inert]')&&getComputedStyle(e).visibility!=='hidden');
+  const a=document.activeElement,i=F.indexOf(a),j=F.indexOf(tgt);if(j<0)return null;if(a===tgt)return 0;if(i<0)return 9999;return j-i}
+function check(o){const S=T.S(),f=[],ui=T.ui(),out={f,ph:S?S.phase:'',floor:S?S.floor:0,mode:S?S.mode:'',round:S?S.round:0,rev:S?S.rev:0,ui,sy:scrollY,sx:scrollX};if(!S)return out;
+  if(o.cmp&&exp!=null){const anon=(str,o)=>{let k=0;for(const f of o.foes||[])if(!preIds.has(f.id))str=str.split(f.id).join('#'+k++);return str},now=anon(canon(S),S);exp=anon(exp,JSON.parse(exp));if(now!==exp){const a=JSON.parse(exp),b=JSON.parse(now),d=Object.keys({...a,...b}).filter(k=>JSON.stringify(a[k])!==JSON.stringify(b[k]));f.push('state: differs from the rules in '+d.join(',')+' :: '+d.slice(0,4).map(k=>k+': want '+JSON.stringify(a[k]).slice(0,160)+' got '+JSON.stringify(b[k]).slice(0,160)).join(' | '))}
+    else if(pred&&S.phase==='play')for(const p of pred){const g=S.foes.find(x=>x.id===p.id);if((p.k==='poison'||p.k==='blast')&&g)f.push('intent: '+p.kind+' was to die ('+p.k+') and lives');if(g&&(g.x!==p.x||g.y!==p.y))f.push('intent: '+p.kind+' was to end at '+p.x+','+p.y+' and is at '+g.x+','+g.y+' ('+p.k+')');if(g&&p.k==='rest'&&g.awake)f.push('intent: '+p.kind+' was to settle down and is awake')}}
+  let ok=false;try{ok=L.okState(S)}catch(e){f.push('okState threw: '+e.message)}if(!ok)f.push('okState: the state in memory is refused');
+  let back=null;try{back=L.loadState(JSON.parse(JSON.stringify(S)))}catch(e){f.push('loadState threw: '+e.message)}
+  if(!back)f.push('roundtrip: loadState refuses the state in memory');else{const a=JSON.parse(canon(back)),b=JSON.parse(canon(S));delete a.solo;delete b.solo;const d=Object.keys({...a,...b}).filter(k=>JSON.stringify(a[k])!==JSON.stringify(b[k]));if(d.length)f.push('roundtrip: loadState changes '+d.join(','))}
+  if(S.phase==='play'){const m=L.mapOf(S),seen=new Set(),n=S.heroes.length;
+    for(const u of[...S.heroes.filter(h=>!h.down),...S.foes]){const k=L.I(u.x,u.y);if(seen.has(k))f.push('units: two living units on hex '+u.x+','+u.y);seen.add(k);if(!m.t[k])f.push('units: a unit inside a wall');if(!(u.hp>0))f.push('units: a living unit without health');if(u.hp>u.mhp)f.push('limits: hp '+u.hp+' above mhp '+u.mhp)}
+    for(const h of S.heroes){if(h.down&&h.hp!==0)f.push('units: a fallen hero with health');if(!Number.isInteger(h.ap)||h.ap<0||h.ap>L.apMax(n))f.push('limits: ap '+h.ap);if(!Number.isInteger(h.mp)||h.mp<0||S.mode==='combat'&&h.mp>h.mv)f.push('limits: mp '+h.mp+' of '+h.mv)}
+    if(S.mode==='explore'&&S.heroes.some(h=>h.down))f.push('units: a fallen hero outside combat');if(S.heroes.every(h=>h.down))f.push('units: the run goes on with nobody standing');if(S.mode==='combat'&&!S.foes.some(x=>x.awake))f.push('units: a fight without foes')}
+  if(S.solo&&location.hash==='#solo'){const raw=localStorage.getItem('hexdelve-solo');if(raw===null){if(S.rev>0)f.push('save: nothing stored for a run at rev '+S.rev)}else{let st=null;try{st=JSON.parse(raw)}catch(e){}if(!st)f.push('save: stored run is no JSON');else if(canon(st)!==canon(S)){if(!(S.rev===0&&st.created!==S.created)){const a=st,b=JSON.parse(JSON.stringify(S)),d=Object.keys({...a,...b}).filter(k=>canon(a[k])!==canon(b[k]));f.push('save: stored run differs from memory in '+d.join(',')+' (stored rev '+st.rev+', memory rev '+S.rev+')')}}}}
+  const vis=e=>!!e&&e.getClientRects().length>0&&getComputedStyle(e).visibility!=='hidden',use=e=>vis(e)&&!e.disabled&&!e.closest('[inert]');
+  const shown=['home','wait','lobby','game'].filter(id=>!$('#'+id).hidden);out.screen=shown.join('+');if(shown.length!==1)f.push('stuck: screens shown: '+shown.join('+'));
+  const need=(q,why)=>{const e=[...document.querySelectorAll(q)].find(use);if(!e)f.push('stuck: '+why+' (no usable '+q+')');return e};
+  if(shown[0]==='lobby'){need('#leave','party room without Leave');if(S.heroes.length)need('#startb','party room with heroes and no Start');else need('#addb','empty party room without Add')}
+  if(shown[0]==='game'){const ov=!$('#over').hidden;if(S.phase==='won'||S.phase==='lost'){if(!ov)f.push('stuck: run over without the end screen');need('#ovb','end screen without its button')}
+    else if(S.phase==='play'){if(ov)f.push('stuck: end screen over a running game');if($('.play').inert)f.push('stuck: the game is inert while the run goes on');
+      if(!$('#find').hidden&&![...$('#find').querySelectorAll('button')].some(use))f.push('stuck: chest panel without a usable button');if(!$('#lvl').hidden&&![...$('#lvl').querySelectorAll('button')].some(use))f.push('stuck: level-up panel without a usable button');
+      if(S.mode==='combat')need('[data-fk=end],[data-fk=endno],[data-fk=endnow]','fight without End turn');
+      if(S.mode==='explore'){let any=false;for(const h of S.heroes){if(h.down)continue;const P=L.paths(S,h);if(P.d.some((d,k)=>d>0&&L.canEnd(S,k%L.W,(k/L.W)|0,h))){any=true;break}}const st=S.loot.find(l=>l.k==='stairs');if(!any&&!(st&&S.heroes.some(h=>h.x===st.x&&h.y===st.y)))f.push('stuck: nobody can walk anywhere')}}
+    else f.push('stuck: game screen in phase '+S.phase)}
+  const de=document.documentElement;if(de.scrollWidth>de.clientWidth+1||scrollX>0)f.push('hscroll: page scrolls sideways by '+(de.scrollWidth-de.clientWidth)+' at '+innerWidth+'x'+innerHeight+' (scrollX '+scrollX+')');
+  const bad=/\bundefined\b|\bNaN\b|\[object Object\]/,txt=document.body.innerText+'\n'+$('#say').textContent+'\n'+[...document.querySelectorAll('[aria-label],[title]')].map(e=>(e.getAttribute('aria-label')||'')+' '+(e.title||'')).join('\n'),mm=txt.match(bad);if(mm){const i=mm.index;f.push('text: "'+txt.slice(Math.max(0,i-70),i+40).replace(/\n/g,' / ')+'"')}
+  const tx=q=>{const e=$(q);return e?e.textContent:''};
+  if(shown[0]==='game'&&S.phase==='play'){
+    if(tx('#gfloor')!==`Floor ${S.floor} of ${L.FLOORS}`)f.push('show: floor pill says '+tx('#gfloor')+' on floor '+S.floor);
+    const gm=S.mode==='combat'?`Combat · round ${S.round}`:'Exploring';if(tx('#gmode')!==gm)f.push('show: mode pill says '+tx('#gmode')+' want '+gm);
+    for(const h of S.heroes){const r=[...document.querySelectorAll('#party .prow')].find(e=>e.dataset.fk==='p'+h.id);if(!r){f.push('show: no party row for '+h.name);continue}const want=S.mode==='combat'&&!h.down?(S.away&&S.away[h.owner]?'away':`${h.ap} AP${S.ready[h.owner]?' ✓':''}`):h.down?'fallen':`${h.hp} HP`;if(r.lastChild.textContent!==want)f.push(`show: row of ${h.name} says "${r.lastChild.textContent}" want "${want}"`);const al=r.getAttribute('aria-label')||'';if(!al.includes(h.down?'fallen':`${h.hp} of ${h.mhp} HP`))f.push('show: row label "'+al+'" for hp '+h.hp+'/'+h.mhp)}
+    const sh=S.heroes.find(h=>h.id===ui.sel);if(sh){const t=tx('#selcard');if(!t.includes(`${sh.hp}/${sh.mhp} HP`))f.push('show: hero card lacks '+sh.hp+'/'+sh.mhp+' HP');if(S.mode==='combat'&&!t.includes(`AP ${sh.ap}/${L.apMax(S.heroes.length)}`))f.push('show: hero card lacks AP '+sh.ap)}else f.push('show: no hero selected');
+    const cf=T.cardFoe();if(!$('#foe').hidden){if(!cf)f.push('card: shown without a foe');else{const t=tx('#foeb');if(!t.includes(`HP ${cf.hp}/${cf.mhp} · Damage ${cf.dmg}`))f.push('card: numbers "'+t.slice(0,120)+'" for hp '+cf.hp+'/'+cf.mhp);const it=L.intentTxt(S,cf);if(tx('#foeb .int')!==it)f.push('card: intent says "'+tx('#foeb .int')+'" want "'+it+'"');for(const e of L.effects(cf))if(!t.includes(e))f.push('card: lacks effect '+e)}}else if(cf)f.push('card: hidden though a foe is picked');
+    const l0=S.log[S.log.length-1];if(l0&&tx('#log li')!==String(l0.t))f.push('show: top log line "'+tx('#log li')+'" want "'+l0.t+'"');
+    out.sp=S.foes.filter(x=>!x.awake&&x.st&&(x.st.poison||x.st.vuln||x.st.stun||x.st.root)).map(x=>({id:x.id,kind:x.kind,hp:x.hp,st:x.st,seen:T.view().has(L.I(x.x,x.y)),int:L.intentTxt(S,x),eff:L.effects(x)}))}
+  out.say=tx('#saylog');out.card=$('#foe').hidden?'':tx('#foet')+' | '+tx('#foeb');return out}
+// what a monkey may press: buttons on screen, without the ways out of the run
+function mk(){const o={btns:[],cv:null,vw:innerWidth,vh:innerHeight};for(const b of document.querySelectorAll('button,summary')){if(!b.getClientRects().length||b.disabled||b.closest('[inert]'))continue;const fk=b.dataset.fk||b.id||'';if(/^quit|^leave$|^newp$|^solo$|^rm/.test(fk)||b.classList.contains('x'))continue;const r=b.getBoundingClientRect(),x=r.left+r.width/2,y=r.top+r.height/2;if(x<1||y<1||x>innerWidth-1||y>innerHeight-1)continue;o.btns.push({x,y,fk})}
+  const mw=$('#mapw');if(mw&&mw.getClientRects().length){const m=mw.getBoundingClientRect();o.cv={l:Math.max(2,m.left+2),t:Math.max(2,m.top+2),r:Math.min(innerWidth-2,m.left+mw.clientWidth-2),b:Math.min(innerHeight-2,m.top+mw.clientHeight-2)}}return o}
+return{decide,pt,show,btn,tabs,check,mk,canon,pre:()=>pre,foes:()=>{const S=T.S(),V=T.view();return S.foes.filter(f=>V.has(L.I(f.x,f.y))).map(f=>({id:f.id,x:f.x,y:f.y,kind:f.kind}))}}})();
