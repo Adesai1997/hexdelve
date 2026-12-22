@@ -954,6 +954,10 @@ const lim=(f,ms)=>new Promise((ok,no)=>{const t=setTimeout(()=>no({code:'timeout
 const ver=(a,b)=>(a.f||0)-(b.f||0)||(a.rev||0)-(b.rev||0);
 const real=sn=>!(sn.metadata&&(sn.metadata.fromCache||sn.metadata.hasPendingWrites));
 let hold=0,easing=null,lastDid='',doubt='';// doubt: the action of which nobody knows yet whether it was saved
+// seen: the last confirmed copy the listener has handed over since this page last read the store or wrote to it. If that is older than what the store then answered, a late write may have landed in between (see act)
+// afloat: writes of this page that the store has not answered yet, with the ids of this player's heroes in them (h), the seed (s) and when they were sent (t). Such a write may still land after the page has saved again, or has left.
+// It is taken off when the store answers, either way: after an error the page looks at the store, as it always has (doubt). It is also taken off when the store is seen to hold it (landed: it can't land twice), and after two minutes. adrift: the heroes in all that are left, and the seed of the last
+let seen=null,afloat=new Set();const adrift=()=>{const n=performance.now();let h=[],s;for(const o of afloat)if(n-o.t>120000)afloat.delete(o);else if(o.h.length){h=[...new Set([...h,...o.h])];s=o.s}return h.length?{h,s}:null},landed=T=>{for(const o of afloat)if(o.f===T.f&&o.r===T.rev&&o.a===T.at)afloat.delete(o)};
 // One line for both: the action being saved, else the state of the connection
 const net={act:'',link:''};function say(k,x){net[k]=x;const s=net.act||net.link;document.querySelectorAll('.net').forEach(e=>{if(e.textContent!==s)e.textContent=s})}
 const free=()=>!busy||(say('act','Still saving. That click was not used.'),false);
@@ -973,9 +977,9 @@ async function change(a,id,tell){const st=stateRef,lk=lockRef,from=performance.n
     t0=performance.now();const d0=Date.now(),spent=()=>Math.max(performance.now()-t0,Date.now()-d0),r=await lim(()=>lk.acquire({holder:me+'-'+TAB+'-'+hold,ttlMs:ttl}),Math.min(ttl,left()));if(!here())return{};
     // Under another name, this page may be in its own way for a while
     if(!r.acquired){const own=got.n!==hold&&performance.now()<got.t+1000;full=true;err=null;tell(own||!mates()?'Waiting for the last save to finish…':'Waiting for another player’s move…');const x=Date.parse(r.expiresAt)-Date.now()||400;await sleep(clamp(x,100,600)+Math.max(0,400-(performance.now()-from)/20)+Math.random()*150);continue}// the longer the wait, the sooner after the end of the lease
-    got={n:hold,t:performance.now()+ttl,e:Date.parse(r.expiresAt)};tell('');const sn=await lim(()=>st.get(),Math.min(ttl,left()));if(!here())return{};if(!real(sn))throw{code:'unavailable'};
+    got={n:hold,t:performance.now()+ttl,e:Date.parse(r.expiresAt)};tell('');seen=null;const sn=await lim(()=>st.get(),Math.min(ttl,left()));if(!here())return{};if(!real(sn))throw{code:'unavailable'};
     if(!sn.exists){ease(lk);return{gone:true}}
-    const T=loadState(sn.data());if(!T){ease(lk);return{odd:true}}
+    const T=loadState(sn.data());if(!T){ease(lk);return{odd:true}}landed(T);
     const d=T.did[T.did.length-1];if(d&&lastDid&&d!==lastDid&&d!==id){streak=0;theirs=performance.now()}
     const N=S&&sure&&S.created===T.created&&ver(T,S)<0?clone(S):T;let ok=!a||N.did.includes(id),made=false;
     if(!ok&&apply(N,who(),a)){ok=made=true;N.did=[...N.did,id].slice(-20);N.at=Date.now()}
@@ -983,7 +987,7 @@ async function change(a,id,tell){const st=stateRef,lk=lockRef,from=performance.n
     if(!made)N.fx=[];// everyone has seen those
     N.rev=Math.max(N.rev||0,T.rev||0)+1;N.f=Math.max(r.version||0,N.f+1,T.f+1);
     if(spent()>ttl/2){ttl=Math.min(ttl*2,16000);err={code:'timeout'};continue}// too slow to write safely: ask for a longer lease and read again
-    sent=true;await lim(()=>st.set(N),clamp(left(),3000,6000));
+    sent=true;seen=null;const o={h:N.heroes.filter(mine).map(h=>h.id),s:N.seed,t:performance.now(),f:N.f,r:N.rev,a:N.at},p=Promise.resolve().then(()=>st.set(N)),off=()=>afloat.delete(o);adrift();afloat.add(o);p.then(off,off);await lim(()=>p,clamp(left(),3000,6000));
     if(spent()<ttl){ease(lk);return{T:N,ok}}// later than that, somebody may have moved in between: go round again and look
   }catch(e){if(!soft(e))throw e;if(full&&e.code==='timeout'&&performance.now()-t0<2000)break;err=e;tell('Connection trouble, trying again…');if(e.code==='resource_exhausted')nap=Math.max(nap,1500);await sleep(Math.min(nap*(.7+.6*Math.random()),Math.max(0,left())));nap=Math.min(nap*2,4000)}
   throw{code:sent?'unsure':err?err.code:'busy'}}
@@ -1002,13 +1006,15 @@ async function act(a){if(!S)return false;
   a=tie(a);disarm();panned=false;panT=-1e4;const id=uidStr(),from=S,st=stateRef;
   try{return await save(a,id,r=>{if(r.gone){vanish();return false}if(r.odd){toast(ODD);return false}
       // Back to the party room, pressed by two: the second finds the party there already, and that is all there is to see
-      doubt='';if(r.ok)lastDid=id;sure=true;if(r.T!==S)setState(r.T);if(!r.ok&&ver(r.T,from)>0&&!(a.t==='lobby'&&r.T.phase==='lobby'))toast(a.t==='force'&&r.T.mode==='combat'&&r.T.round===a.r&&a.k===where(r.T)&&(a.fc==null||a.fc===r.T.fc)?'Somebody has just acted, so the round goes on.':'The party has moved on, so that is no longer possible.');return r.ok})||false}
+      // While this was being saved S was still the state before it, so an older copy from the listener looked like news. If the last one that came after the store was asked is older than the store's answer, it is looked into like any other older copy
+      doubt='';if(r.ok)lastDid=id;sure=true;if(r.T!==S)setState(r.T);if(seen&&seen.created===r.T.created&&ver(seen,r.T)<0)older(seen,true);seen=null;if(!r.ok&&ver(r.T,from)>0&&!(a.t==='lobby'&&r.T.phase==='lobby'))toast(a.t==='force'&&r.T.mode==='combat'&&r.T.round===a.r&&a.k===where(r.T)&&(a.fc==null||a.fc===r.T.fc)?'Somebody has just acted, so the round goes on.':'The party has moved on, so that is no longer possible.');return r.ok})||false}
   catch(e){if(st!==stateRef)return false;toast(errMsg(e));if(canWrite===false)render();if(e&&e.code==='unsure'){doubt=id;look(3000)}if(!e||!e.code)console.error(e);return false}}
 
 // Out of the party room, together with one's own heroes. What is still being saved goes first, or a hero just added would stay behind.
 // Whatever comes of it, the player gets away. A normal leave can take two seconds, so only a press after that means: go at once. leaving.wait: the save before it is not over. With an action in doubt there may be a hero of theirs that is not on screen
+// A write with a hero of theirs that got no answer (adrift) may still land after the leave, and nobody may be there to undo it. So that is said as well, and the way back is kept
 const LEAVING='Leaving the party…';let leaving=null;
-async function leave(){const st=stateRef,c=code,own=()=>!!S&&S.heroes.some(mine),go=x=>{leaving=null;if(!x)remember(c,[]);else if(x==='are still'&&own())remember(c,S.heroes.filter(mine).map(h=>h.id),false,S.seed);location.hash='';route();if(x)toast(`You left, but your heroes ${x} in party ${c.toUpperCase()}.`,6000)};
+async function leave(){const st=stateRef,c=code,own=()=>!!S&&S.heroes.some(mine),go=x=>{const d=adrift();leaving=null;if(!x&&d){x='may still be';remember(c,d.h,true,d.s)}else if(!x)remember(c,[]);else if(x==='are still'&&own())remember(c,S.heroes.filter(mine).map(h=>h.id),false,S.seed);location.hash='';route();if(x)toast(`You left, but your heroes ${x} in party ${c.toUpperCase()}.`,6000)};
   if(!st){S=null;location.hash='';route();return}
   if(leaving){if(performance.now()-leaving.t>2500)go(leaving.wait||doubt||own()?'may still be':'');return}
   const my=leaving={t:performance.now(),wait:!!busy},after=my.wait||!!doubt;disarm();if(own())remember(c,S.heroes.filter(mine).map(h=>h.id),true,S.seed);say('act',LEAVING);while(busy&&leaving===my)await sleep(50);if(leaving!==my)return;my.wait=false;
@@ -1017,23 +1023,26 @@ async function leave(){const st=stateRef,c=code,own=()=>!!S&&S.heroes.some(mine)
   if(leaving===my)go(x)}
 
 // Every copy of the party the store sends. Ours still on their way are left to act(), which knows whether they were saved
-let back=null,backT=0,loadT=0,subT=0;
+let back=null,backT=0,hunch=false,loadT=0,subT=0;
 const twin=(a,b)=>ver(a,b)===0&&a.did[a.did.length-1]===b.did[b.did.length-1];
 function onParty(sn){const cached=!!sn.metadata.fromCache;if(sn.metadata.hasPendingWrites){if(S&&!busy)say('link','Your last move is still being saved…');return}
   clearTimeout(loadT);if(cached)awaitStore();else say('link','');
   if(!sn.exists){if(!cached)vanish();return}
-  const T=loadState(sn.data());if(!T){if(S)toast(ODD);else{$('#waitt').textContent='Party '+code.toUpperCase()+' can’t be opened';$('#waitp').textContent=ODD}return}if(!cached&&T.did.includes(doubt))doubt='';
+  const T=loadState(sn.data());if(!T){if(S)toast(ODD);else{$('#waitt').textContent='Party '+code.toUpperCase()+' can’t be opened';$('#waitp').textContent=ODD}return}if(!cached){seen=T;landed(T);if(T.did.includes(doubt))doubt=''}
   if(S&&S.created===T.created){const c=ver(T,S);if(cached&&c<=0)return;
     if(twin(T,S)){const first=!sure;sure=true;dropBack();if(first&&roster(T))render();return}// what came from an earlier visit is now confirmed. All else is as it was
     // Older than what we have seen: a late write landed on top. A member puts the newer state back, the others give them time and then follow the store
-    if(c<0&&sure){back=T;if(!backT)backT=setTimeout(putBack,canWrite!==false&&S.heroes.some(mine)?500+Math.random()*900:5000);return}}
+    if(c<0&&sure){older(T);return}}
   dropBack();sure=!cached;setState(T,true)}
+// hunch: the copy in back comes from act(). It was heard while this page was saving, and the store may hold this page's own write by now. So it is a reason to ask the store, and never something to show
+function older(T,h){back=T;hunch=!!h;if(!backT)backT=setTimeout(putBack,canWrite!==false&&S.heroes.some(mine)?500+Math.random()*900:5000)}
 function dropBack(){clearTimeout(backT);backT=0;back=null}
 // Another older write may land while this one is being put back. It stays in back, and the timer onParty has set for it looks at the store once more
-async function putBack(){backT=0;const T=back,st=stateRef;if(!T||!S)return;if(busy){backT=setTimeout(putBack,400);return}
-  const use=x=>{if(st!==stateRef||!S)return;if(back===T)back=null;if(!twin(x,S))setState(x,true)};
-  if(canWrite===false||!S.heroes.some(mine)){use(T);return}
-  try{await save(null,'',r=>{if(r.gone)vanish();else if(r.T)use(r.T)})}catch(e){if(back===T)use(T)}}
+// Who can't look under the lease, or got no answer there, follows the copy that was heard. A hunch is dropped instead and the store is asked without the lease (ask), unless such a look is on its way already for an action in doubt: what it answers comes through onParty like any other copy
+async function putBack(){backT=0;const T=back,h=hunch,st=stateRef;if(!T||!S)return;if(busy){backT=setTimeout(putBack,400);return}
+  const use=x=>{if(st!==stateRef||!S)return;if(back===T)back=null;if(!twin(x,S))setState(x,true)},ask=()=>{dropBack();if(!doubt)look(0)};
+  if(canWrite===false||!S.heroes.some(mine)){h?ask():use(T);return}
+  try{await save(null,'',r=>{if(r.gone)vanish();else if(r.T)use(r.T)})}catch(e){if(back===T)h?ask():use(T)}}
 function vanish(){if(code)remember(code,[]);dropBack();S=null;sure=false;arm(null);clearInterval(tickT);$('#waitt').textContent='No party called '+String(code).toUpperCase();$('#waitp').textContent='It may have been deleted. Check the code with whoever started it.';show('wait')}
 // The listener can stay silent while the store is out of reach, so say so after ten seconds. It only speaks up when something has changed, so ask as well, or the line would stay
 function awaitStore(){clearTimeout(loadT);loadT=setTimeout(()=>{if(S)say('link','The party can’t be reached. What you see may be out of date.');else $('#waitp').textContent='The party can’t be reached yet. Check the code, or wait a moment.';look(0)},10000)}
@@ -1048,7 +1057,7 @@ function route(){const h=location.hash.slice(1);
   if(S&&S.solo&&h==='solo'){behind();show(S.phase==='lobby'?'lobby':'game');render();return}
   if(h==='solo'){startSolo(false);return}// a reload: go on with the saved run, or start a new party if there is none
   if(code&&S&&(S.phase==='won'||S.phase==='lost'))remember(code,[]);closeParty();if(S&&!S.solo)S=null;show('home');homeInit()}
-function closeParty(){arm(null);out=0;met=false;leaving=null;[loadT,subT].forEach(clearTimeout);dropBack();clearInterval(tickT);if(unsub){unsub();unsub=null}if(busy){busy=null;hold++}code=stateRef=lockRef=null;sure=false;lastDid=doubt='';say('act','');say('link','')}
+function closeParty(){arm(null);out=0;met=false;leaving=null;[loadT,subT].forEach(clearTimeout);dropBack();clearInterval(tickT);if(unsub){unsub();unsub=null}if(busy){busy=null;hold++}code=stateRef=lockRef=null;sure=false;lastDid=doubt='';seen=null;afloat=new Set();say('act','');say('link','')}
 function closeHome(){clearTimeout(openT);if(openUnsub){openUnsub();openUnsub=null}}
 function openParty(c){if(code===c)return;closeParty();closeHome();S=null;show('wait');
   if(!/^[a-z0-9]{5}$/.test(c)){$('#waitt').textContent='That is not a party code';$('#waitp').textContent='Party codes are five letters or numbers.';return}
