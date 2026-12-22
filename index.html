@@ -956,7 +956,7 @@ const real=sn=>!(sn.metadata&&(sn.metadata.fromCache||sn.metadata.hasPendingWrit
 let hold=0,easing=null,lastDid='',doubt='';// doubt: the action of which nobody knows yet whether it was saved
 // seen: the last confirmed copy the listener has handed over since this page last read the store or wrote to it. If that is older than what the store then answered, a late write may have landed in between (see act)
 // afloat: writes of this page that the store has not answered yet, with the ids of this player's heroes in them (h), the seed (s) and when they were sent (t). Such a write may still land after the page has saved again, or has left.
-// It is taken off when the store answers, either way: after an error the page looks at the store, as it always has (doubt). It is also taken off when the store is seen to hold it (landed: it can't land twice), and after two minutes. adrift: the heroes in all that are left, and the seed of the last
+// It is taken off when the store answers, either way: after an error the page looks at the store, as it always has (doubt). It is also taken off when the store is seen to hold it (landed: it can't land twice), and after two minutes. A state that change() sends once more as it was is two writes that look the same, so seeing it says nothing about the other one: those have no f to be known by, and go by their answers and by time alone. adrift: the heroes in all that are left, and the seed of the last
 let seen=null,afloat=new Set();const adrift=()=>{const n=performance.now();let h=[],s;for(const o of afloat)if(n-o.t>120000)afloat.delete(o);else if(o.h.length){h=[...new Set([...h,...o.h])];s=o.s}return h.length?{h,s}:null},landed=T=>{for(const o of afloat)if(o.f===T.f&&o.r===T.rev&&o.a===T.at)afloat.delete(o)};
 // One line for both: the action being saved, else the state of the connection
 const net={act:'',link:''};function say(k,x){net[k]=x;const s=net.act||net.link;document.querySelectorAll('.net').forEach(e=>{if(e.textContent!==s)e.textContent=s})}
@@ -970,7 +970,7 @@ function ease(lk){const holder=me+'-'+TAB+'-'+hold;streak++;easing=lim(()=>lk.ac
 let freeAt=0,streak=0,theirs=-1e9,got={};
 const mates=all=>S?new Set(S.heroes.filter(h=>!mine(h)&&(all||!S.away[h.owner])&&!(S.mode==='combat'&&(h.down||S.ready[h.owner]))).map(h=>h.owner)).size:0;// other players who could act now, but not those marked away, unless all
 // Applies action a with this id to the newest state and saves it. Without an action it only puts back our newer state. Resolves {T,ok}, {gone}, {odd}, or {} when the player has left; throws a coded error when it gives up
-async function change(a,id,tell){const st=stateRef,lk=lockRef,from=performance.now(),end=from+GIVEUP,left=()=>end-performance.now(),here=()=>st===stateRef;let ttl=LEASE,nap=300,sent=false,err=null,full=false,t0=0;// full: somebody else had the lease. spent: by both clocks, as performance.now() stands still on a phone that sleeps
+async function change(a,id,tell){const st=stateRef,lk=lockRef,from=performance.now(),end=from+GIVEUP,left=()=>end-performance.now(),here=()=>st===stateRef;let ttl=LEASE,nap=300,sent=false,err=null,full=false,t0=0,newest=null;// full: somebody else had the lease. newest: the newest state this call has sent. spent: by both clocks, as performance.now() stands still on a phone that sleeps
   await easing;if(!here())return{};
   const w=freeAt+700-performance.now(),m=mates();if(w<=0)streak=0;else if(a&&a.t!=='leave'&&streak>=(m&&performance.now()-theirs<IDLE?m>1?2:3:mates(true)?8:1/0)){streak=0;tell('Giving the others a turn…');await sleep(w);if(!here())return{}}// 700: whoever waits looks again within that time
   while(left()>(full?1000:0))try{
@@ -981,13 +981,17 @@ async function change(a,id,tell){const st=stateRef,lk=lockRef,from=performance.n
     if(!sn.exists){ease(lk);return{gone:true}}
     const T=loadState(sn.data());if(!T){ease(lk);return{odd:true}}landed(T);
     const d=T.did[T.did.length-1];if(d&&lastDid&&d!==lastDid&&d!==id){streak=0;theirs=performance.now()}
-    const N=S&&sure&&S.created===T.created&&ver(T,S)<0?clone(S):T;let ok=!a||N.did.includes(id),made=false;
+    // An earlier write of this call may have landed late, on top of a later one of this call that held more: what somebody else did in between. The action is in it, so it looks like the end of the matter,
+    // and S can't tell, as it is still the state from before the action unless the listener has spoken. So when the store holds the action in a state older than the newest this call has sent, that one is sent again (own), just as it was:
+    // with a new f it would count for more than a move made on top of it meanwhile. With its old one, whoever has seen such a move puts that back
+    const own=!!a&&!!newest&&newest.created===T.created&&ver(T,newest)<0&&T.did.includes(id),ours=!!S&&sure&&S.created===T.created&&ver(T,S)<0&&!(own&&ver(S,newest)<=0);
+    const N=ours?clone(S):own?clone(newest):T;let ok=!a||N.did.includes(id),made=false;
     if(!ok&&apply(N,who(),a)){ok=made=true;N.did=[...N.did,id].slice(-20);N.at=Date.now()}
     if(N===T&&!made){ease(lk);return{T,ok}}
-    if(!made)N.fx=[];// everyone has seen those
-    N.rev=Math.max(N.rev||0,T.rev||0)+1;N.f=Math.max(r.version||0,N.f+1,T.f+1);
+    const asis=own&&!ours&&!made;if(!asis){if(!made)N.fx=[];// everyone has seen those
+      N.rev=Math.max(N.rev||0,T.rev||0)+1;N.f=Math.max(r.version||0,N.f+1,T.f+1)}
     if(spent()>ttl/2){ttl=Math.min(ttl*2,16000);err={code:'timeout'};continue}// too slow to write safely: ask for a longer lease and read again
-    sent=true;seen=null;const o={h:N.heroes.filter(mine).map(h=>h.id),s:N.seed,t:performance.now(),f:N.f,r:N.rev,a:N.at},p=Promise.resolve().then(()=>st.set(N)),off=()=>afloat.delete(o);adrift();afloat.add(o);p.then(off,off);await lim(()=>p,clamp(left(),3000,6000));
+    sent=true;seen=null;if(!newest||ver(newest,N)<=0)newest=N;if(asis)for(const x of afloat)if(x.f===N.f&&x.r===N.rev&&x.a===N.at)x.f=-1;const o={h:N.heroes.filter(mine).map(h=>h.id),s:N.seed,t:performance.now(),f:asis?-1:N.f,r:N.rev,a:N.at},p=Promise.resolve().then(()=>st.set(N)),off=()=>afloat.delete(o);adrift();afloat.add(o);p.then(off,off);await lim(()=>p,clamp(left(),3000,6000));
     if(spent()<ttl){ease(lk);return{T:N,ok}}// later than that, somebody may have moved in between: go round again and look
   }catch(e){if(!soft(e))throw e;if(full&&e.code==='timeout'&&performance.now()-t0<2000)break;err=e;tell('Connection trouble, trying again…');if(e.code==='resource_exhausted')nap=Math.max(nap,1500);await sleep(Math.min(nap*(.7+.6*Math.random()),Math.max(0,left())));nap=Math.min(nap*2,4000)}
   throw{code:sent?'unsure':err?err.code:'busy'}}

@@ -5,7 +5,7 @@ from playwright.async_api import async_playwright, Error as PWError
 HERE=pathlib.Path(__file__).resolve().parent; HTML=pathlib.Path(os.environ.get('PAGE',HERE.parent/'index.html')).read_text(encoding='utf-8'); URL='http://hexdelve.test/'
 SHORTEN=os.environ.get('SHORTEN','1')=='1'; random.seed(7)
 # The page keeps its state to itself, so the copy under test hands out a few names. Nothing else is changed
-HOOK="window.T={S:()=>S,floats:()=>floats,busy:()=>!!busy,act,paths,canEnd,validTarget,skillOk,SK,CL,cellsWithin,skRange,live,W,H};\n"
+HOOK="window.T={S:()=>S,floats:()=>floats,busy:()=>!!busy,adrift:()=>adrift(),act,paths,canEnd,validTarget,skillOk,SK,CL,cellsWithin,skRange,live,W,H};\n"
 at=HTML.index('// ===== start:'); HTML=HTML[:at]+HOOK+HTML[at:]
 class DbError(Exception):
     def __init__(s,code): super().__init__(code); s.code=code
@@ -319,6 +319,31 @@ async def late3(again):
     st.deaf.discard('ann'); await until(lambda:sub() and sub().get('got',{}).get('data') is D(c) and sub()['q_'].empty(),'the listener hands over the late write',8); await asyncio.sleep(.2); g2.set(); await idle(a)
     await until(lambda:D(c)['rev']>new['rev'],lambda:f'bob’s move is gone from the store and stays gone: {st.log[n:]}',6); d=await converged(c,a); assert spot(d)==x and d['foes'][0]['hp']==83 and d['heroes'][0]['ap']==1 and d['rev']==new['rev']+1,'both moves, once each'
     await asyncio.sleep(1.6); assert len(sets('ann'))==3 and D(c) is d,f'one write to put it back: {st.log[n:]}'; assert st.overlap==[('ann',p)],'the second try, while the first had no answer'; st.overlap.clear(); await a.context.close()
+# The same two writes of one save, and nothing that tells the page: her listener stays silent, and the second try gets an error for an answer though it is in the store (lost), no answer at all (mute), or its answer after the lease is over (slow).
+# So the page goes round once more and finds its action in the store. But that is the first write, landed late, and bob's move is not in it. The page knows what it sent after that, and sends that again just as it was.
+# mute: the second try and its copy look the same, so the store holding one does not show that the other has landed. It counts as on its way until its answer comes
+# mate: cat has moved on top of the second try before the first write lands. What ann sends again keeps its numbers, so cat's page, which has seen more than that, puts its own state back and no move is lost
+async def late5(kind):
+    heard=kind=='mate2'; kind='mate' if heard else kind; c=dict(lost='late5',mute='late6',slow='late7',mate='late9' if heard else 'late8')[kind]; P=[await browser_page(w) for w in('ann','bob','cat')[:3 if kind=='mate' else 2]]; a,b,k=P[0],P[1],P[-1]; here=[a,k] if kind=='mate' else [a]; await party(c,*P,heroes=(TWO+[['mage','Ilsa','cat']])[:len(P)]); p='g/'+c
+    g1,g2,g3=[asyncio.Event() for _ in range(3)]; st.fault('ann','set','gate',till=g1); st.fault('ann','set','lost') if kind=='lost' else st.fault('ann','set','held',till=g2); n=len(st.log); errors=kind in('lost','mute')
+    sets=lambda w:[x for x in st.log[n:] if x[:2]==(w,'set')]; spot=lambda s,i=1:[s['heroes'][i]['x'],s['heroes'][i]['y']]; over=lambda:st.leases.pop('lk/'+c,None); copy=lambda:json.loads(json.dumps(D(c))); adrift=lambda:a.evaluate("()=>!!T.adrift()")
+    await strike(a); await until(lambda:st.writing.get(('ann',p)),'ann’s write is not on its way'); st.deaf.add('ann')
+    if kind=='mute': await a.evaluate("()=>{const t=setTimeout;window.setTimeout=(f,ms,...k)=>t(f,ms===6000?700:ms,...k)}")# a write is given six seconds. The first has them, the second not, or the page would give up before it has gone round
+    x=await stepcell(b,1); await cell(b,*x); await until(lambda:sets('bob'),'bob moves once ann’s lease is over',12); await idle(b); await b.context.close()
+    await until(lambda:sets('ann'),'ann’s second try',15); new=copy(); assert new['foes'][0]['hp']==83 and spot(new)==x,'the second try is made on top of bob’s move'
+    if heard:# her listener hands her the second try before it goes silent again: what she holds is then no newer than what she sent, and must not be put back with a new f either
+        st.deaf.discard('ann'); await until(lambda:_is(a.evaluate("()=>T.S().f"),new['f']),'ann hears her second try',8); await asyncio.sleep(.1); st.deaf.add('ann'); await asyncio.sleep(.1)
+    if errors: st.fault('ann','acquire','gate',till=g3)# her next round waits until the first write has landed
+    else: await a.evaluate("()=>window.__skip(4100)")# by her clocks the lease is over, and the answer has not come
+    if kind=='mate':# and so it is for the store: cat moves, on top of the second try. Cat's page will have something to put back, and is held up until ann is done
+        over(); y=await stepcell(k,2); await cell(k,*y); await until(lambda:sets('cat'),'cat’s move'); await idle(k); await until(lambda:not st.open.get('cat'),'calls still open'); top=copy(); assert spot(top,2)==y and top['f']>new['f']; over(); st.fault('cat','acquire','gate',till=g3)
+    g1.set(); await until(lambda:len(sets('ann'))>1,'the late write lands'); assert D(c)['f']<new['f'] and spot(D(c))!=x; (g3 if errors else g2).set(); await idle(a)
+    if kind=='mate': g3.set(); await until(lambda:D(c)['f']>top['f'],lambda:f'cat’s move is gone from the store and stays gone: {st.log[n:]}',8); d=await converged(c,k); assert spot(d,2)==y,'cat’s move was overwritten'
+    else: await until(lambda:spot(D(c))==x,lambda:f'bob’s move is gone from the store and stays gone: {st.log[n:]}',6); d=await converged(c,a); assert d==new and len(sets('ann'))==3,f'the second try, sent once more as it was: {st.log[n:]}'
+    assert spot(d)==x and d['foes'][0]['hp']==83 and d['heroes'][0]['ap']==1,'both moves, once each'; t=(await said(a)).count('Connection trouble'); assert t==1+errors,f'{t} errors: not the way this case is about'
+    st.deaf.discard('ann'); await asyncio.sleep(1.6); assert D(c) is d,f'nothing more to write: {st.log[n:]}'; await converged(c,*here); assert await adrift()==(kind=='mute'),'only a write without an answer is still on its way, and that one is, whatever the store holds'
+    g2.set(); await until(lambda:_is(adrift(),False),'the answer has come'); assert st.overlap==[('ann',p)]*(1+(kind=='mute')),'the second try, while the first had no answer'; st.overlap.clear()
+    for q in here: await q.context.close()
 # What that look costs. An ordinary action on a calm link arms nothing and asks the store for nothing more, alone or straight after another player's move.
 # A listener that is merely behind (the copy from before the write, after it went out, and then silence) costs one look under the lease, and nothing is written
 async def calm():
@@ -721,7 +746,7 @@ async def tabs_pick():
     await a2.click(f'[data-fk=up{u}]'); await a.click(f'[data-fk=up{u}]'); await asyncio.gather(idle(a),idle(a2)); d=await converged(c,a,a2,b); h=d['heroes'][0]
     assert h['up']==[u] and h['due']==0 and len(h['pick'])==3,f'one press, one upgrade: {h["up"]} {h["pick"]}'; await until(lambda:moved_on(a2),'tab 2 is not told'); assert not await moved_on(a)
     await a.context.close(); await b.context.close()
-CASES={'flow':flow,'together':together,'leases':leases,'turns':turns,'blame':blame,'seen twice':seenfx,'late write':lambda:late(False),'late write, writer gone':lambda:late(True),'two late writes':late2,'late write, listener behind':lambda:late3(False),'late write, listener anew':lambda:late3(True),'calm link':calm,'own write, listener behind':behind,'listener throws':thrower,'errors':errors,'silence':silence,'mute':mute,'offline':offline,'access':access,'waiting':waiting,'two tabs':tabs,'asleep':asleep,'patience':patience,'leaving':goodbye,'taken out':taken,'confirmed':confirmed,'way back':wayback,'in doubt':doubted,'adrift':drifted,'lists':lists,'double click':twofold,'line gone':faded,'stranger':stranger,'wrong code':wrongcode,'odd list':oddlist,'stale end':stale_end,'stale move':stale_move,'stale end, next fight':stale_end2,'two tabs pick':tabs_pick}
+CASES={'flow':flow,'together':together,'leases':leases,'turns':turns,'blame':blame,'seen twice':seenfx,'late write':lambda:late(False),'late write, writer gone':lambda:late(True),'two late writes':late2,'late write, listener behind':lambda:late3(False),'late write, listener anew':lambda:late3(True),'late write, second try unsure':lambda:late5('lost'),'late write, second try unanswered':lambda:late5('mute'),'late write, second try slow':lambda:late5('slow'),'late write, a mate built on it':lambda:late5('mate'),'late write, a mate built on what was heard':lambda:late5('mate2'),'calm link':calm,'own write, listener behind':behind,'listener throws':thrower,'errors':errors,'silence':silence,'mute':mute,'offline':offline,'access':access,'waiting':waiting,'two tabs':tabs,'asleep':asleep,'patience':patience,'leaving':goodbye,'taken out':taken,'confirmed':confirmed,'way back':wayback,'in doubt':doubted,'adrift':drifted,'lists':lists,'double click':twofold,'line gone':faded,'stranger':stranger,'wrong code':wrongcode,'odd list':oddlist,'stale end':stale_end,'stale move':stale_move,'stale end, next fight':stale_end2,'two tabs pick':tabs_pick}
 async def main():
     global B; t0=time.time(); pick=sys.argv[1:] or list(CASES); bad=[]; gate=asyncio.Semaphore(3)
     async def one(n):
