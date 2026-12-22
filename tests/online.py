@@ -14,7 +14,7 @@ class Store:
     """Documents, leases and listeners. Every reply takes a while, and faults can be set per client"""
     def __init__(s): s.docs={}; s.vers={}; s.leases={}; s.subs=[]; s.faults=[]; s.calls=[]; s.down=set(); s.ro=set(); s.overlap=[]; s.writing={}; s.cache={}; s.log=[]; s.open={}
     def lag(s): return random.uniform(.008,.03)
-    # op: acquire, get or set. kind: throw (code), slow (wait, then do it), hang (never answers), lost (done, but the reply is an error), stale (get: an unconfirmed copy)
+    # op: acquire, get or set. kind: throw (code), slow (wait, then do it), hang (never answers), lost (done, but the reply is an error), held (done, but the reply waits till that event), stale (get: an unconfirmed copy)
     def fault(s,who,op,kind,times=1,**k): s.faults.append(dict(who=who,op=op,kind=kind,times=times,**k))
     def take(s,who,op):
         for f in s.faults:
@@ -37,6 +37,7 @@ class Store:
             out=s.run(who,op,path,arg)
             if f.get('kind')=='lost': raise DbError('unavailable')
             if f.get('kind')=='stale': out['fromCache']=True
+            if f.get('kind')=='held': await f['till'].wait()
             await asyncio.sleep(s.lag()); return {'ok':out}
         except DbError as e: return {'code':e.code}
         finally:
@@ -65,13 +66,15 @@ class Store:
         if q['order']: ds.sort(key=lambda d:d[1].get(q['order'][0]) or 0,reverse=q['order'][1]=='desc')
         return {'docs':[s.snap(k) for k,_ in ds[:q['limit']]]}
     def send(s,x,snap=None,wait=None): x['q_'].put_nowait((time.time()+(s.lag() if wait is None else wait),snap))
-    async def pump(s,x):# in order, the newest state at the time of delivery, and silent while the client is offline
+    async def pump(s,x):# in order, the newest state at the time of delivery, and silent while the client is offline. got: what the listener was handed last
         try:
             while True:
                 due,snap=await x['q_'].get(); await asyncio.sleep(max(0,due-time.time()))
                 while x['who'] in s.down: await asyncio.sleep(.05)
-                await x['page'].evaluate("([i,v])=>window.__deliver&&window.__deliver(i,v)",[x['id'],snap or s.answer(x)])
-        except PWError: s.subs=[y for y in s.subs if y is not x]
+                v=snap or s.answer(x); await x['page'].evaluate("([i,v])=>window.__deliver&&window.__deliver(i,v)",[x['id'],v]); x['got']=v
+        except PWError as e:# a page that has gone (closed, reloaded, moved on) is dropped without a word. A listener that throws is caught in the page, so anything else is a fault too
+            s.subs=[y for y in s.subs if y is not x]
+            if not(x['page'].is_closed() or any(k in str(e) for k in('closed','destroyed','navigat','detached'))): errs.append(f"{x['who']}: a snapshot could not be delivered: {str(e)[:300]}")
     def sub(s,page,who,id,path,q):
         if q: assert path.count('/')%2==0 and len(q['where'])<=10 and all(op=='==' for _,op,_ in q['where']) and 1<=q['limit']<=1000,q
         if sum(x['page']==page for x in s.subs)>=64: return asyncio.ensure_future(page.evaluate("([i,c])=>window.__fail(i,c)",[id,'resource_exhausted']))
@@ -98,7 +101,8 @@ const plain=(o,d)=>{if(d>32)return false;if(o===null||typeof o==='string'||typeo
 const call=async(op,p,x)=>{const r=await window.__call(op,p,x===undefined?null:x);if(op===sleepAfter){sleepAfter='';nap=pn()}await awake();if(r.code)throw Object.freeze({code:r.code,message:'mock'});return r.ok};
 window.__deliver=(i,v)=>{if(nap!==null){held.push(()=>window.__deliver(i,v));return}const s=subs.get(i);if(!s)return;if(v.docs){const docs=v.docs.map(d=>snap(d));s.next(Object.freeze({docs:Object.freeze(docs),size:docs.length,empty:!docs.length,docChanges:()=>[],metadata:{fromCache:!!v.fromCache,hasPendingWrites:false}}));return}s.last=v;s.next(snap(v))};
 window.__fail=(i,c)=>{const s=subs.get(i);subs.delete(i);if(s)s.error?s.error({code:c,message:'mock'}):window.__bad('listener died without a handler')};
-const listen=(p,q,next,error)=>{const i=++n;subs.set(i,{p,next,error});window.__sub(i,p,q);return()=>{if(subs.delete(i))window.__unsub(i)}};
+const safe=f=>v=>{try{f(v)}catch(e){window.__bad('a listener threw: '+String(e&&(e.stack||e.code||e)).slice(0,400))}};// the page's listener must never throw. Without this the store would only lose a listener
+const listen=(p,q,next,error)=>{const i=++n;subs.set(i,{p,next:safe(next),error});window.__sub(i,p,q);return()=>{if(subs.delete(i))window.__unsub(i)}};
 const same=p=>[...subs.values()].filter(s=>s.p===p);
 const doc=p=>{check(p,true);return Object.freeze({id:p.split('/').pop(),path:p,get:async()=>snap(await call('get',p)),
   set:async d=>{if(!d||Array.isArray(d)||!plain(d,1)||new Blob([JSON.stringify(d)]).size>262144){window.__bad('a body that is not plain JSON, or too big');throw{code:'invalid_argument',message:'mock'}}const body=JSON.parse(JSON.stringify(d)),own=same(p);await null;own.forEach(s=>s.next(snap({id:p.split('/').pop(),exists:true,data:body},true)));
@@ -287,6 +291,23 @@ async def late(close):
     await asyncio.sleep(1.8); d=await converged(c,*([b,g] if close else [a,b,g])); h=d['heroes'][1]; assert [h['x'],h['y']]==x,'bob’s move was overwritten by an older write'
     if not close: assert d['foes'][0]['hp']==83 and d['heroes'][0]['ap']==1,'ann’s own move must survive too, once'
     for p in(b,g)+(() if close else (a,)): await p.context.close()
+# Two older writes. The second lands on top of the state that was just put back, and the page hears of it while the answer to its own write is still on its way: that one is put back as well.
+# Nobody else has the page open, so nobody else would, and a reload would lose the move. Then the same with a put-back that fails: the next one does it
+async def late2():
+    c='late2'; a=await browser_page('ann'); await party(c,a); sub=next(x for x in st.subs if x['page']==a and x['path']=='g/'+c); old=json.loads(json.dumps(D(c)))
+    shown=lambda:sub.get('got',{}).get('data') is D(c); sets=lambda n:[x[2] for x in st.log[n:] if x[:2]==('ann','set')]# shown: the page has been handed what the store holds now
+    async def lands(): st.put('g/'+c,dict(old,rev=old['rev']+1,f=0)); await until(shown,'the late write is not shown')
+    async def mended(n,k,r):# back in the store, the page shows it, and nothing more is written
+        await until(lambda:D(c)['foes'][0]['hp']==83,lambda:f'the move is gone from the store and stays gone: {st.log[n:]}',15); await asyncio.sleep(1.6); d=await converged(c,a); assert d['foes'][0]['hp']==83 and d['rev']==r and len(sets(n))==k,f'{k} writes to put it back, not {sets(n)}'
+    await strike(a); await idle(a); new=await converged(c,a); assert new['foes'][0]['hp']==83 and new['f']>0
+    n=len(st.log); go=asyncio.Event(); st.fault('ann','set','held',till=go); await lands(); await until(lambda:D(c)['f']>new['f'] and shown(),'the first late write is not put back'); await lands(); go.set(); await mended(n,2,new['rev']+2)
+    await until(lambda:not st.open.get('ann'),'calls still open'); n=len(st.log); go=asyncio.Event(); st.fault('ann','acquire','held',till=go); st.fault('ann','set','throw',code='quota_exceeded')
+    await lands(); await until(lambda:a.evaluate("()=>T.busy()"),'no put-back'); await lands(); go.set(); await mended(n,1,new['rev']+3); assert not st.faults[-1]['times'],'the write that fails was never tried'
+    await a.context.close()
+# This file's own promise: a listener that throws fails the run. The store used to drop such a listener without a word
+async def thrower():
+    e=await browser_page('eve'); await e.goto(URL); await e.evaluate("async()=>{(await claude.use('db')).doc('g/throw').onSnapshot(()=>{throw new Error('boom')})}"); mine=lambda x:x.startswith('eve: a listener threw: Error: boom')
+    await until(lambda:any(map(mine,errs)),'a listener that throws must be reported'); errs[:]=[x for x in errs if not mine(x)]; await e.context.close()
 
 # ---------------- errors
 async def errors():
@@ -642,7 +663,7 @@ async def tabs_pick():
     await a2.click(f'[data-fk=up{u}]'); await a.click(f'[data-fk=up{u}]'); await asyncio.gather(idle(a),idle(a2)); d=await converged(c,a,a2,b); h=d['heroes'][0]
     assert h['up']==[u] and h['due']==0 and len(h['pick'])==3,f'one press, one upgrade: {h["up"]} {h["pick"]}'; await until(lambda:moved_on(a2),'tab 2 is not told'); assert not await moved_on(a)
     await a.context.close(); await b.context.close()
-CASES={'flow':flow,'together':together,'leases':leases,'turns':turns,'blame':blame,'seen twice':seenfx,'late write':lambda:late(False),'late write, writer gone':lambda:late(True),'errors':errors,'silence':silence,'mute':mute,'offline':offline,'access':access,'waiting':waiting,'two tabs':tabs,'asleep':asleep,'patience':patience,'leaving':goodbye,'taken out':taken,'confirmed':confirmed,'way back':wayback,'in doubt':doubted,'lists':lists,'double click':twofold,'line gone':faded,'stranger':stranger,'wrong code':wrongcode,'odd list':oddlist,'stale end':stale_end,'stale move':stale_move,'stale end, next fight':stale_end2,'two tabs pick':tabs_pick}
+CASES={'flow':flow,'together':together,'leases':leases,'turns':turns,'blame':blame,'seen twice':seenfx,'late write':lambda:late(False),'late write, writer gone':lambda:late(True),'two late writes':late2,'listener throws':thrower,'errors':errors,'silence':silence,'mute':mute,'offline':offline,'access':access,'waiting':waiting,'two tabs':tabs,'asleep':asleep,'patience':patience,'leaving':goodbye,'taken out':taken,'confirmed':confirmed,'way back':wayback,'in doubt':doubted,'lists':lists,'double click':twofold,'line gone':faded,'stranger':stranger,'wrong code':wrongcode,'odd list':oddlist,'stale end':stale_end,'stale move':stale_move,'stale end, next fight':stale_end2,'two tabs pick':tabs_pick}
 async def main():
     global B; t0=time.time(); pick=sys.argv[1:] or list(CASES); bad=[]; gate=asyncio.Semaphore(3)
     async def one(n):

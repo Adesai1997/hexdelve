@@ -45,7 +45,8 @@ async def click_cell(pg,x,y):
 # Is hex x,y on screen, inside the map box and clear of the hint line?
 async def seen(pg,x,y): return await pg.evaluate("([x,y])=>{const c=document.querySelector('#cv').getBoundingClientRect(),m=document.querySelector('#mapw').getBoundingClientRect(),h=document.querySelector('.hint').getBoundingClientRect(),q=Math.sqrt(3),s=c.width/(1.8+q*26.5);const X=c.left+.9*s+s*q*(x+.5*(y&1))+s*q/2,Y=c.top+.9*s+s+1.5*s*y;return X>=m.left&&X<=m.right&&Y>=m.top&&Y<=h.top&&Y>=0&&Y<=innerHeight}",[x,y])
 async def state(pg): return await pg.evaluate("()=>JSON.parse(localStorage.getItem('hexdelve-solo'))")
-async def wide(pg): return await pg.evaluate("()=>document.documentElement.scrollWidth-innerWidth")
+# How far the page scrolls sideways. Against the layout width, not innerWidth: a phone zooms out to show a page that got wider, and innerWidth grows with it
+async def wide(pg): return await pg.evaluate("()=>{const d=document.documentElement;return d.scrollWidth-d.clientWidth}")
 async def loot(pg,narrow):
     tag='mobile' if narrow else 'desktop'
     # an old save with legacy items opens, plays, and the first find is worn at once
@@ -705,9 +706,11 @@ async def trail(pg):
     await pg.wait_for_timeout(1500); a=await look(pg); await pg.evaluate("()=>document.querySelector('#cv').dispatchEvent(new MouseEvent('mouseleave'))"); assert a==await look(pg),'a tap left a way drawn to the hex'
     # the mouse still shows the way, and the keyboard cursor too
     await pg.mouse.move(x,y); assert a!=await look(pg),'a mouse over a hex shows the way'
+# The goblin of fight() with much to say, so its card is a tall one
+async def wordy(): return await node("const S=%s,f=S.foes[0];f.el='armored';f.arm=2;f.st={};L.ail(f,'poison',2,3);L.ail(f,'burn',2,2);f.st.vuln=2;console.log(JSON.stringify(S))"%json.dumps(await fight()))
 # A phone held sideways: the map is a little lower than the card of a foe with much to say. The card lies beside the foe as tall as the map, scrolls by finger to the foe's intent, and never covers its hex. Upright it goes above or below
 async def sideways(pg):
-    S=await node("const S=%s,f=S.foes[0];f.el='armored';f.arm=2;f.st={};L.ail(f,'poison',2,3);L.ail(f,'burn',2,2);f.st.vuln=2;console.log(JSON.stringify(S))"%json.dumps(await fight())); f=S['foes'][0]; cdp=await pg.context.new_cdp_session(pg); tall=0
+    S=await wordy(); f=S['foes'][0]; cdp=await pg.context.new_cdp_session(pg); tall=0
     for w,h in((667,375),(740,360),(844,390),(375,667)):
         await pg.set_viewport_size({'width':w,'height':h}); await load(pg,json.dumps(S))
         x,y,s=await pg.evaluate("([x,y])=>{const c=document.querySelector('#cv'),m=document.querySelector('#mapw'),q=Math.sqrt(3),at=()=>{const r=c.getBoundingClientRect(),s=r.width/(1.8+q*26.5);return[r.left+.9*s+s*q*(x+.5*(y&1))+s*q/2,r.top+.9*s+s+1.5*s*y,s]};let [X,Y]=at(),b=m.getBoundingClientRect();m.scrollLeft+=X-(b.left+b.width/2);m.scrollTop+=Y-(b.top+b.height/2);return at()}",[f['x'],f['y']]); await settle(pg); await pg.touchscreen.tap(x,y); await settle(pg)
@@ -721,6 +724,37 @@ async def sideways(pg):
         i=await pg.evaluate("()=>{const c=document.querySelector('#foe').getBoundingClientRect(),i=document.querySelector('#foe .int').getBoundingClientRect();return i.top>=c.top-.5&&i.bottom<=c.bottom+.5}"); assert i and await pg.locator('#foe.pin').is_visible(),f'the intent line is out of reach at {w}x{h}'
         assert await wide(pg)<=0; await pg.screenshot(path=f'/tmp/hexdelve-s10_sideways_{w}x{h}.png')
     assert tall,'no card was taller than the map, so its scrolling was not checked'
+# A card that is open while the map box is scrolled, by finger or wheel: wherever the box goes, also with the foe out of it on any side, the card stays inside the box and clear of the hint, and the page gains no sideways scroll. While its foe is in the box the card keeps off its hex
+# One wordy foe stands in the first room, top left, and another with the cleric in the lowest room, so between them they leave the box on every side
+# SWEEP scrolls the box through a grid of places and some near where it was, or stays put with once, and tells what went wrong where. n: how often the foe was out of the box on each side
+SWEEP="""async([x,y,once])=>{const $=q=>document.querySelector(q),D=document.documentElement,m=$('#mapw'),c=$('#foe'),q=Math.sqrt(3),bad=[],seen={},n={left:0,right:0,up:0,down:0,all:0},mx=m.scrollWidth-m.clientWidth,my=m.scrollHeight-m.clientHeight,x0=m.scrollLeft,y0=m.scrollTop,ps=[[x0,y0]];
+  if(!once){for(const a of[0,.25,.5,.75,1])for(const b of[0,.25,.5,.75,1])ps.push([a*mx,b*my]);for(const d of[-300,-150,150,300])ps.push([x0+d,y0],[x0,y0+d])}
+  for(const p of ps){const u=m.scrollLeft,v=m.scrollTop;m.scrollTo(...p);if(m.scrollLeft!==u||m.scrollTop!==v)await new Promise(r=>{m.addEventListener('scroll',r,{once:true});setTimeout(r,500)});// the page has placed the card by then: it listens first
+    const at=m.scrollLeft+','+m.scrollTop;if(seen[at])continue;seen[at]=1;n.all++;
+    const r=c.getBoundingClientRect(),b=m.getBoundingClientRect(),k=$('#cv').getBoundingClientRect(),s=k.width/(1.8+q*26.5),X=k.left+.9*s+s*q*(x+.5*(y&1))+s*q/2,Y=k.top+.9*s+s+1.5*s*y,T=Math.max(b.top,0),B=Math.min($('.hint').getBoundingClientRect().top,innerHeight),out={left:X<b.left,right:X>b.right,up:Y<T,down:Y>B},why=[];
+    for(const d in out)if(out[d])n[d]++;
+    if(c.hidden)why.push('the card is gone');
+    else{if(r.left<b.left+7||r.right>b.right-7)why.push('the card leaves the map box sideways');if(r.top<T+7||r.bottom>B-7)why.push('the card leaves the map box upwards or downwards, or covers the hint');if(!Object.values(out).some(Boolean)&&!(r.right<X-s*.9||r.left>X+s*.9||r.bottom<Y-s||r.top>Y+s))why.push('the card covers its foe')}
+    if(D.scrollWidth>D.clientWidth)why.push('the page scrolls sideways');// not innerWidth: a phone zooms out to show a page that got wider, and innerWidth grows with it
+    if(why.length)bad.push(`map box at ${at}: ${why.join(', ')}. Card ${[r.left,r.top,r.right,r.bottom].map(Math.round)}, box ${[b.left,T,b.right,B].map(Math.round)}, foe ${[X,Y].map(Math.round)}, page ${D.scrollWidth} wide`)}
+  return{bad,n}}"""
+async def adrift(*pgs):
+    S=await node("const S=%s,m=L.mapOf(S),a=m.rooms.map(r=>r.cells[0]).sort((a,b)=>b[1]-a[1])[0],n=L.cellsWithin(...a,1).filter(([x,y])=>m.t[I(x,y)]&&L.hd(x,y,...a)===1).sort((a,b)=>b[1]-a[1]),c=S.heroes[1];[c.x,c.y]=a;S.foes.push({...JSON.parse(JSON.stringify(S.foes[0])),id:'g',x:n[0][0],y:n[0][1]});console.log(JSON.stringify(S))"%json.dumps(await wordy())); out=dict(left=0,right=0,up=0,down=0)
+    for pg in pgs:
+        touch=await pg.evaluate("()=>matchMedia('(pointer:coarse)').matches"); size=await pg.evaluate("()=>innerWidth+'x'+innerHeight"); await load(pg,json.dumps(S))
+        async def sweep(f,what,once=False):
+            r=await pg.evaluate(SWEEP,[f['x'],f['y'],once]); [out.__setitem__(d,out[d]+r['n'][d]) for d in out]; assert not r['bad'],f"foe {f['id']} {what}, {len(r['bad'])} of {r['n']['all']} places: "+' | '.join(r['bad'][:3])
+        for f in S['foes']:
+            await pg.keyboard.press('Escape'); x,y,_=await pg.evaluate(CENTRE,[f['x'],f['y']]); await settle(pg); await (pg.touchscreen.tap(x,y) if touch else pg.mouse.click(x,y)); await settle(pg)
+            if not touch: await pg.mouse.move(5,5); await settle(pg)
+            assert await pg.locator(f'#foe.pin[data-f="{f["id"]}"]').is_visible(),f"no card of foe {f['id']} to scroll under at {size}"; await sweep(f,f'at {size}')
+        if touch and size=='375x667':# the page scrolled until the map is off the screen: no strip of the pinned card stays behind to take taps, and it is back with the map
+            await pg.evaluate("()=>scrollTo(0,document.documentElement.scrollHeight)"); await settle(pg); r=await pg.evaluate("()=>{const c=document.querySelector('#foe'),m=document.querySelector('#mapw').getBoundingClientRect(),q=c.getBoundingClientRect(),e=document.elementFromPoint(q.left+q.width/2,Math.max(1,q.top+q.height/2));return{gone:m.bottom<=0,vis:getComputedStyle(c).visibility,hit:!!e&&c.contains(e)}}")
+            assert r['gone'],f'the page does not scroll the map off the screen at {size}: {r}'; assert r['vis']=='hidden' and not r['hit'],f'a strip of the card stays on the page with the map out of sight: {r}'
+            await pg.evaluate("()=>scrollTo(0,0)"); await settle(pg); assert await pg.locator('#foe.pin').is_visible(),'the card is back with the map'
+        if size=='568x320':# turned upright with the card open: the map goes to the picked hero, far from this foe
+            await pg.set_viewport_size({'width':320,'height':568}); await settle(pg); await sweep(f,f'once turned from {size}',True)
+    assert all(out.values()),f'the foe never left the box on every side, so not all was checked: {out}'
 # One hero alone in a fight, set up further by js with S, m, h and out (what else to hand back) at hand
 async def alone(cls,js):
     return await node("""const S=L.newState('solo','solo');S.solo=true;L.apply(S,'solo',{t:'add',cls:'%s',name:'Ilsa'});L.apply(S,'solo',{t:'start'});S.seed=S.lseed=S.useed=77;S.log=[];
@@ -803,7 +837,7 @@ BLOCKED="Object.defineProperty(window,'localStorage',{get(){throw new DOMExcepti
 DESK=dict(viewport={'width':1280,'height':860}); PHONE=dict(viewport={'width':375,'height':780},has_touch=True,is_mobile=True); SMALL=dict(viewport={'width':375,'height':780}); LOW=dict(viewport={'width':375,'height':667},has_touch=True,is_mobile=True); FLAT=dict(LOW,viewport={'width':667,'height':375})
 # Each section: what it runs, and the pages it gets. The slow ones first
 SECTIONS={'keyboard':(keys,DESK,False),'keyboard, phone':(keys,PHONE,True),'map caches':(caches,DESK,DESK),'map edges':(edges,'open'),'loot':(loot,DESK,False),'loot, 375px':(loot,SMALL,True),'manners':(manners,DESK,dict(DESK,mock=MOCK)),'level-up':(level,DESK,False),'level-up, phone':(level,PHONE,True),
-  'combat':(combat,DESK,False),'combat, phone':(combat,PHONE,True),'foe card':(inspector,DESK,False),'foe card, phone':(inspector,PHONE,True),'floors':(themes,DESK,False),'floors, phone':(themes,PHONE,True),'opening':(opening,DESK),'online':(online,dict(DESK,mock=MOCK)),'map follows':(camera,LOW,FLAT),'map follows, online':(company,dict(LOW,mock=MOCK)),'screens open at the top':(tops,FLAT),'double taps':(doubles,DESK,LOW),'heard':(heard,DESK),'a turned phone':(turned,LOW),'scrollbars':(bars,'open'),'giving up':(giveup,DESK,False),'giving up, phone':(giveup,LOW,True),'saved run':(saved,DESK,dict(DESK,mock=BLOCKED)),'one run, two tabs':(tabs,DESK),'forced colours':(forced,DESK),'a press midway':(midway,dict(DESK,mock=MOCK),dict(LOW,mock=MOCK),dict(DESK,mock=MOCK.replace('can:async()=>true','can:async()=>false'))),'odd saves':(oddsaves,DESK),'bag by keys':(bagkeys,DESK),'stairs':(stairs,DESK),'home and lobby, 375px':(narrow,PHONE),'a tap leaves no trail':(trail,PHONE),'foe card, phone sideways':(sideways,FLAT),'pixel ratio, no resize':(ratio,'open'),'aiming an area':(aiming,DESK,dict(DESK,viewport={'width':1024,'height':768},has_touch=True,is_mobile=True),FLAT,LOW),'runes that fell':(runes,DESK),'small phones: toast and party bars':(small,LOW,dict(LOW,viewport={'width':320,'height':568})),'focus clear of a panel':(clear,dict(viewport={'width':375,'height':667},mock=MOCK),dict(viewport={'width':375,'height':667}),dict(viewport={'width':740,'height':360}),DESK)}
+  'combat':(combat,DESK,False),'combat, phone':(combat,PHONE,True),'foe card':(inspector,DESK,False),'foe card, phone':(inspector,PHONE,True),'floors':(themes,DESK,False),'floors, phone':(themes,PHONE,True),'opening':(opening,DESK),'online':(online,dict(DESK,mock=MOCK)),'map follows':(camera,LOW,FLAT),'map follows, online':(company,dict(LOW,mock=MOCK)),'screens open at the top':(tops,FLAT),'double taps':(doubles,DESK,LOW),'heard':(heard,DESK),'a turned phone':(turned,LOW),'scrollbars':(bars,'open'),'giving up':(giveup,DESK,False),'giving up, phone':(giveup,LOW,True),'saved run':(saved,DESK,dict(DESK,mock=BLOCKED)),'one run, two tabs':(tabs,DESK),'forced colours':(forced,DESK),'a press midway':(midway,dict(DESK,mock=MOCK),dict(LOW,mock=MOCK),dict(DESK,mock=MOCK.replace('can:async()=>true','can:async()=>false'))),'odd saves':(oddsaves,DESK),'bag by keys':(bagkeys,DESK),'stairs':(stairs,DESK),'home and lobby, 375px':(narrow,PHONE),'a tap leaves no trail':(trail,PHONE),'foe card, phone sideways':(sideways,FLAT),'pixel ratio, no resize':(ratio,'open'),'aiming an area':(aiming,DESK,dict(DESK,viewport={'width':1024,'height':768},has_touch=True,is_mobile=True),FLAT,LOW),'runes that fell':(runes,DESK),'small phones: toast and party bars':(small,LOW,dict(LOW,viewport={'width':320,'height':568})),'foe card, map scrolled':(adrift,LOW,dict(LOW,viewport={'width':320,'height':568}),dict(LOW,viewport={'width':568,'height':320}),DESK),'focus clear of a panel':(clear,dict(viewport={'width':375,'height':667},mock=MOCK),dict(viewport={'width':375,'height':667}),dict(viewport={'width':740,'height':360}),DESK)}
 async def main():
     t0=time.time(); errs=[]; bad=[]; pick=sys.argv[1:] or list(SECTIONS); gate=asyncio.Semaphore(6)
     async with async_playwright() as p:

@@ -1029,8 +1029,9 @@ function onParty(sn){const cached=!!sn.metadata.fromCache;if(sn.metadata.hasPend
     if(c<0&&sure){back=T;if(!backT)backT=setTimeout(putBack,canWrite!==false&&S.heroes.some(mine)?500+Math.random()*900:5000);return}}
   dropBack();sure=!cached;setState(T,true)}
 function dropBack(){clearTimeout(backT);backT=0;back=null}
+// Another older write may land while this one is being put back. It stays in back, and the timer onParty has set for it looks at the store once more
 async function putBack(){backT=0;const T=back,st=stateRef;if(!T||!S)return;if(busy){backT=setTimeout(putBack,400);return}
-  const use=x=>{if(st!==stateRef||!S)return;back=null;if(!twin(x,S))setState(x,true)};
+  const use=x=>{if(st!==stateRef||!S)return;if(back===T)back=null;if(!twin(x,S))setState(x,true)};
   if(canWrite===false||!S.heroes.some(mine)){use(T);return}
   try{await save(null,'',r=>{if(r.gone)vanish();else if(r.T)use(r.T)})}catch(e){if(back===T)use(T)}}
 function vanish(){if(code)remember(code,[]);dropBack();S=null;sure=false;arm(null);clearInterval(tickT);$('#waitt').textContent='No party called '+String(code).toUpperCase();$('#waitp').textContent='It may have been deleted. Check the code with whoever started it.';show('wait')}
@@ -1178,11 +1179,12 @@ function renderCard(){const f=cardFoe(),c=$('#foe');if(!S||S.phase!=='play'||!S.
 // The card lies over the map and moves nothing. It takes the side of the foe with room for it: beside the foe on a wide map, else the top or bottom edge, always clear of its hex and of the hint line
 // With an aim point beside the foe, the card keeps clear of that hex as well, so a click there casts
 // Beside the foe it may be as tall as the map shows, as on a phone held sideways, and scrolls within itself. Above or below it gets only what is free there, so the foe stays in sight
+// A foe scrolled out of the map box keeps its card in the box: held at the edge sideways, and no taller than the map shows. A card that followed its foe out would widen the page
 function placeCard(){const c=$('#foe'),f=cardFoe();if(c.hidden||!f||!G)return;const o=$('#mapbox').getBoundingClientRect(),m=$('#mapw').getBoundingClientRect(),k=cv.getBoundingClientRect(),g=8,T=Math.max(m.top,0)+g,B=Math.min($('.hint').getBoundingClientRect().top,innerHeight)-g,L=m.left+g,R=m.left+$('#mapw').clientWidth-g,[a,b]=G.c(f.x,f.y),x=k.left+a,y=k.top+b,r=G.s*1.1+g,p=aimed(selHero(),f),[u,v]=p&&p.off?G.c(...p.a):[a,b],x0=k.left+Math.min(a,u),x1=k.left+Math.max(a,u),y0=k.top+Math.min(b,v),y1=k.top+Math.max(b,v);
-  const t=c.dataset.f===String(f.id)?c.scrollTop:0;c.dataset.f=f.id;c.style.maxHeight='';const w=c.offsetWidth,h=c.offsetHeight,right=x1+r+w<=R,up=y0-r-T,down=B-y1-r;let X,Y,H;
-  if(right||x0-r-w>=L){X=right?x1+r:x0-r-w;H=Math.max(B-T,0);Y=clamp((y0+y1)/2-h/2,T,B-Math.min(h,H))}
-  else{const me=selHero(),over=up>=h&&down>=h?!(me&&me.y<f.y):up>down;H=Math.max(over?up:down,0);X=clamp(x-w/2,L,Math.max(L,R-w));Y=over?T:B-Math.min(h,H)}
-  c.style.maxHeight=H+'px';c.style.left=X-o.left+'px';c.style.top=Y-o.top+'px';c.scrollTop=t}// a card read by finger stays where it was scrolled to
+  const t=c.dataset.f===String(f.id)?c.scrollTop:0;c.dataset.f=f.id;c.style.maxHeight='';const w=c.offsetWidth,h=c.offsetHeight,right=x1+r+w<=R,up=y0-r-T,down=B-y1-r,all=Math.max(B-T,0),inBox=X=>clamp(X,L,Math.max(L,R-w));let X,Y,H;
+  if(right||x0-r-w>=L){X=inBox(right?x1+r:x0-r-w);H=all;Y=clamp((y0+y1)/2-h/2,T,B-Math.min(h,H))}
+  else{const me=selHero(),over=up>=h&&down>=h?!(me&&me.y<f.y):up>down;H=clamp(over?up:down,0,all);X=inBox(x-w/2);Y=over?T:B-Math.min(h,H)}
+  c.style.maxHeight=H+'px';c.style.left=X-o.left+'px';c.style.top=Y-o.top+'px';c.style.visibility=all>0||c.contains(document.activeElement)?'':'hidden';c.scrollTop=t}// a card read by finger stays where it was scrolled to. With the map scrolled off the screen there is no room at all: the card waits unseen, so no strip of it lies over the page and takes taps
 function pin(f){pinned=f?f.id:null;renderCard();redraw()}
 // F goes through the foes in sight, nearest first. The keyboard cursor goes along when it is on the map
 function nextFoe(){const h=selHero(),on=onMap(),d=f=>h?hd(h.x,h.y,f.x,f.y):0,fs=S.foes.filter(inView).sort((a,b)=>d(a)-d(b));if(!fs.length){if(keyed)speak('No foe in sight.');return}const f=fs[(fs.findIndex(x=>on?I(x.x,x.y)===cur:x.id===pinned)+1)%fs.length];
