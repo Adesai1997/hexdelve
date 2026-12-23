@@ -91,6 +91,10 @@ Cloud sessions do not share a home folder, so the notes and the profile live her
 - Many functions are one long line. A `//` comment in the middle of one swallows the rest of it: put the comment on the line above, or at the very end.
 - A live session can run the night: it writes the night's ledger with busy-until in the future before 23:09, and the scheduled start and the resume task stand down (2026-12-21).
 - Two implementers on index.html at once: give each a git worktree (`git worktree add <scratch>/wt-x HEAD --detach`) and one named part of the file, then apply both diffs to the run branch. Plain `git apply` per file; `--3way` refuses once the tree has changes.
+- tools/stress/rules/fuzz.js prints one long JSON object: send it to a file and read `out.fail` from there. A `tail` of it cuts off the verdict (2026-12-22).
+- A shell call here dies after 10 minutes and takes its children with it: start runq.sh, monkey or deep batches with nohup in the background and look in on their logs.
+- An explosive foe that dies of poison while it rests bursts, and the burst wakes the group of a sleeper beside it, its own included: the dead body is marked awake until the round's end clears it. Harmless; the rules harness skips dead foes for that check since 2026-12-22.
+- The live page read back with read_file paths is main's file inside the platform's wrapper (a doctype, a base style, closing tags). Check containment, not equality.
 
 ## Git rules (Alan's standing rules, from his git-sync skill)
 - Never commit on main. Each night works on `goodnight/<night-date>-hexdelve`, cut from origin/main; main only moves by fast-forward to a proven SHA (`git push origin <sha>:refs/heads/main`).

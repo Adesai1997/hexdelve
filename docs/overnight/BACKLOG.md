@@ -100,7 +100,7 @@ Clear defects found that night were fixed at once (c2b02fd, 70138d9). 61 to 66 a
 64. On a small phone held sideways (568x320), an open chest or level-up panel covers the whole map below the top bar. Its content scrolls, so it can be used, but no part of the map shows until it is closed. Goes with 48 and 56.
 65. Text ignores the browser's own font-size setting, as every size is in pixels (page zoom works, so this meets WCAG). With text at 200%, the home heading's last word runs off the right edge at 1280 px, and at 375 px "Defeated" widens the end card so its text and button are cut off. Move to rem, or cap those two headings?
 66. A full repaint after every action redraws the whole floor. In headless Chromium at 4x CPU throttling it takes 48 ms (1280 px, pixel ratio 2) to 87 ms (375 px, pixel ratio 3), mostly the browser rasterising the canvas, not the game's own drawing (about 4 ms). Worth measuring on a real phone before changing anything.
-67. Hovering a foe plays its turn on a copy twice (once for the card, once for the threat area): about 3 ms extra at 4x throttling. Remember intent per state and foe. Low value; mind the cache traps in NOTES.
+67. DONE 2026-12-22 (055ef91). Hovering a foe plays its turn on a copy twice (once for the card, once for the threat area): about 3 ms extra at 4x throttling. Remember intent per state and foe. Low value; mind the cache traps in NOTES.
 
 ## Found on the night of 2026-12-21 (proposals, not asked for by Alan)
 Clear defects found that night were fixed at once (d7bf372, 4abf59e, 4fd9bc5). These are product choices or need a bigger change: wait for Alan's word. 75 and 76 are for information.
@@ -114,3 +114,7 @@ Clear defects found that night were fixed at once (d7bf372, 4abf59e, 4fd9bc5). T
 75. For information: rules 62 and 63 against the rules before them, same bot and seeds, 150 runs a party size. Won: 1 hero 53.3% to 53.3%, 2 heroes 43.3% to 44.0%, 3 heroes 58.7% to 55.3%, 4 heroes 72.0% to 68.0%, 6 heroes 84.0% to 82.7%. Each row is within about 1.5 standard errors; pooled it is about -1.6 +- 1.1 points, so a small drop is possible and not proven. Rounds and hero deaths did not move.
 76. For information: rule 62 almost never comes up in play. In 438 bot runs a foe settled down in the middle of a fight 10 times, once with an effect on it; over 400 seeds of "poison, then run", foes always kept up. It matters in hand-made cases and for a party that really flees.
 
+## Found on the night of 2026-12-22 (proposals, not asked for by Alan)
+No clear defect was found that night. An automated accessibility audit (axe-core, WCAG 2.1 A and AA, 24 screens at 1280 and 375 px) found no colour-contrast failure, no nameless control and no invalid ARIA. These two are small and optional: wait for Alan's word.
+77. The page has no `<main>` landmark, so screen-reader users can't jump straight to the game (axe best practice, not a WCAG A/AA failure). Wrap the screens in `<main>`?
+78. A hero row's spoken name differs from its visible text: it shows "Brann · Knight / 38 HP" and is read as "Brann, knight, 38 of 40 HP" (on level-up the badge order differs too). Voice control by the hero's name still works. Make the visible text and the name match word for word (WCAG 2.5.3, label in name)?
