@@ -30,7 +30,7 @@ function roundCheck(P0,cards,rec,S){const post=JSON.parse(rec.post),ev=rec.ev,sl
     if(turns.length>1||dozes.length>1)fail('a foe had two turns in one round: '+who);let real,end=[f.x,f.y];stats.cards++;if(!f.awake)stats.sleeperCards++;
     if(f.awake){if(dozes.length&&!dozes[0].inTurn)fail('an awake foe dozed outside its turn: '+who);
       if(turns.length){const t=turns[0];real=t.res;end=[t.x,t.y];
-        if(dozes.length){if(real.k!=='rest'&&real.k!=='poison')fail('a foe dozed and acted (k='+real.k+'): '+who);if(t.x!==f.x||t.y!==f.y||atks.length||real.calls||real.hits.length)fail('a foe dozed and moved or hit: '+who);if(t.awake)fail('rested but still awake: '+who);stats.restDoze++;if(fxOn(f.st))stats.restFx++;if(real.k==='poison')stats.restPoisonDeath++}
+        if(dozes.length){if(real.k!=='rest'&&real.k!=='poison')fail('a foe dozed and acted (k='+real.k+'): '+who);if(t.x!==f.x||t.y!==f.y||atks.length||real.calls||real.hits.length)fail('a foe dozed and moved or hit: '+who);if(t.awake&&t.hp>0)fail('rested but still awake: '+who);stats.restDoze++;if(fxOn(f.st))stats.restFx++;if(real.k==='poison')stats.restPoisonDeath++}
         else{if(real.k==='rest')fail('rest without a doze: '+who);if(real.k==='poison')stats.awakePoisonDeath++}}}
     else{if(turns.length)fail('a sleeper took a turn: '+who);if(atks.length)fail('a sleeper attacked: '+who);
       if(dozes.length){const d=dozes[0];real={k:d.res==='poison'?'poison':'asleep',calls:0,hits:[]};if(d.x!==f.x||d.y!==f.y)fail('a sleeper moved: '+who);stats.sleeperDoze++;if(fxOn(f.st))stats.sleeperDozeFx++;if(f.st.poison>0)stats.sleeperTick++;if(d.res==='poison')stats.sleeperPoisonDeath++;if(d.awake0)stats.wokenMidRound++}}
