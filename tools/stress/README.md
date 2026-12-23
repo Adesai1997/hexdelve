@@ -87,6 +87,10 @@ See `docs/overnight/2026-12-21-morning-report.md` and that night's ledger.
 - deep: nothing, in 21 finished runs, 9,828 actions by 24,984 inputs.
 - rules: nothing, in about 990 fuzzed fights and 438 checked runs; no shift in balance outside noise.
 
+## What the runs of 2026-12-22 found
+
+Nothing in the game. monkey: 432 sessions, about 250,000 inputs; four `stuck: ... is covered` flags on four screens (1017, 2032, 2185, 3007 in that night's out/), each passed three replays; the last said `covered by nothing`, so elementFromPoint found no element at the button's centre, which points at the check during a scroll or resize on a phone-sized page. The flag now names what covers the button. deep: 8 runs, nothing. coop: 12 runs, one harness flag, clean on reruns. rules: one harness flag (a dead explosive foe woken by its own burst), check loosened.
+
 ## Traps
 
 - All browser harnesses get noisy when the machine is busy: `stuck`, `stalled`, timeouts and `harness` lines appear. Before calling something a defect, see it twice and then not at all in a calm run on an idle machine.
@@ -98,3 +102,4 @@ See `docs/overnight/2026-12-21-morning-report.md` and that night's ledger.
 - Never import `tests/online.py` or `tests/ui_smoke.py` from a harness: importing runs them. The game script sits in a `{}` block, so each harness adds one probe line to a copy of the page; old revisions need the line `lib.py` calls `mark`.
 - `stress.py --pages` gives each player a page in turn. Revisions before 9eb7129 were not tried.
 - The mock shows what the contract allows, not how the platform behaves. Real delays, lease shortening (`SHORTEN=0` turns it off) and rate limits are unproven.
+- A `stuck: ... is covered` flag is checked right after one input. Before calling it a defect, replay it and see what covers the button; `covered by nothing` is the check, not the page.
