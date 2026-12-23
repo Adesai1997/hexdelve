@@ -195,6 +195,11 @@ test('the damage on the card is the damage dealt',()=>{const R=L.rng(99);let n=0
 test('cards in words: asleep, effects, blast warning',()=>{const S=fight(hall,[['knight',5,8]],[['brute',6,8,{...boom,st:{stun:1,root:2,poison:3,pd:4,vuln:1}}],['goblin',12,8,{awake:false,g:2}]]);assert.strictEqual(L.intentTxt(S,S.foes[1]),'Asleep. It has not noticed you.');same(L.threat(S,S.foes[1]),{go:[],hit:[]});
   same(L.effects(S.foes[0]),['Stunned: loses its next turn.','Rooted: can’t move for 2 turns.','Poisoned: 4 damage a turn, 3 turns left.','Doomed: takes 50% more damage from hits, 1 turn left.']);assert.strictEqual(L.effects({st:{guard:1,taunt:1}}).length,2);
   assert.strictEqual(L.previewTxt(S,S.heroes[0],'strike',S.foes[0]),'Strike: 11 damage (doom +50%). That kills it. Its burst would hit H0 for 4.')});
+test('a card handed the foretold round says and draws what it would work out itself',()=>{
+  const S=fight(hall,[['knight',3,8]],[['goblin',6,8],['goblin',12,8,{awake:false,g:2}],['goblin',8,8,{st:{stun:1}}],['goblin',9,8,{st:{root:2}}]]);
+  for(const f of S.foes){const o=L.intent(S,f);same(L.threat(S,f,o),L.threat(S,f));assert.strictEqual(L.intentTxt(S,f,o),L.intentTxt(S,f))}
+  // and what it is handed is what counts: no round is played again
+  const f=S.foes[0];assert.strictEqual(L.intentTxt(S,f,{k:'stun',calls:0,hits:[],x:f.x,y:f.y}),'Stunned, so it loses its coming turn.');assert(L.threat(S,f,{k:'move',calls:0,hits:[],x:5,y:2}).go.includes(I(5,2)))});
 // Several foes awake: each card has to count on those who move first
 test('a card counts on the foes that act before it',()=>{
   let S=fight(hall,[['knight',3,8]],[['goblin',7,8],['goblin',8,8]]),o=L.intent(S,S.foes[1]);same([o.x,o.y],[5,8],'the one in front moves on');assert(L.intentTxt(S,S.foes[1]).startsWith('Likely to move towards H0'));assert(L.threat(S,S.foes[1]).hit.includes(I(3,8)));assert(L.threat(S,S.foes[0]).go.every(k=>k%W<8),'the one behind is still there');
