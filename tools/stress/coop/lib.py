@@ -147,9 +147,9 @@ const snap=(s,pend)=>{const d=freeze(s.data||undefined);return Object.freeze({id
 const check=(p,even)=>{if(typeof p!=='string')throw new TypeError('path must be a string');const g=p.split('/');if(!g.every(x=>/^[\\w\\-.~:@+]{1,200}$/.test(x)&&x!=='.'&&x!=='..')||(g.length%2===0)!==even)throw new TypeError('bad path '+p);return p};
 const plain=(o,d)=>{if(d>32)return false;if(o===null||typeof o==='string'||typeof o==='boolean')return true;if(typeof o==='number')return Number.isFinite(o);if(typeof o!=='object')return false;const p=Object.getPrototypeOf(o);return(Array.isArray(o)||p===Object.prototype)&&Object.values(o).every(x=>plain(x,d+1))};
 const call=async(op,p,x)=>{const r=await window.__call(op,p,x===undefined?null:x);if(op===sleepAfter){sleepAfter='';nap=pn()}await awake();if(r.code)throw Object.freeze({code:r.code,message:'mock'});return r.ok};
-window.__deliver=(i,v)=>{try{window.__deliver0(i,v)}catch(e){window.__bad('the listener threw: '+String(e&&(e.stack||e.code||e)).slice(0,600))}};window.__deliver0=(i,v)=>{if(nap!==null){held.push(()=>window.__deliver(i,v));return}const s=subs.get(i);if(!s)return;if(v.docs){const docs=v.docs.map(d=>snap(d));s.next(Object.freeze({docs:Object.freeze(docs),size:docs.length,empty:!docs.length,docChanges:()=>[],metadata:{fromCache:!!v.fromCache,hasPendingWrites:false}}));return}s.last=v;s.next(snap(v))};
+window.__deliver=(i,v)=>{try{window.__deliver0(i,v)}catch(e){window.__bad('the listener threw: '+String(e&&(e.stack&&!String(e.stack).startsWith(String(e))?String(e)+' '+e.stack:e.stack||e.code||e)).slice(0,600))}};window.__deliver0=(i,v)=>{if(nap!==null){held.push(()=>window.__deliver(i,v));return}const s=subs.get(i);if(!s)return;if(v.docs){const docs=v.docs.map(d=>snap(d));s.next(Object.freeze({docs:Object.freeze(docs),size:docs.length,empty:!docs.length,docChanges:()=>[],metadata:{fromCache:!!v.fromCache,hasPendingWrites:false}}));return}s.last=v;s.next(snap(v))};
 window.__fail=(i,c)=>{const s=subs.get(i);subs.delete(i);if(s)s.error?s.error({code:c,message:'mock'}):window.__bad('listener died without a handler')};
-const safe=f=>v=>{try{f(v)}catch(e){window.__bad('a listener threw: '+String(e&&(e.stack||e.code||e)).slice(0,400))}};
+const safe=f=>v=>{try{f(v)}catch(e){window.__bad('a listener threw: '+String(e&&(e.stack&&!String(e.stack).startsWith(String(e))?String(e)+' '+e.stack:e.stack||e.code||e)).slice(0,400))}};
 const listen=(p,q,next,error)=>{const i=++n;subs.set(i,{p,next:safe(next),error});window.__sub(i,p,q);return()=>{if(subs.delete(i))window.__unsub(i)}};
 const same=p=>[...subs.values()].filter(s=>s.p===p);
 const doc=p=>{check(p,true);return Object.freeze({id:p.split('/').pop(),path:p,get:async()=>snap(await call('get',p)),
@@ -160,6 +160,7 @@ const query=(p,q)=>Object.freeze({where:(f,o,v)=>query(p,{...q,where:[...q.where
 const db=Object.freeze({doc,collection:p=>query(check(p,false),{where:[],order:null,limit:1000})});
 const user=Object.freeze({id:async()=>CFG.id,can:async()=>CFG.can,isOwner:async()=>false,canEdit:async()=>false});
 const got={};window.claude=Object.freeze({use:k=>got[k]||(got[k]=new Promise(ok=>{if(CFG.use==='never')return;setTimeout(()=>ok(CFG.use==='null'?null:k==='db'?db:k==='user'?user:null),CFG.late||5)}))})})()"""
+ENGINE=os.environ.get('ENGINE','chromium')# chromium (default), firefox or webkit. Firefox has no is_mobile
 class World:
     """One store, one browser, any number of players"""
     def __init__(w,B,st,html): w.B=B; w.st=st; w.html=html; w.errs=[]; w.toasts=[]
@@ -167,7 +168,7 @@ class World:
     def wire(w,pg,who):
         pg.who=who; pg.set_default_timeout(30000); pg.on('pageerror',lambda e:w.errs.append(f'{who}: pageerror {e}')); pg.on('console',lambda m:w.errs.append(f'{who}: console {m.text}') if m.type=='error' and 'Failed to load resource' not in m.text else None)
     async def page(w,who,html=None,size=(1100,800),can=True,**cfg):
-        st=w.st; body=html or w.html; ctx=await w.B.new_context(viewport={'width':size[0],'height':size[1]},has_touch=size[0]<500,is_mobile=size[0]<500); pg=await ctx.new_page(); w.wire(pg,who)
+        st=w.st; body=html or w.html; ctx=await w.B.new_context(viewport={'width':size[0],'height':size[1]},has_touch=size[0]<500,**({} if ENGINE=='firefox' else {'is_mobile':size[0]<500})); pg=await ctx.new_page(); w.wire(pg,who)
         await ctx.route('**/*',lambda r:r.fulfill(body=body,content_type='text/html') if r.request.url.startswith(URL) else r.abort())
         bind=ctx.expose_binding; await bind('__call',lambda s,op,p,x:st.call(s['page'].who,op,p,x)); await bind('__sub',lambda s,i,p,q:st.sub(s['page'],s['page'].who,i,p,q) and None); await bind('__unsub',lambda s,i:st.unsub(s['page'],i)); await bind('__bad',lambda s,x:w.errs.append(f'{who}: {x}')); await bind('__toast',lambda s,x:w.toasts.append((time.time(),who,x)))
         ctx.on('page',lambda p:w.moves(p)); w.moves(pg)

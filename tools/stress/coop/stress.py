@@ -3,6 +3,7 @@
 #   --profile fast|mid|slow  the store's delay    --fault p  share of calls that fail, hang, come late or answer from the cache    --late p --burst n  writes that land 4 to 7 s late, n more right after
 #   --chaos p  reloads, closed tabs, dead listeners    --alone p  phases with one page open while late writes land    --leaver n  n players close the tab for good    --stage seed,actions,minfloor  start further on
 #   --pages  one page a player in turn: new (PAGE, else the repo's index.html), a file, or a git revision    --fight  stop when the first fight is over    --settle s  seconds between settle checks
+#   ENGINE=firefox|webkit  another Playwright engine (default chromium); a ResizeObserver loop error there is counted, not a violation (BACKLOG 79)
 #   --page file  the page under test (same as PAGE)    --out dir  where a refused state is written (same as OUT; default out/ here)
 import argparse, asyncio, json, os, pathlib, random, sys, time
 ap=argparse.ArgumentParser(); ap.add_argument('--page',default=''); ap.add_argument('--out',default=''); ap.add_argument('--n',type=int,default=4); ap.add_argument('--profile',default='fast'); ap.add_argument('--fault',type=float,default=0.0); ap.add_argument('--chaos',type=float,default=0.0)
@@ -23,7 +24,7 @@ STEP="""async me=>{const S=T.S();if(!S)return{st:'nostate'};if(T.busy())return{s
  return{st:'act',a,ok,id:window.__lastId,toasts:[...window.__toasts],said:[...new Set(window.__said)],bad,rev0:rev,rev:S2&&S2.rev,phase:S2&&S2.phase}}"""
 async def main():
     async with async_playwright() as p:
-        B=await p.chromium.launch(); st=Store(A.profile,0.0,A.seed); kinds=A.pages.split(','); H={k:make_html(k) for k in set(kinds)}; W=World(B,st,H[kinds[0]])
+        B=await getattr(p,ENGINE).launch(); st=Store(A.profile,0.0,A.seed); kinds=A.pages.split(','); H={k:make_html(k) for k in set(kinds)}; W=World(B,st,H[kinds[0]])
         names=['ann','bob','cat','dan','eve','fay'][:A.n]; pages={}; kind={w:kinds[i%len(kinds)] for i,w in enumerate(names)}; cls=['knight','cleric','mage','rogue','ranger','knight']
         for w in names: pages[w]=await W.page(w,H[kind[w]])
         # the party room, through the buttons
@@ -230,7 +231,8 @@ async def main():
                 for b in badw[:4]: V('refused state',f'page {k} cannot load write #{b[0]} of {len(st.raw)} by {b[1]} ({kind.get(b[1])} page): {b[2:]}')
                 if badw: outfile(f'refused_{A.seed}_{tag(k)}.json').write_text(st.raw[badw[0][0]][1])
         except Exception as e: V('harness',f'load check: {str(e)[:300]}')
-        errs=list(dict.fromkeys(W.errs))
+        loop=[e for e in W.errs if ENGINE!='chromium' and 'ResizeObserver loop' in e]; cnt('ResizeObserver loop errors (harmless, BACKLOG 79)',len(loop))
+        errs=list(dict.fromkeys(e for e in W.errs if e not in loop))
         for w in names:
             if w in closed or w in gone: continue
             try:
