@@ -4,10 +4,15 @@
 # Usage: python3 deep.py run <name> <WxH> <mouse|touch|kb> <heroes> <seed> [max seconds] [max actions]     one run: a RESULT line, out/res-<name>.json, and out/fail-<name>-<n>.json for each kind of failure
 #        python3 deep.py batch <file>     one run a line: name WxH mode heroes seed seconds (batch.txt is tonight's first round, about 27 minutes)
 #        python3 deep.py sum              a line a run and totals a size and input, from the res files in out/
+# ENGINE=firefox or ENGINE=webkit plays in Playwright's Firefox or WebKit (default chromium); output then goes to out/<engine>/. See the README
 # LAPSE=0.5: the bot loses half its turns to mistakes, so runs are lost and the end screens get played too (default 0.1)
 import glob, hashlib, json, os, pathlib, random, sys, time
 from playwright.sync_api import sync_playwright
-HERE=pathlib.Path(__file__).resolve().parent; REPO=HERE.parents[2]; OUT=pathlib.Path(os.environ.get('OUT') or HERE/'out'); OUT.mkdir(parents=True,exist_ok=True)
+HERE=pathlib.Path(__file__).resolve().parent; REPO=HERE.parents[2]; ENGINE=os.environ.get('ENGINE','chromium')
+if ENGINE not in('chromium','firefox','webkit'): sys.exit('ENGINE is chromium, firefox or webkit')
+OUT=pathlib.Path(os.environ.get('OUT') or (HERE/'out' if ENGINE=='chromium' else HERE/'out'/ENGINE)); OUT.mkdir(parents=True,exist_ok=True)
+# WebKit reports a harmless ResizeObserver loop on desktop resizes, which Chromium's pageerror never shows (BACKLOG 79): off Chromium it is counted, not failed
+NOISE=lambda t:ENGINE!='chromium' and 'ResizeObserver loop' in t
 SRCFILE=pathlib.Path(os.environ.get('PAGE') or REPO/'index.html'); SRC=SRCFILE.read_text(encoding='utf-8'); BOT=(REPO/'tests'/'bot.js').read_text()
 NAMES=['W','H','I','CL','SK','FO','UP','apply','paths','mapOf','canEnd','seenFrom','SIGHT','canUse','worth','skillOk','skOf','skRange','cellsWithin','validTarget','foeAt','mendAt','hd','sees','field','rng','okState','loadState','apMax','canAct','canStill','heroAt','vis','intentTxt','intent','effects','foeName','FLOORS','live','Math']
 HOOK=(HERE/'hook.js').read_text().replace("LAPSE:'0.1'","LAPSE:'%s'"%os.environ.get('LAPSE','0.1')).replace('/*NAMES*/',','.join(f"{n}:typeof {n}!=='undefined'?{n}:undefined" for n in NAMES)).replace('/*BOT*/',BOT)
@@ -20,9 +25,15 @@ class Redo(Exception): pass
 class Run:
     def __init__(s,br,name,size,mode,n,seed,maxs=300,maxa=100000,state=None):
         s.name,s.mode,s.n,s.seed=name,mode,n,seed; w,h=map(int,size.split('x')); s.w,s.h=w,h; s.R=random.Random(seed); s.touch=mode=='touch'
-        s.ctx=br.new_context(viewport=dict(width=w,height=h),has_touch=s.touch,is_mobile=s.touch,device_scale_factor=2 if s.touch else 1)
+        o=dict(viewport=dict(width=w,height=h),has_touch=s.touch,is_mobile=s.touch,device_scale_factor=2 if s.touch else 1)
+        if ENGINE=='firefox': o.pop('is_mobile')   # Playwright's Firefox has no is_mobile
+        s.ctx=br.new_context(**o)
         s.ctx.add_init_script(INIT%seed); s.pg=s.ctx.new_page(); s.errs=[]; s.pg.clock.install()
-        s.pg.on('pageerror',lambda e:s.errs.append('pageerror: '+str(e)[:300])); s.pg.on('console',lambda m:s.errs.append('console: '+m.text[:300]) if m.type=='error' else None)
+        s.quiet=0
+        def err(t):
+            if NOISE(t): s.quiet+=1
+            else: s.errs.append(t)
+        s.pg.on('pageerror',lambda e:err('pageerror: '+str(e)[:300])); s.pg.on('console',lambda m:err('console: '+m.text[:300]) if m.type=='error' else None)
         s.trace=[]; s.fails=[]; s.sigs=set(); s.notes=[]; s.st=dict(actions=0,inputs=0,reloads=0,flips=0,cards=0,pins=0,monkeys=0,hovers=0,deep=0,sleepers=0,redo=0,won=0,lost=0); s.maxs,s.maxa=maxs,maxa; s.state=state; s.flipped=False; s.log=[]; s.sp_seen=[]
     def ev(s,js,arg=None): return s.pg.evaluate(js,arg)
     def ff(s,ms=450): s.pg.clock.fast_forward(ms)
@@ -286,6 +297,7 @@ class Run:
                 if s.mode=='kb': s.kb_to('#hname')
                 else: s.press('#hname','name')
                 nm=s.R.choice(['Zq',"O'x",'<b>k</b>','Ünï 🙂','Ada','x'*24]); pg.keyboard.type(nm); s.ff(100)
+                if ENGINE=='firefox': time.sleep(.15)   # Firefox scrolls the typed-in field into view a moment later, in real time: a press read before that lands where the page was (2026-12-24, bw1)
                 if s.R.random()<.5: s.key('Enter',450); s.ff(1600); continue
             s.press('#addb','add'); s.ff(1600)
         o=s.check(False,'party room'); n=s.ev('()=>T.S().heroes.length')
@@ -334,7 +346,7 @@ class Run:
                     try: why=s.carry(d)
                     except Redo: continue
                     s.st['actions']+=1; s.check(True,dict(a=d['a'],why=why,new=True))
-        s.ctx.close(); return dict(name=s.name,mode=s.mode,size=f'{s.w}x{s.h}',n=s.n,seed=s.seed,res=res,secs=round(time.time()-t0),**s.st,fails=s.fails,notes=s.notes,sleeping=s.sp_seen[:12])
+        s.ctx.close(); return dict(engine=ENGINE,resizeobserver_loop=s.quiet,name=s.name,mode=s.mode,size=f'{s.w}x{s.h}',n=s.n,seed=s.seed,res=res,secs=round(time.time()-t0),**s.st,fails=s.fails,notes=s.notes,sleeping=s.sp_seen[:12])
 def party(n,seed):
     R=random.Random(seed*31+n); c=[R.choice(['rogue','warlock'])]
     while len(c)<n: c.append(R.choice(CLS))
@@ -361,7 +373,7 @@ if __name__=='__main__':
     if cmd=='sum': summary(); sys.exit()
     if not(cmd=='run' and len(sys.argv)>6 or cmd=='batch' and len(sys.argv)>2): sys.exit('Usage: python3 deep.py run <name> <WxH> <mouse|touch|kb> <heroes> <seed> [max seconds] [max actions] | batch <file> | sum')
     with sync_playwright() as p:
-        br=p.chromium.launch()
+        br=getattr(p,ENGINE).launch()   # one page at a time: pages sharing one Firefox take the window's activation from each other
         if cmd=='run': one(br,sys.argv[2],sys.argv[3],sys.argv[4],int(sys.argv[5]),int(sys.argv[6]),float(sys.argv[7]) if len(sys.argv)>7 else 300,int(sys.argv[8]) if len(sys.argv)>8 else 100000)
         else:
             for l in pathlib.Path(sys.argv[2]).read_text().splitlines():

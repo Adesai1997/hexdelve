@@ -3,10 +3,15 @@
 # Usage:  python3 monkey.py run <first session> <sessions> <events per session> <minutes> [sizes, e.g. 375x667,844x390]
 #         python3 monkey.py replay <failure file> [n]        replays the recorded events n times, prints the step and the failure each time
 #         python3 monkey.py reduce <failure file> [minutes]  cuts the events down, writes <failure file>.min.json
+# ENGINE=firefox or ENGINE=webkit plays in Playwright's Firefox or WebKit (default chromium); output then goes to out/<engine>/. See the README
 # Session k plays size k%3 (1280x860, 375x667, 844x390) from start (k//3)%9 with seed 1000+k, so a session number alone names a run. A failing session is written to out/fail-<k>.json
 import hashlib, json, os, pathlib, random, re, subprocess, sys, time
 from playwright.sync_api import sync_playwright
-HERE=pathlib.Path(__file__).resolve().parent; REPO=HERE.parents[2]; OUT=pathlib.Path(os.environ.get('OUT') or HERE/'out'); OUT.mkdir(parents=True,exist_ok=True)
+HERE=pathlib.Path(__file__).resolve().parent; REPO=HERE.parents[2]; ENGINE=os.environ.get('ENGINE','chromium')
+if ENGINE not in('chromium','firefox','webkit'): sys.exit('ENGINE is chromium, firefox or webkit')
+OUT=pathlib.Path(os.environ.get('OUT') or (HERE/'out' if ENGINE=='chromium' else HERE/'out'/ENGINE)); OUT.mkdir(parents=True,exist_ok=True)
+# WebKit reports a harmless ResizeObserver loop on desktop resizes, which Chromium's pageerror never shows (BACKLOG 79): off Chromium it is counted, not failed
+NOISE=lambda t:ENGINE!='chromium' and 'ResizeObserver loop' in t; QUIET=[0]
 SRCFILE=pathlib.Path(os.environ.get('PAGE') or REPO/'index.html'); SRC=SRCFILE.read_text(encoding='utf-8')
 KEY=hashlib.sha1((SRC+(HERE/'gen.js').read_text()).encode()).hexdigest()[:8]  # names the hooked copy and the prepared saves of this page, so two pages never share them
 HOOK="window.T={S:()=>S,G:()=>G,sel:()=>sel,skillSel:()=>skillSel,selHero:()=>S?selHero():null,reach:()=>reach(),lit:()=>lit(),okState,loadState,mapOf,canEnd,I,W,H,FO,apMax,canAct,who,find:()=>{try{return find}catch(e){return null}}};\n"
@@ -125,14 +130,20 @@ def session(br,spec,events=None,n=500,deadline=None,quiet=False):
     global STATES
     if STATES is None: STATES=states()
     sz=next(s for s in SIZES if s['name']==spec['size']); R=random.Random(spec['seed'])
-    ctx=br.new_context(viewport=dict(width=sz['w'],height=sz['h']),has_touch=sz['touch'],is_mobile=sz['touch'],device_scale_factor=2 if sz['touch'] else 1)
+    o=dict(viewport=dict(width=sz['w'],height=sz['h']),has_touch=sz['touch'],is_mobile=sz['touch'],device_scale_factor=2 if sz['touch'] else 1)
+    if ENGINE=='firefox': o.pop('is_mobile')   # Playwright's Firefox has no is_mobile
+    ctx=br.new_context(**o)
     ctx.add_init_script(INIT%spec['seed']); page=ctx.new_page(); errs=[]
-    page.on('pageerror',lambda e:errs.append('pageerror: '+str(e)[:300])); page.on('console',lambda m:errs.append('console: '+m.text[:300]) if m.type=='error' else None)
+    def err(t):
+        if NOISE(t): QUIET[0]+=1
+        else: errs.append(t)
+    page.on('pageerror',lambda e:err('pageerror: '+str(e)[:300])); page.on('console',lambda m:err('console: '+m.text[:300]) if m.type=='error' else None)
     st=dict(scr={},events=0,runs=set(),floor=0,won=0,lost=0,nodes=[],lc=[],maxnodes=0); log=[]; fail=None; last=''
     try:
         page.goto(PAGE); page.evaluate(SETTLE); start=spec['start']
         if start.startswith('fresh'):
             page.click('#solo')
+            if ENGINE=='firefox': page.wait_for_timeout(450)   # Firefox scrolls each target to the middle: two quick clicks there count as the page's double tap (twice())
             for i in range(int(start[5:])): page.click('.cls[data-k=%s]'%R.choice(CLS)); page.wait_for_timeout(450); page.click('#addb'); page.wait_for_timeout(450)
             page.click('#startb'); page.wait_for_timeout(450)
         else:
@@ -183,7 +194,7 @@ sig=lambda f:f.split(':')[0] if f else f
 def main():
     cmd=sys.argv[1]
     with sync_playwright() as p:
-        br=p.chromium.launch()
+        br=getattr(p,ENGINE).launch()   # one page at a time: pages sharing one Firefox take the window's activation from each other
         if cmd=='run':
             first,count,n,mins=int(sys.argv[2]),int(sys.argv[3]),int(sys.argv[4]),float(sys.argv[5]); only=sys.argv[6].split(',') if len(sys.argv)>6 else [s['name'] for s in SIZES]; end=time.time()+mins*60; tot={s['name']:0 for s in SIZES}; agg=dict(runs=0,floor=0,won=0,lost=0,maxnodes=0,sessions=0); fails=[]
             for k in range(first,first+count):
@@ -193,7 +204,7 @@ def main():
                 tot[spec['size']]+=s['events']; agg['sessions']+=1; agg['runs']+=s['runs']; agg['floor']=max(agg['floor'],s['floor']); agg['won']+=s['won']; agg['lost']+=s['lost']; agg['maxnodes']=max(agg['maxnodes'],s['maxnodes'])
                 print(json.dumps(dict(k=k,**spec,ev=s['events'],steps=r['step'],runs=s['runs'],floor=s['floor'],won=s['won'],lost=s['lost'],nodes=[min(s['nodes'] or [0]),max(s['nodes'] or [0])],lc=[min(s['lc'] or [0]),max(s['lc'] or [0])],secs=round(time.time()-t,1),scr=s['scr'],fail=r['fail'])),flush=True)
                 if r['fail']: (OUT/('fail-%d.json'%k)).write_text(json.dumps(dict(spec=spec,fail=r['fail'],events=r['log']))); fails.append(k)
-            print('TOTAL',json.dumps(dict(events=tot,all=sum(tot.values()),**agg,fails=fails)),flush=True)
+            print('TOTAL',json.dumps(dict(engine=ENGINE,events=tot,all=sum(tot.values()),**agg,fails=fails,**({'resizeobserver_loop':QUIET[0]} if ENGINE!='chromium' else {}))),flush=True)
         elif cmd=='replay':
             d=json.loads(pathlib.Path(sys.argv[2]).read_text())
             for _ in range(int(sys.argv[3]) if len(sys.argv)>3 else 2): r=session(br,d['spec'],events=d['events']); print(r['step'],r['fail'],flush=True)
