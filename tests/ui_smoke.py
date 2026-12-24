@@ -1,8 +1,10 @@
 # Drives the real page in headless Chromium and checks what it does. Usage: python3 tests/ui_smoke.py [section ...]   (exits non-zero if any section fails)
+# ENGINE=firefox or ENGINE=webkit runs it in Playwright's Firefox or WebKit instead (not a gate): sections that need Chromium are skipped, named and counted. HEXPAGE=<path> runs it against another copy of the page
 # Every section has pages of its own, so they run side by side and in any order. Screenshots go to /tmp/hexdelve-*.png to look at. They are not the check.
-import asyncio, json, math, pathlib, sys, time, traceback
+import asyncio, json, math, os, pathlib, sys, time, traceback
 from playwright.async_api import async_playwright
-PAGE=pathlib.Path(__file__).resolve().parent.parent.joinpath('index.html').as_uri()
+PAGE=pathlib.Path(os.environ['HEXPAGE']).resolve().as_uri() if os.environ.get('HEXPAGE') else pathlib.Path(__file__).resolve().parent.parent.joinpath('index.html').as_uri()
+ENGINE=os.environ.get('ENGINE','chromium')
 async def node(js):
     p=await asyncio.create_subprocess_exec('node','-e',"const L=require('./logic.js'),{W,H,I}=L;"+js,cwd=pathlib.Path(__file__).resolve().parent,stdout=asyncio.subprocess.PIPE,stderr=asyncio.subprocess.PIPE); out,err=await p.communicate(); assert p.returncode==0,err.decode()[-600:]; return json.loads(out)
 # Waiting. A solo move is done and saved within the click, so the next frames show all there is to see. What has to wait for a timer of the page still sleeps for longer than that timer
@@ -156,7 +158,7 @@ async def combat(pg,touch):
     await press('[data-fk=skstrike]'); await click_cell(pg,f['x'],f['y']); T=await state(pg); assert T['foes'][0]['hp']==83 and T['heroes'][0]['ap']==1,'Strike must land'; assert 'AP 1/2' in await pg.text_content('#selcard')
     # the question: asked once, says who, and a double tap is not an answer
     await stop(pg); await press('[data-fk=end]'); assert await pg.text_content('#endq')=='Brann (1 AP) and Tove (2 AP) can still act. End turn anyway?'; await soon(pg); await pg.evaluate("()=>document.querySelector('[data-fk=endyes]').click()"); assert (await state(pg))['round']==1 and await ask()==1; await tick(pg)
-    assert await pg.evaluate("()=>{const r=document.querySelector('#turnbox').getBoundingClientRect();return r.top>=0&&r.bottom<=innerHeight}"),'the question must be on screen'; await pg.screenshot(path=f'/tmp/hexdelve-s4_question_{tag}.png'); assert await wide(pg)<=0,'page scrolls sideways'
+    assert await pg.evaluate("s=>{const r=document.querySelector('#turnbox').getBoundingClientRect();return r.top>=0&&r.bottom<=innerHeight+s}",0 if ENGINE=='chromium' else 1),'the question must be on screen'; await pg.screenshot(path=f'/tmp/hexdelve-s4_question_{tag}.png'); assert await wide(pg)<=0,'page scrolls sideways'
     small=await pg.evaluate("()=>[...document.querySelectorAll('.side button')].filter(b=>b.getBoundingClientRect().height<44).length"); assert not small,'small touch targets'
     await press('[data-fk=endno]'); assert await ask()==0 and (await state(pg))['round']==1
     # anything else cancels it: a skill, another hero, the map, an action
@@ -232,7 +234,7 @@ async def caches(pg,fresh):
     S=await fight(); await load(pg,json.dumps(S)); f=S['foes'][0]; seen=set()
     async def hover(p,x,y): await p.evaluate("""([x,y])=>{const c=document.querySelector('#cv'),r=c.getBoundingClientRect(),q=Math.sqrt(3),s=r.width/(1.8+q*26.5);c.dispatchEvent(new MouseEvent('mousemove',{clientX:r.left+.9*s+s*q*(x+.5*(y&1))+s*q/2,clientY:r.top+.9*s+s+1.5*s*y,bubbles:true}))}""",[x,y])
     async def same(what,hero,skill=None,at=None):
-        await load(fresh,json.dumps(await state(pg))); await fresh.locator('.prow').nth(hero).click()
+        await load(fresh,json.dumps(await state(pg))); await fresh.locator('.prow').nth(hero).click(); await anew(fresh)# Firefox scrolls each target to the middle, so the next click lands on nearly the same spot and counts as a double tap
         if skill: await fresh.click(f'[data-fk=sk{skill}]')
         for p in(pg,fresh): await hover(p,*(at or(0,0)))
         want=await look(fresh); e=time.time()+15
@@ -835,16 +837,22 @@ async def small(pg,tiny):
     assert len(r)==6 and all(x['bar']>=60 and not x['cut'] for x in r),f'scaling rows at 320px: {r}'; assert await wide(tiny)<=0,'the party room scrolls sideways at 320px'; await tiny.locator('#scal').screenshot(path='/tmp/hexdelve-scal_320.png')
 BLOCKED="Object.defineProperty(window,'localStorage',{get(){throw new DOMException('no','SecurityError')}})"
 DESK=dict(viewport={'width':1280,'height':860}); PHONE=dict(viewport={'width':375,'height':780},has_touch=True,is_mobile=True); SMALL=dict(viewport={'width':375,'height':780}); LOW=dict(viewport={'width':375,'height':667},has_touch=True,is_mobile=True); FLAT=dict(LOW,viewport={'width':667,'height':375})
+# What only Chromium can run, and why. WebKit scrolls in whole pixels, so elsewhere 'the question must be on screen' allows one pixel
+NOCDP="it drives Chromium's CDP"; SKIP={} if ENGINE=='chromium' else {'map follows, online':NOCDP,'a press midway':NOCDP,'foe card, phone sideways':NOCDP,'pixel ratio, no resize':NOCDP,'scrollbars':"it needs Chromium's --hide-scrollbars switch",'forced colours':"it reaches :focus-visible by focus() and a lone Shift press, which only Chromium counts as keyboard use",
+  **({'one run, two tabs':"Playwright's WebKit delivers no storage events between file:// pages (over http it passes)"} if ENGINE=='webkit' else {})}
 # Each section: what it runs, and the pages it gets. The slow ones first
 SECTIONS={'keyboard':(keys,DESK,False),'keyboard, phone':(keys,PHONE,True),'map caches':(caches,DESK,DESK),'map edges':(edges,'open'),'loot':(loot,DESK,False),'loot, 375px':(loot,SMALL,True),'manners':(manners,DESK,dict(DESK,mock=MOCK)),'level-up':(level,DESK,False),'level-up, phone':(level,PHONE,True),
   'combat':(combat,DESK,False),'combat, phone':(combat,PHONE,True),'foe card':(inspector,DESK,False),'foe card, phone':(inspector,PHONE,True),'floors':(themes,DESK,False),'floors, phone':(themes,PHONE,True),'opening':(opening,DESK),'online':(online,dict(DESK,mock=MOCK)),'map follows':(camera,LOW,FLAT),'map follows, online':(company,dict(LOW,mock=MOCK)),'screens open at the top':(tops,FLAT),'double taps':(doubles,DESK,LOW),'heard':(heard,DESK),'a turned phone':(turned,LOW),'scrollbars':(bars,'open'),'giving up':(giveup,DESK,False),'giving up, phone':(giveup,LOW,True),'saved run':(saved,DESK,dict(DESK,mock=BLOCKED)),'one run, two tabs':(tabs,DESK),'forced colours':(forced,DESK),'a press midway':(midway,dict(DESK,mock=MOCK),dict(LOW,mock=MOCK),dict(DESK,mock=MOCK.replace('can:async()=>true','can:async()=>false'))),'odd saves':(oddsaves,DESK),'bag by keys':(bagkeys,DESK),'stairs':(stairs,DESK),'home and lobby, 375px':(narrow,PHONE),'a tap leaves no trail':(trail,PHONE),'foe card, phone sideways':(sideways,FLAT),'pixel ratio, no resize':(ratio,'open'),'aiming an area':(aiming,DESK,dict(DESK,viewport={'width':1024,'height':768},has_touch=True,is_mobile=True),FLAT,LOW),'runes that fell':(runes,DESK),'small phones: toast and party bars':(small,LOW,dict(LOW,viewport={'width':320,'height':568})),'foe card, map scrolled':(adrift,LOW,dict(LOW,viewport={'width':320,'height':568}),dict(LOW,viewport={'width':568,'height':320}),DESK),'focus clear of a panel':(clear,dict(viewport={'width':375,'height':667},mock=MOCK),dict(viewport={'width':375,'height':667}),dict(viewport={'width':740,'height':360}),DESK)}
 async def main():
-    t0=time.time(); errs=[]; bad=[]; pick=sys.argv[1:] or list(SECTIONS); gate=asyncio.Semaphore(6)
+    t0=time.time(); errs=[]; bad=[]; pick=sys.argv[1:] or list(SECTIONS); gate=asyncio.Semaphore(1 if ENGINE=='firefox' else 6)# pages that share one Firefox take the window's activation from each other, and keys then do nothing
+    skip=[n for n in pick if n in SKIP]; pick=[n for n in pick if n not in SKIP]
+    for n in skip: print(f'skip {n}: {SKIP[n]}',flush=True)
     async with async_playwright() as p:
-        b=await p.chromium.launch(); shown=None# a browser whose scrollbars take up room, as on Windows
+        b=await getattr(p,ENGINE).launch(); shown=None if ENGINE=='chromium' else b# a browser whose scrollbars take up room, as on Windows (a Chromium switch: elsewhere the same browser)
         async def page(mock=None,classic=False,**o):
             nonlocal shown
             if classic and not shown: shown=await p.chromium.launch(ignore_default_args=['--hide-scrollbars'])
+            if ENGINE=='firefox': o.pop('is_mobile',None)
             pg=await (await (shown if classic else b).new_context(**o)).new_page(); pg.set_default_timeout(20000); pg.on('pageerror',lambda e:errs.append(str(e)))
             pg.on('console',lambda m:errs.append('console: '+m.text+' '+(m.location or {}).get('url','')) if m.type=='error' and 'fonts.g' not in (m.location or {}).get('url','') else None)
             await pg.route('**/fonts.googleapis.com/**',lambda r:r.abort()); await pg.add_init_script(DICE); await pg.goto('about:blank')
@@ -861,8 +869,11 @@ async def main():
                 except Exception as e: bad.append(n); print(f'FAIL {n}: {type(e).__name__} {str(e)[:700]}\n'+''.join(traceback.format_tb(e.__traceback__)[1:4])[:1500],flush=True)
                 for pg in pgs: await pg.context.close()
         await asyncio.gather(*[one(n) for n in pick]); await b.close()
-        if shown: await shown.close()
+        if shown and shown is not b: await shown.close()
+    # Chromium's pageerror never reports this one, though the page's map box raises it on a desktop resize there too (BACKLOG 79): elsewhere it is named, not failed
+    loop=[e for e in errs if ENGINE!='chromium' and 'ResizeObserver loop' in e]; errs=[e for e in errs if e not in loop]
+    if loop: print(f'note: {len(loop)} x ResizeObserver loop, harmless (BACKLOG 79)')
     if errs: print('FAIL page errors: '+'; '.join(dict.fromkeys(errs)))
     if bad or errs: sys.exit('FAIL: '+', '.join(bad or ['page errors']))
-    print(f'PASS: {len(pick)} sections, no page errors, {time.time()-t0:.0f} s')
+    print(f'PASS: {len(pick)} sections on {ENGINE}, {len(skip)} skipped, no page errors, {time.time()-t0:.0f} s')
 asyncio.run(main())
