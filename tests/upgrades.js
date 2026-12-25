@@ -23,6 +23,9 @@ test('each upgrade changes what it says and nothing else',()=>{for(const u of UP
     L.CL[c].sk.forEach((k,i)=>{const want={...before[i]};if(U.sk===k)for(const x in U.add)want[x]+=U.add[x];same(L.skOf(h,k),want);if(U.sk===k)assert.notStrictEqual(L.skTxt(h,k),was[i],'the description shows it')});
     diff.forEach(([n,x,y])=>assert(x!==y&&L.upTxt(a,u).includes(`${x}${n==='crit chance'||n==='lifesteal'?'%':''} to ${y}`),L.upTxt(a,u)));
     assert(S.log.some(l=>l.t.includes(U.n)))}});
+test('an upgrade says its units: hexes, rounds, a turn, turns',()=>{const unit={aoe:' hexes',cd:' rounds',poison:' a turn',vuln:' turns'};let n=0;
+  for(const u of UPS){const U=L.UP[u];if(!U.sk)continue;const h=L.mkHero('a','x',U.cls),t=L.upTxt(h,u);Object.keys(U.add).forEach((k,i)=>{if(!unit[k]||U.sk==='nova')return;const [,a,b,x]=L.upDiff(h,u)[i];assert.strictEqual(x,unit[k],u+' '+k);assert(t.includes(`${a} to ${b}${b===1?x.replace(/s$/,''):x}`),t);n++})}
+  assert(n>=8,'units checked: '+n)});
 test('double, foreign and hostile picks are refused and change nothing',()=>{const S=game(['knight','mage'],31,'ab');down(S);const h=S.heroes[0],id=h.pick[0],not=UPS.find(u=>!h.pick.includes(u)&&L.upHas(h,u));
   for(const b of['__proto__','constructor','',null,undefined,0,{},[],[id],not,'fireball','blaze']){refuse(S,'a',{t:'pick',h:'h0',id:b});refuse(S,'a',{t:'pick',h:b,id})}refuse(S,'a',{t:'pick'});refuse(S,'b',{t:'pick',h:'h0',id});refuse(S,'a',{t:'pick',h:'h1',id:S.heroes[1].pick[0]});refuse(S,'stranger',{t:'pick',h:'h0',id});
   S.mode='combat';refuse(S,'a',{t:'pick',h:'h0',id},'in a fight');S.mode='explore';S.phase='lost';refuse(S,'a',{t:'pick',h:'h0',id},'after the run');S.phase='play';const at=[h.x,h.y];

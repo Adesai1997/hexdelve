@@ -54,6 +54,8 @@ test('the intent stays true with sick heroes and runes about',()=>{const R=L.rng
 test('old saves get the new fields, odd ones are put right',()=>{for(const bad of[undefined,null,'x',{},[null,'3',-1,99999,1.5]]){const o=floor(3,1,2),n=o.traps.length;for(const k of['traps','vault','haven'])bad===undefined?delete o[k]:o[k]=bad;const T=L.loadState(o);assert(T);same([T.traps,T.vault,T.haven],[[],-1,-1]);same(L.migrate(T),T)}const S=floor(5,2,2);same(L.loadState(S),S);
   // an older page goes down a floor and leaves the runes of the last one behind
   let k=1;while(!floor(k,1,1).traps.length)k++;const x=floor(k,1,1);x.floor=2;const T=L.loadState(x);same([T.traps,T.vault,T.haven],[[],-1,-1]);same(L.migrate(T),T)});
+test('a foe that can not strike this turn walks round a rune on open ground too',()=>{const S=fight(yard,[['knight',4,6]],[['goblin',12,6]],[[10,6]]),f=S.foes[0];assert(!L.fcanHit(S,f,f.x,f.y,S.heroes[0]));
+  act(S,{t:'end'});assert.strictEqual(f.hp,60,'not on the rune');same(S.traps,[I(10,6)]);assert(L.hd(f.x,f.y,4,6)<8,'it still comes')});
 test('a foe takes a rune on the direct way when the way round is long, not when it is short or deadly',()=>{
   // a long loop: row 4 and row 12 joined at both ends, the rune on the short side between hero and foe
   const loop=[...row(8,3,14),...[9,10,11,12].map(y=>[3,y]),...[9,10,11,12].map(y=>[14,y]),...row(12,3,14)],go=(o,n)=>{const S=fight(loop,[['knight',5,8]],[['goblin',12,8,o]],[[9,8]]);S.heroes[0].hp=S.heroes[0].mhp=900;for(let k=0;k<n;k++)act(S,{t:'end'});return S};
