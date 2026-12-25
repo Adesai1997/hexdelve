@@ -27,6 +27,9 @@ test('double, foreign and hostile picks are refused and change nothing',()=>{con
   for(const b of['__proto__','constructor','',null,undefined,0,{},[],[id],not,'fireball','blaze']){refuse(S,'a',{t:'pick',h:'h0',id:b});refuse(S,'a',{t:'pick',h:b,id})}refuse(S,'a',{t:'pick'});refuse(S,'b',{t:'pick',h:'h0',id});refuse(S,'a',{t:'pick',h:'h1',id:S.heroes[1].pick[0]});refuse(S,'stranger',{t:'pick',h:'h0',id});
   S.mode='combat';refuse(S,'a',{t:'pick',h:'h0',id},'in a fight');S.mode='explore';S.phase='lost';refuse(S,'a',{t:'pick',h:'h0',id},'after the run');S.phase='play';const at=[h.x,h.y];
   assert(L.apply(S,'a',{t:'pick',h:'h0',id}));refuse(S,'a',{t:'pick',h:'h0',id},'twice');same([h.x,h.y],at);assert.strictEqual(S.heroes[1].pick.length,3,'the other hero still chooses')});
+// A body with no free floor stays down after a fight, choice and all. Taking it then would heal a hero who is still down
+test('a fallen hero chooses once back on their feet',()=>{const S=game(['knight','mage'],31,'ab');down(S);const h=S.heroes[0],id=h.pick[0];Object.assign(h,{down:true,hp:0});
+  refuse(S,'a',{t:'pick',h:'h0',id},'while down');Object.assign(h,{down:false,hp:5});assert(L.apply(S,'a',{t:'pick',h:'h0',id}));same(h.up,[id])});
 test('an open choice stops nobody, waits through a fight, and lines up across floors',()=>{const S=game(['knight','mage'],31,'ab');down(S);const m=S.heroes[1],first=plain(m.pick);assert(m.due===0);
   // b has left. a walks, and goes down again without them
   const P=L.paths(S,S.heroes[0]),k=P.d.findIndex((d,i)=>d===2&&L.canEnd(S,i%W,i/W|0,S.heroes[0]));assert(L.apply(S,'a',{t:'move',h:'h0',x:k%W,y:k/W|0}));calm(S);down(S);assert.strictEqual(S.floor,3);same(m.pick,first,'the offer stays as it was');assert.strictEqual(m.due,1);assert.strictEqual(S.heroes[0].due,1);assert.strictEqual(m.lvl,3);

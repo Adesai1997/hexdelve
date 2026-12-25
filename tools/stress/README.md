@@ -94,6 +94,16 @@ Reading it: a table of engines with versions, counts and seconds, then `VERDICT:
 - The bot's shuffle, `.sort(()=>Math.random()-.5)`, gives each engine's sort a comparator that is not consistent: the order and the number of dice thrown differ (even between Node 22 and Chromium 159, both V8), so the bot picks other skills from the first fight on. `cross.py` swaps it for a shuffle by sorted throws when it builds the bundle and stops if the line has changed. The rules sort only with consistent comparators.
 - Past the digits `uidStr` keeps, Firefox and WebKit write about 29% of fractions in base 36 differently from V8 (shortest round trip against more digits). That is printed as a note; the seven characters kept agreed for all 400000 numbers tried, 32-bit and 53-bit.
 
+## mutate/ : which small faults in the rules the suites let through
+
+```
+node tools/stress/mutate/mutate.js gen 75 1                       # the 75 mutants sampled on 2026-12-24 (seed 1)
+node tools/stress/mutate/mutate.js run <scratch>/mut,<scratch>/mut2   # one lane per git worktree, about 45 minutes on two cores
+node tools/stress/mutate/mutate.js report                         # out/results.md: killed by which suite, and the survivors
+```
+
+Mutants go into a worktree's index.html only, never this repo's own file. Each runs the node suites cheapest first and stops at the first failure (sim is left out). A survivor costs about 150 s on two lanes. 2026-12-24: 75 mutants, 58 killed, 1 timeout, 16 survived; 7 were real gaps and got tests (upgrades, loot, rules), the rest were equivalent or balance numbers that are left free on purpose (see that night's ledger).
+
 ## What the runs of 2026-12-21 found
 
 See `docs/overnight/2026-12-21-morning-report.md` and that night's ledger.

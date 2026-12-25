@@ -68,6 +68,8 @@ test('where the carried are set down: not in sight of a sleeper, on a rune, or o
   S=niches([15,18,22]);calm(S);same(at(S.heroes[0]),[13,8]);assert.strictEqual(carried(S).length,1);S=niches([14,18,22]);same(at(S.heroes[0]),[24,8]);assert(!S.heroes[0].down&&S.mode==='combat');same(carried(S),[],'not brought to safety, so the log does not claim it');
   // Floor nobody has seen yet is no place for them
   same(put(S=>S.seen=S.seen.split('').map((c,i)=>i===I(19,8)?'0':c).join('')),[21,8])});
+test('a sleeper on its last hit point still sees: nobody is set down in its sight',()=>{
+  const S=flee([...row(8,2,22),[19,7],[19,6],[18,5],[18,4]],[['rogue',4,8],['knight',21,8]],[...FOES,['brute',18,4,{awake:false,g:2,hp:1}]]);calm(S);same(at(S.heroes[0]),[22,8],'20,8 looks at it')});
 test('any hero still standing can be the one who carries, and with no room near them the fallen get up where they lie',()=>{
   // 24,8 is an island of one hex. Whoever stands there has no room, the other one has
   for(const[a,b]of[[24,20],[20,24]]){const S=flee([...row(8,2,5),...row(8,18,20),[24,8]],[['rogue',4,8],['knight',a,8],['mage',b,8]]);calm(S);same(at(S.heroes[0]),[19,8]);assert.strictEqual(carried(S).length,1)}
@@ -103,8 +105,15 @@ test('a lone hero gets 3 AP a round and the flank bonus, a party does not',()=>{
   S=fight(yard,[['rogue',5,6]],[['goblin',6,6]]);assert(skill(S,'h0','stab',6,6));assert.strictEqual(S.foes[0].hp,60-5-2-3);act(S,{t:'end'});assert.strictEqual(S.heroes[0].ap,3);
   S=fight(yard,[['rogue',5,6],['knight',12,9]],[['goblin',6,6]]);assert(skill(S,'h0','stab',6,6));assert.strictEqual(S.foes[0].hp,60-5-2);act(S,{t:'end'});assert.strictEqual(S.heroes[0].ap,2)});
 test('shamans tire, so no fight can be healed forever',()=>{const heal=round=>{const S=fight(yard,[['knight',5,6]],[['goblin',6,6,{hp:20}],['shaman',8,6]]);S.round=round;act(S,{t:'end'});return S.foes[0].hp-20};assert.strictEqual(heal(1),6);assert.strictEqual(heal(16),4);assert.strictEqual(heal(48),0)});
+test('a shaman mends only a hurt foe: beside unhurt ones it shoots',()=>{const S=fight(yard,[['knight',5,6]],[['goblin',9,6],['shaman',8,6]]),s=S.foes[1];assert.strictEqual(L.intent(S,s).k,'go');
+  act(S,{t:'end'});const t=S.log.map(l=>l.t);assert(t.includes('Goblin shaman shoots H0.'),t.join(' | '));assert(!t.some(l=>/ mends /.test(l)))});
+test('a foe goes for the nearest hero, or for one a step further who has far less health left',()=>{
+  const goes=(a,b)=>{const S=fight(hall,[['knight',7,8],['mage',10,8]],[['goblin',8,8]]);S.heroes[0].hp=a;S.heroes[1].hp=b;return L.intent(S,S.foes[0]).at.n};
+  assert.strictEqual(goes(38,22),'H0','both unhurt: the nearer one');assert.strictEqual(goes(19,2),'H0','half health one step away beats a tenth two steps away');assert.strictEqual(goes(38,2),'H1','unhurt one step away does not')});
 test('only players with a living hero can end a turn or call the round',()=>{const S=fight(yard,[['knight',5,6],['mage',5,7]],[['goblin',12,9]]);S.heroes[1].owner='p1';const b=JSON.stringify(S);
   assert(!L.apply(S,'stranger',{t:'end'})&&!L.apply(S,'stranger',{t:'force'})&&!L.apply(S,'p1',{t:'force'}));same(JSON.parse(b),S);assert(act(S,{t:'end'}));assert.strictEqual(S.round,1,'still waiting for p1');assert(act(S,{t:'force'}));assert.strictEqual(S.round,2)});
+test('a run lost in a fight has no more rounds: End turn and a called round are refused',()=>{const S=fight(hall,[['mage',5,8]],[['goblin',6,8,{dmg:99}]]);act(S,{t:'end'});same([S.phase,S.mode],['lost','combat']);S.at=1e12;const b=JSON.stringify(S);
+  for(const a of[{t:'end'},{t:'force'},{t:'force',now:S.at+120000}])assert(!act(S,a),JSON.stringify(a));assert.strictEqual(JSON.stringify(S),b)});
 test('a round left to a player who is gone can be called by any member after two minutes, and then no longer waits for them',()=>{const IDLE=120000,set=()=>{const S=fight(yard,[['knight',5,6],['mage',5,7],['rogue',4,6]],[['goblin',12,9]]);S.heroes[1].owner='p1';S.heroes[2].owner='p2';S.at=1e12;return S},force=(S,u,ms,r)=>L.apply(S,u,{t:'force',now:S.at+ms,...(r==null?{}:{r})});
   // only p1's mage stands, and p1 has left
   let S=set();fall(S.heroes[0]);fall(S.heroes[2]);const b=JSON.stringify(S);for(const now of[undefined,null,NaN,'9e15',S.at,S.at+IDLE-1])assert(!act(S,{t:'force',now}));assert(!act(S,{t:'end'})&&!force(S,'stranger',IDLE*9)&&!force(S,'p0',IDLE,7));assert.strictEqual(JSON.stringify(S),b);

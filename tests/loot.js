@@ -38,6 +38,8 @@ test('a chest into a full bag: its line never puts in the bag what was left behi
     const c=L.mapOf(S).rooms[0].cells[6];S.loot=[{k:'chest',x:c[0],y:c[1]}];assert(L.apply(S,'p0',{t:'move',h:'h0',x:c[0],y:c[1]}));const it=S.found.items[0],t=S.log.map(l=>l.t),i=t.findIndex(x=>x.startsWith('H0 opens a chest: '+it.n));assert(i>=0&&S.found.items.length===1);assert.strictEqual(S.bag.length,L.BAG);return{S,it,t,i}};
   let {S,it,t,i}=open(false);assert(t[i].endsWith('. The bag is full, so it is left behind.'),t[i]);assert(!t.some(x=>/It goes in the bag/.test(x)));assert(!S.bag.some(b=>b.id===it.id));same(S.found.lost,[it.id]);assert.strictEqual(t.filter(x=>x.includes(it.n)).length,1,'one line for it');
   ({S,it,t,i}=open(true));assert(t[i].endsWith('. It goes in the bag.'),t[i]);assert.strictEqual(t[i+1],'The bag is full. Thing b4 is left behind.');assert(S.bag.some(b=>b.id===it.id)&&!S.bag.some(b=>b.id==='b4'));same(S.found.lost,[])});
+test('any item in the bag can be left behind, the first one too',()=>{const S=game(['knight']);S.bag=[item('a','armor',{arm:1}),item('b','trinket',{crit:5})];
+  assert(L.apply(S,'p0',{t:'drop',id:'a'}));same(S.bag.map(b=>b.id),['b']);assert.strictEqual(S.log[S.log.length-1].t,'Thing a is left behind.');assert(L.apply(S,'p0',{t:'drop',id:'b'}));same(S.bag,[])});
 test('foes sometimes drop loot into the bag',()=>{let n=0;for(let s=0;s<600;s++){const S=game(['knight'],s+1),h=S.heroes[0],c=L.mapOf(S).rooms[0].cells[1];foe(S,c[0],c[1],{hp:1});assert(L.apply(S,'p0',{t:'skill',h:'h0',s:'strike',x:c[0],y:c[1]}));n+=S.bag.length}assert(n>10&&n<80,'drops '+n)});
 
 // combat effects
@@ -49,6 +51,8 @@ test('crit doubles and is capped, lifesteal heals, poison never weakens, cooldow
   d=duel('rogue',{weapon:item('a','weapon',{poison:3},{w:'dagger'})});d.hit('stab');same(d.f.st,{poison:3,pd:3});
   d=duel('cleric',{trinket:item('a','trinket',{cdr:1})});d.h.hp=5;assert(L.apply(d.S,'p0',{t:'skill',h:'h0',s:'mend',x:d.h.x,y:d.h.y}));assert.strictEqual(d.h.cd.mend,1);
   d=duel('knight',{trinket:item('a','trinket',{cdr:1})});d.hit('bash');assert.strictEqual(d.h.cd.bash,2)});
+test('lifesteal heals only from damage dealt: a skill that hurts nobody heals nothing',()=>{for(let i=0;i<40;i++){const d=duel('knight',{trinket:item('a','trinket',{leech:20})});d.h.hp=10;d.S.rc=i;
+  assert(L.apply(d.S,'p0',{t:'skill',h:'h0',s:'hold',x:d.h.x,y:d.h.y}));assert.strictEqual(d.h.hp,10,'Hold the line, roll '+i)}});
 test('range gear stretches far attacks only, and the foe is in sight',()=>{let hit=0;for(let seed=1;seed<30;seed++){const S=game(['ranger'],seed),h=S.heroes[0],m=L.mapOf(S);assert.strictEqual(L.skRange(h,L.SK.shot),6);L.wear(h,'weapon',item('a','weapon',{rng:1},{w:'bow'}));assert.strictEqual(L.skRange(h,L.SK.shot),7);assert.strictEqual(L.sight(h),7);assert.strictEqual(L.skRange(h,L.SK.revive),1);assert.strictEqual(L.skRange(h,L.SK.mend),4);
   for(let y=0;y<L.H;y++)for(let x=0;x<W;x++)if(m.t[I(x,y)]&&L.hd(h.x,h.y,x,y)===7){foe(S,x,y);assert.strictEqual(L.validTarget(S,h,'shot',x,y),L.vis(S).has(I(x,y)));if(L.vis(S).has(I(x,y)))hit++;S.foes=[]}}assert(hit>5,'cells at range 7: '+hit)});
 
