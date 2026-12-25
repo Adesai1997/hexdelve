@@ -79,6 +79,9 @@ test('lists in place of ready, cooldowns and effects are put right, not refused'
   const S=room('knight'),[h,k]=S.heroes,f=S.foes[0];Object.assign(k,{down:false,hp:30,owner:'b'});S.ready=[];h.cd=[];let store=JSON.stringify(S);const go=(u,a)=>{const T=L.loadState(JSON.parse(store)),ok=!!T&&L.apply(T,u,a);if(ok)store=JSON.stringify(T);return ok},now=()=>JSON.parse(store);
   assert(go('a',{t:'skill',h:h.id,s:'bash',x:f.x,y:f.y}));assert(now().heroes[0].cd.bash>0);assert(!go('a',{t:'skill',h:h.id,s:'bash',x:f.x,y:f.y}),'the cooldown holds');
   assert(go('a',{t:'end'})&&go('b',{t:'end'}));assert.strictEqual(now().round,2,'the round ends')});
+// did: the page keeps the ids of its last few actions when it writes, and the lost-move check counts on no list being longer
+test('a list of action ids longer than the page keeps loads as its newest ones, as many as the page keeps',()=>{const m=/N\.did=\[\.\.\.N\.did,id\]\.slice\(-(\d+)\)/.exec(fs.readFileSync(path.join(__dirname,'..','index.html'),'utf8'));assert(m,'the page’s own write of did');const keep=+m[1];
+  for(const n of[keep-1,keep,keep+1,keep+9]){const x=plain(play[0]);x.did=Array.from({length:n},(_,i)=>'a'+i);const T=L.loadState(x);same(T.did,x.did.slice(-keep),String(n));same(L.migrate(T),T)}});
 // A page that is behind sends its action with k, the run and floor it was made on. Online that action is applied to whatever the party holds when it lands
 test('an action made on another floor or in another run is refused, without k or with the right one it counts',()=>{
   const where=S=>S.seed+':'+S.floor,step1=(S,h)=>{const P=L.paths(S,h),k=P.d.findIndex((d,i)=>d===1&&L.canEnd(S,i%W,i/W|0,h));assert(k>=0);return{x:k%W,y:k/W|0}};

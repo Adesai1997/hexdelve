@@ -102,7 +102,7 @@ node tools/stress/mutate/mutate.js run <scratch>/mut,<scratch>/mut2   # one lane
 node tools/stress/mutate/mutate.js report                         # out/results.md: killed by which suite, and the survivors
 ```
 
-Mutants go into a worktree's index.html only, never this repo's own file. Each runs the node suites cheapest first and stops at the first failure (sim is left out). A survivor costs about 150 s on two lanes. 2026-12-24: 75 mutants, 58 killed, 1 timeout, 16 survived; 7 were real gaps and got tests (upgrades, loot, rules), the rest were equivalent or balance numbers that are left free on purpose (see that night's ledger). Round 2 (`OUT=tools/stress/mutate/out/r2`, `gen 80 2`): 80 mutants, 55 killed, 25 survived; 7 real gaps got tests (rules, floors, upgrades), among them a removal from the page (`rm` with `o`) that no test sent.
+Mutants go into a worktree's index.html only, never this repo's own file. Each runs the node suites cheapest first and stops at the first failure (sim is left out). A survivor costs about 150 s on two lanes. 2026-12-24: 75 mutants, 58 killed, 1 timeout, 16 survived; 7 were real gaps and got tests (upgrades, loot, rules), the rest were equivalent or balance numbers that are left free on purpose (see that night's ledger). Round 2 (`OUT=tools/stress/mutate/out/r2`, `gen 80 2`): 80 mutants, 55 killed, 25 survived; 7 real gaps got tests (rules, floors, upgrades), among them a removal from the page (`rm` with `o`) that no test sent. Round 3 (`out/r3`, `gen 90 3` less the mutants of rounds 1 and 2): 80 mutants, 61 killed, 19 survived; 7 real gaps got tests (rules, odd), among them going down stairs from anywhere. About 1900 candidates were never sampled.
 
 ## What the runs of 2026-12-21 found
 

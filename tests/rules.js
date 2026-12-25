@@ -39,6 +39,8 @@ test('a body with no free floor to get up on: Mend is refused, Prayer heals the 
 test('Mend: the wounded living hero first, then the body below; a foe on top does not shield it',()=>{const S=fight(yard,[['cleric',5,6],['knight',7,6],['rogue',7,6]],[['goblin',12,9]]),[c,k,r]=S.heroes;fall(r);k.hp=10;
   assert(skill(S,'h0','mend',7,6));assert.strictEqual(k.hp,19);assert(r.down);delete c.cd.mend;k.hp=k.mhp;assert(skill(S,'h0','mend',7,6));assert(!r.down&&r.hp===9);assert.notDeepStrictEqual(at(r),at(k));apart(S);
   fall(r);[r.x,r.y]=[8,6];[S.foes[0].x,S.foes[0].y]=[8,6];delete c.cd.mend;c.ap=1;assert(skill(S,'h0','mend',8,6));assert(!r.down);apart(S)});
+test('Prayer reaches allies at its full reach, and not one a step further',()=>{const S=fight(row(8,2,14),[['cleric',3,8],['knight',3,8],['rogue',3,8]],[['goblin',14,8]]),[c,k,r]=S.heroes,a=L.skOf(c,'prayer').aoe;
+  k.x=3+a;r.x=4+a;S.heroes.forEach(h=>h.hp=5);assert(skill(S,'h0','prayer',3,8));assert(c.hp>5&&k.hp>5,'within '+a);assert.strictEqual(r.hp,5,'one step further')});
 test('Prayer, the end of a fight and a shrine raise a pile of bodies on separate hexes, the same on every client',()=>{
   const pile=()=>{const S=fight(yard,['cleric','knight','rogue','mage','ranger','warlock'].map(c=>[c,7,6]),[['goblin',12,9,{hp:1}]]);S.heroes.slice(1).forEach(fall);return S};
   let A=pile(),B=plain(A);for(const S of[A,B]){assert(skill(S,'h0','prayer',7,6));assert(S.heroes.every(h=>!h.down&&h.hp>0));apart(S)}same(A,B);
@@ -56,6 +58,9 @@ test('foes rest as a group: guards stay up while one of them sees a hero, or bes
 // A fight the party has run from: the rogue lies at 4,8 among goblins and the others are over 12 steps away. more: changes to the state before the round ends
 const FOES=[['goblin',3,8],['goblin',5,8]],flee=(floor,heroes,foes,more)=>{const S=fight(floor,heroes,foes||FOES);fall(S.heroes[0]);if(more)more(S);const T=plain(S);assert(act(S,{t:'end'}));assert(act(T,{t:'end'}));same(S,T,'every client agrees');apart(S);return S};
 const lane=row(8,2,24),calm=S=>{assert.strictEqual(S.mode,'explore');assert(S.heroes.every(h=>!h.down&&h.hp>0),'everyone stands');assert(S.foes.every(f=>!f.awake),'nobody is woken')},carried=S=>S.log.filter(l=>/carried/.test(l.t));
+test('a walk that wakes a sleeper stops on the first hex that sees it, with others in the party too',()=>{
+  for(const mates of[[],[['mage',3,8]],[['mage',3,8],['rogue',2,7]]]){const S=fight([...lane,[2,7]],[['knight',2,8],...mates],[['goblin',24,8,{awake:false,g:2}]]),h=S.heroes[0];S.mode='explore';
+    assert(act(S,{t:'move',h:'h0',x:21,y:8}));assert.strictEqual(S.mode,'combat');same(at(h),[24-L.sight(h),8],mates.length+' others');apart(S)}});
 test('running from a fight: the party carries its fallen along instead of leaving them to get up among the foes',()=>{
   let S=flee(lane,[['rogue',4,8],['knight',20,8]]);calm(S);same(at(S.heroes[0]),[19,8],'beside the knight, ties go to the lowest index');assert.strictEqual(S.heroes[0].hp,Math.ceil(S.heroes[0].mhp*.25));same(at(S.heroes[1]),[20,8]);same(carried(S).map(l=>l.t),['The party carried H0 along, away from the sleeping foes.']);assert(!S.log.some(l=>/Combat begins/.test(l.t)&&S.log.indexOf(l)>1));
   assert(act(S,{t:'move',h:'h0',x:21,y:8}),'they can walk on');calm(S);
@@ -114,6 +119,9 @@ test('a shaman mends only a hurt foe: beside unhurt ones it shoots',()=>{const S
 test('a foe goes for the nearest hero, or for one a step further who has far less health left',()=>{
   const goes=(a,b)=>{const S=fight(hall,[['knight',7,8],['mage',10,8]],[['goblin',8,8]]);S.heroes[0].hp=a;S.heroes[1].hp=b;return L.intent(S,S.foes[0]).at.n};
   assert.strictEqual(goes(38,22),'H0','both unhurt: the nearer one');assert.strictEqual(goes(19,2),'H0','half health one step away beats a tenth two steps away');assert.strictEqual(goes(38,2),'H1','unhurt one step away does not')});
+test('Hold the line draws foes from as far as its text says, and no further',()=>{const n=+/within (\d+)/.exec(L.skTxt(L.mkHero('a','x','knight'),'hold'))[1];
+  const goes=d=>{const S=fight(lane,[['knight',4,8],['mage',5+d,8]],[['goblin',4+d,8]]);S.heroes[1].hp=1;assert(skill(S,'h0','hold',4,8));return L.intent(S,S.foes[0]).at.n};
+  assert.strictEqual(goes(n),'H0','within '+n);assert.strictEqual(goes(n+1),'H1','one step further')});
 test('only players with a living hero can end a turn or call the round',()=>{const S=fight(yard,[['knight',5,6],['mage',5,7]],[['goblin',12,9]]);S.heroes[1].owner='p1';const b=JSON.stringify(S);
   assert(!L.apply(S,'stranger',{t:'end'})&&!L.apply(S,'stranger',{t:'force'})&&!L.apply(S,'p1',{t:'force'}));same(JSON.parse(b),S);assert(act(S,{t:'end'}));assert.strictEqual(S.round,1,'still waiting for p1');assert(act(S,{t:'force'}));assert.strictEqual(S.round,2)});
 test('a run lost in a fight has no more rounds: End turn and a called round are refused',()=>{const S=fight(hall,[['mage',5,8]],[['goblin',6,8,{dmg:99}]]);act(S,{t:'end'});same([S.phase,S.mode],['lost','combat']);S.at=1e12;const b=JSON.stringify(S);
@@ -168,6 +176,11 @@ test('each kind of elite does what its card says',()=>{
   S=fight(yard,[['knight',5,6],['mage',5,7],['rogue',9,9]],[['goblin',6,6,boom],['goblin',7,6],['brute',12,9]]);assert(L.hd(5,7,6,6)===1);S.heroes[0].arm=1;assert(skill(S,'h0','strike',6,6));
   same(S.heroes.map(h=>h.mhp-h.hp),[5,6,0],'armor helps against a blast');same(S.foes.map(f=>f.hp),[54,60]);assert(S.log.some(l=>l.t==='Explosive goblin falls to H0.'));assert.strictEqual(S.bag.length,1,'an elite always drops');assert(S.bag[0].rar>=1);
   S.heroes[0].ap=1;S.heroes[0].cd={};S.foes=S.foes.slice(0,1);Object.assign(S.foes[0],{x:6,y:6,...boom});S.heroes[0].st={guard:1};S.heroes[0].hp=20;const open0=L.heroTakes({arm:S.heroes[0].arm,st:{}},9),shut0=L.heroTakes(S.heroes[0],9);assert.strictEqual(open0-shut0,2,'guard counts');const due=L.heroTakes(S.heroes[0],L.blast(S.foes[0]));skill(S,'h0','strike',6,6);assert.strictEqual(S.foes.length,0);assert(due>0)});
+test('a blast that leaves a foe on its last hit point leaves it standing',()=>{const S=fight(yard,[['knight',5,6]],[['goblin',6,6,boom],['goblin',7,6]]),f=S.foes[1];f.hp=L.foeTakes(f,L.blast(S.foes[0]))+1;S.heroes[0].hp=S.heroes[0].mhp=900;
+  assert(skill(S,'h0','strike',6,6));assert.strictEqual(bursts(S),1);same(S.foes.map(f=>[f.id,f.hp]),[['f1',1]]);assert(!S.log.some(l=>/caught in the blast/.test(l.t)),S.log.map(l=>l.t).join(' | '))});
+test('a vampiric foe drinks only what it can: unhurt, it shows no +0',()=>{const S=fight(hall,[['knight',5,8]],[['goblin',6,8,{el:'vampiric'}]]),h=S.heroes[0],f=S.foes[0];h.hp=h.mhp=900;
+  act(S,{t:'end'});assert(h.hp<900,'it hits');assert.strictEqual(f.hp,60);assert(!S.fx.some(x=>x.x===f.x&&x.y===f.y&&x.s[0]==='+'),JSON.stringify(S.fx));
+  f.hp=50;act(S,{t:'end'});assert(f.hp>50);assert(S.fx.some(x=>x.x===f.x&&x.y===f.y&&x.s==='+'+(f.hp-50)),JSON.stringify(S.fx))});
 test('only elites in sight are announced, and a mend never names a foe out of sight',()=>{const S=fight(hall,[['knight',3,8]],[['goblin',6,8,{awake:false}],['brute',12,8,{awake:false,el:'fast'}]]);S.mode='explore';S.log=[];L.wake(S,new Set([I(6,8)]));assert(S.foes.every(f=>f.awake));assert(!S.log.some(l=>/elite/.test(l.t)));
   const T=fight(hall,[['knight',3,8]],[['goblin',6,8,{awake:false}],['brute',7,8,{awake:false,el:'fast'}]]);T.mode='explore';T.log=[];L.wake(T,new Set([I(6,8),I(7,8)]));assert(T.log.some(l=>/elite/.test(l.t)));
   const U=fight(row(8,2,16),[['knight',2,8]],[['shaman',8,8],['brute',11,8,{hp:20}]]);assert(!L.vis(U).has(I(11,8)));assert(/out of sight/.test(L.intentTxt(U,U.foes[0])),L.intentTxt(U,U.foes[0]))});
@@ -311,6 +324,10 @@ test('what a rune would do between fights is what it does: never past 1 HP',()=>
   for(const [mode,hp] of[['explore',3],['explore',1],['explore',30],['combat',3],['combat',30]]){const S=fight(row(8,2,12),[['mage',3,8]],mode==='combat'?[['goblin',12,8]]:[]);S.mode=mode;S.traps=[I(4,8)];const h=S.heroes[0];h.hp=hp;
     const n=L.runeHit(S,h);assert(act(S,{t:'move',h:'h0',x:4,y:8}));assert.strictEqual(hp-h.hp,Math.min(hp,n),`${mode}, ${hp} HP`);assert.strictEqual(n,mode==='combat'?L.heroTakes(h,L.runeDmg(S)):Math.min(hp-1,L.heroTakes(h,L.runeDmg(S))));
     if(!n)assert(/can’t hurt them any further/.test(S.log[S.log.length-1].t))}});
+test('the way down is from the stairs only: a hero off them, or on a floor with none, is refused',()=>{
+  for(const loot of[[{k:'stairs',x:9,y:8}],[],[{k:'chest',x:5,y:6,used:true}]]){const S=fight(yard,[['knight',5,6],['mage',9,8]]);S.mode='explore';S.foes=[];S.loot=loot;const was=JSON.stringify(S);
+    assert(!act(S,{t:'descend',h:'h0'}),JSON.stringify(loot));assert.strictEqual(JSON.stringify(S),was)}
+  const S=fight(yard,[['knight',5,6],['mage',9,8]]);S.mode='explore';S.foes=[];S.loot=[{k:'stairs',x:9,y:8}];assert(act(S,{t:'descend',h:'h1'}),'the one on them goes');assert.strictEqual(S.floor,2)});
 test('no way down from the last floor, and levels stop at 99, whatever a save holds',()=>{
   let S=fight(yard,[['knight',7,6]]);S.mode='explore';S.foes=[];S.loot=[{k:'stairs',x:7,y:6}];S.floor=L.FLOORS;const was=JSON.stringify(S);assert(!act(S,{t:'descend',h:'h0'}));assert.strictEqual(JSON.stringify(S),was);
   S=fight(yard,[['knight',7,6],['mage',8,6]]);S.mode='explore';S.foes=[];S.loot=[{k:'stairs',x:7,y:6}];S.heroes[0].lvl=99;S.heroes[1].lvl=98;assert(act(S,{t:'descend',h:'h0'}));same(S.heroes.map(h=>h.lvl),[99,99]);assert(L.loadState(plain(S)))});
