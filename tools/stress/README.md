@@ -79,6 +79,21 @@ node tools/stress/rules/size.js                         # the biggest party docu
 Reading it: `fuzz.js` prints one JSON object. `out.fail` must be `{}`; otherwise it names each failure with seeds, and `ONLY=<seed> node tools/stress/rules/fuzz.js` plays one and prints it in full. `stalled` counts fights that pass 300 rounds (3 in 425 on 2026-12-21, none traced to the rules; `STALLONLY=1` prints them with the party and the foes). `stats` says how often each thing happened: a zero there means the run did not cover it. `runs.js` must print `"fails":[]`; a failure carries its seed.
 `balance.js` and `sum.js` give old -> new with the difference and its standard error. Under two standard errors is noise, and under 150 pairs a size nothing is known.
 
+## engines/ : the rules in V8, SpiderMonkey and JavaScriptCore
+
+```
+python3 tools/stress/engines/cross.py --runs 5 --maps 30                    # smoke: node, chromium, firefox, webkit, 20 s
+python3 tools/stress/engines/cross.py --runs 100                            # long: 3600 maps, 3600 floors, 100 runs, 2.5 minutes
+python3 tools/stress/engines/cross.py --runs 5 --maps 30 --selftest webkit  # a tile, a hit point and a foe card changed in webkit: exits 0 only if all three are reported where planted
+python3 tools/stress/engines/cross.py --runs 10 --maps 0 --no-pops --raw-bot   # tests/bot.js as it is: its shuffle parts the engines (see below)
+```
+
+Every client in a party builds the maps from the seed and works out foe cards and previews itself, so the rules must give the same bytes in every engine. `cross.py` puts the page's rules slice, `tests/bot.js` and `probe.js` into `out/bundle/`; Node (`driver.js`) and each browser (`worker.py`, a page of that bundle) evaluate the same text and answer the same jobs: `uidStr`'s seven base-36 characters for 100000 numbers, the 600 maps of `tests/floors.js` (held against its sha1) and `--maps` more seeds over all floors, `populate` for 200 seeds, 3 floors and 1 to 6 heroes, and `--runs` whole bot runs over 1, 2, 3, 4 and 6 heroes, the state as JSON hashed after every action and, in fights, every foe card (`intent`, `intentTxt`, `threat`) and every damage preview. Math.random is one seeded PRNG in every engine and Date.now is held. Node is the reference. Chromium comes from `PLAYWRIGHT_BROWSERS_PATH`, Firefox and WebKit from `PW_OTHER` (else the same folder): `PLAYWRIGHT_BROWSERS_PATH=<dir> python3 -m playwright install firefox webkit`, then `PW_OTHER=<dir>`.
+
+Reading it: a table of engines with versions, counts and seconds, then `VERDICT: IDENTICAL ...` (exit 0) or `VERDICT: DIVERGENT` (exit 1, 2 when an engine could not finish) with a line for each finding: the map, floor or run seed, the first action where the engines part, the fields that differ and the line of the page that handles them. `out/report.json` keeps every hash. `--perturb <engine>` plants the same three changes without the self-test's check, to see a plain exit 1.
+- The bot's shuffle, `.sort(()=>Math.random()-.5)`, gives each engine's sort a comparator that is not consistent: the order and the number of dice thrown differ (even between Node 22 and Chromium 159, both V8), so the bot picks other skills from the first fight on. `cross.py` swaps it for a shuffle by sorted throws when it builds the bundle and stops if the line has changed. The rules sort only with consistent comparators.
+- Past the digits `uidStr` keeps, Firefox and WebKit write about 29% of fractions in base 36 differently from V8 (shortest round trip against more digits). That is printed as a note; the seven characters kept agreed for all 400000 numbers tried, 32-bit and 53-bit.
+
 ## What the runs of 2026-12-21 found
 
 See `docs/overnight/2026-12-21-morning-report.md` and that night's ledger.
