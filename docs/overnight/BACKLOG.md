@@ -122,3 +122,7 @@ No clear defect was found that night. An automated accessibility audit (axe-core
 ## Found on the night of 2026-12-23 (proposals, not asked for by Alan)
 That night the page was first tried in Firefox and WebKit (the engine behind Safari). One clear defect was fixed at once (see the morning report). This one is small and optional: wait for Alan's word.
 79. Resizing the window (seen on desktops, and once on a phone held sideways in a whole run) makes the map box raise "ResizeObserver loop completed with undelivered notifications" as an error event, in Chromium as well as Safari: the box's observer resizes the map canvas, which changes the box's own height inside the same callback. Nothing visible goes wrong (the skipped notice comes a frame later), but Safari's console shows an error each time. Doing the refit in the next animation frame would stop it, at the cost of one frame with the old map size.
+
+## Found on the night of 2026-12-24 (proposals, not asked for by Alan)
+No defect was found that night. The rules give identical results in Chrome's, Firefox's and Safari's engines, and three mutation samples closed 21 test gaps (no rule changed). For information only:
+80. In a dead-end corridor with a rune and no way round, a foe that could reach the rune this turn stops beside it and crosses only on its next turn (row of floor 2,8 to 16,8, knight at 2,8, goblin at 12,8, rune at 8,8: the goblin goes to 9,8, then 8,8 taking the rune, then 4,8). The foe card tells the truth each turn. Cross at once, or keep the pause?
