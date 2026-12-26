@@ -394,4 +394,10 @@ test('a shaman never mends a foe that died earlier in the round',()=>{const S=fi
   assert(S.log.some(l=>l.t==='Goblin succumbs to poison.'));assert(!S.foes.some(f=>f.id==='f0'),'it stays dead');assert(!S.log.some(l=>/ mends /.test(l.t)))});
 test('poison that leaves a resting foe on 1 HP does not kill it',()=>{const S=fight(hall,[['knight',2,8]],[['goblin',3,8],['goblin',12,8,{awake:false,g:2,hp:4,st:{poison:2,pd:3}}]]);S.heroes[0].hp=S.heroes[0].mhp=900;act(S,{t:'end'});
   const f=S.foes.find(f=>f.id==='f1');assert(f&&f.hp===1,JSON.stringify(f));assert(!S.log.some(l=>/succumbs/.test(l.t)))});
+test('waking other foes on a floor with a vault does not announce the vault',()=>{const S=L.newState('t','p0');L.apply(S,'p0',{t:'add',cls:'knight'});assert(act(S,{t:'start'}));let s=0;do{S.seed=S.lseed=S.useed=++s;L.populate(S)}while(S.vault<0||!S.foes.some(f=>f.g!==S.vault));
+  const g=S.foes.find(f=>f.g!==S.vault).g;S.foes.forEach(f=>f.awake=false);S.mode='explore';S.log=[];assert(L.wake(S,new Set(S.foes.filter(f=>f.g===g).map(f=>I(f.x,f.y)))));
+  assert(S.foes.every(f=>f.awake===(f.g===g)),'the guards sleep on');assert(!S.log.some(l=>/treasure vault/.test(l.t)),S.log.map(l=>l.t)+'')});
+test('a player moves only their own heroes',()=>{const S=fight(yard,[['knight',5,6],['mage',5,7]],[['goblin',12,9]]);S.heroes[1].owner='p1';const b=JSON.stringify(S);
+  for(const [u,h] of[['p0','h1'],['p1','h0'],['p0','h9'],['p0',undefined]])assert(!L.apply(S,u,{t:'move',h,x:6,y:6}),u+' '+h);assert.strictEqual(JSON.stringify(S),b);assert(L.apply(S,'p1',{t:'move',h:'h1',x:6,y:7}))});
+test('a foe far off walks its full pace toward the party',()=>{const S=fight(row(8,2,24),[['knight',2,8]],[['brute',23,8],['goblin',4,8]]),f=S.foes[0],mv=L.foeMv(f);S.heroes[0].hp=S.heroes[0].mhp=900;assert(mv>1);act(S,{t:'end'});same(at(f),[23-mv,8])});
 console.log('PASS: fallen heroes, resting foes, lone heroes, players who leave, giving up, the party room and the End turn question, elites, intents and damage previews');

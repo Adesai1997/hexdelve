@@ -61,4 +61,6 @@ test('a foe takes a rune on the direct way when the way round is long, not when 
   const loop=[...row(8,3,14),...[9,10,11,12].map(y=>[3,y]),...[9,10,11,12].map(y=>[14,y]),...row(12,3,14)],go=(o,n)=>{const S=fight(loop,[['knight',5,8]],[['goblin',12,8,o]],[[9,8]]);S.heroes[0].hp=S.heroes[0].mhp=900;for(let k=0;k<n;k++)act(S,{t:'end'});return S};
   let S=go({},4);assert.strictEqual(L.hd(S.foes[0].x,S.foes[0].y,5,8),1,'it comes');same(S.traps,[]);assert(S.heroes[0].hp<900);
   S=go({hp:1},2);same(S.traps,[I(9,8)]);assert(S.foes.length===1&&S.foes[0].hp===1,'it does not walk into its death')});
+test('an elite has more health than an ordinary foe of its kind on the same floor',()=>{let n=0;for(let s=1;s<=60;s++)for(const f of[1,3]){const S=floor(s,f,3);
+  for(const e of S.foes.filter(x=>x.el))for(const o of S.foes.filter(x=>!x.el&&x.kind===e.kind)){n++;assert(e.mhp>o.mhp,`${e.kind}: elite ${e.mhp}, ordinary ${o.mhp}`)}}assert(n>20,'pairs: '+n)});
 console.log('PASS: floors');
