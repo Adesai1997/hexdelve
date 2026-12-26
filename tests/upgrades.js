@@ -64,4 +64,5 @@ test('a class upgrade counts once: a second copy in a save, or one already taken
   // In play, odd data can still put a taken class upgrade on offer
   const S=game(['mage','knight'],21,'ab');Object.assign(S.heroes[0],{lvl:3,up:['blaze'],pick:['blaze','tough','power']});refuse(S,'a',{t:'pick',h:'h0',id:'blaze'});refuse(S,'a',{t:'pick',h:'h0',id:'blaze',of:'blaze,tough,power'});
   assert(L.apply(S,'a',{t:'pick',h:'h0',id:'tough'}));same(S.heroes[0].up,['blaze','tough']);assert.strictEqual(L.skOf(S.heroes[0],'fireball').aoe,L.SK.fireball.aoe+1)});
+test('a general upgrade’s text starts with its first stat, capitalised once',()=>{let n=0;for(const u of UPS){if(L.UP[u].cls)continue;const t=L.upTxt(L.mkHero('a','x','knight'),u),s=L.upDiff(L.mkHero('a','x','knight'),u)[0][0];assert(t.startsWith(s[0].toUpperCase()+s.slice(1)+' '),t);n++}assert(n>=5,'general upgrades: '+n)});
 console.log('PASS: level-up choices');

@@ -364,4 +364,21 @@ test('heals count only the health a hit really took: Drain, lifesteal and a vamp
   S=fight(hall,[['warlock',5,8]],[['goblin',8,8,{hp:60}]]);S.heroes[0].hp=10;assert(skill(S,'h0','drain',8,8));assert.strictEqual(S.heroes[0].hp,10+Math.ceil((60-S.foes[0].hp)/2),'a Drain that takes it all heals half of it');
   for(let i=0;i<20;i++){S=fight(hall,[['knight',5,8]],[['goblin',6,8,{hp:1}],['goblin',12,8]]);const k=S.heroes[0];k.eq.trinket={id:'a',slot:'trinket',base:'x',rar:0,ilvl:1,n:'x',af:[],st:{leech:20}};k.hp=10;assert(skill(S,'h0','strike',6,8));assert(k.hp<=11,'lifesteal from a 1 HP foe heals 20% of 1, so at most 1')}
   S=fight(hall,[['knight',3,8]],[['goblin',4,8,{el:'vampiric',hp:20,dmg:9}],['goblin',12,8]]);S.heroes[0].hp=3;act(S,{t:'end'});assert(S.heroes[0].down);assert.strictEqual(S.foes[0].hp,23,'it heals by the 3 it took, not the 7 it hit for')});
+test('a hero lifted in the round they lay down in waits for the next round to act',()=>{
+  // down when the fight begins
+  let S=fight(yard,[['knight',4,6],['rogue',6,6]],[['goblin',10,6,{awake:false}]]),r=S.heroes[1];S.mode='explore';fall(r);
+  assert(act(S,{t:'move',h:'h0',x:5,y:6}));assert.strictEqual(S.mode,'combat');assert(skill(S,'h0','revive',6,6));assert(!r.down);let b=JSON.stringify(S);assert(!act(S,{t:'move',h:'h1',x:7,y:6}),'no step left');assert.strictEqual(JSON.stringify(S),b);
+  // felled by a rune on their own move
+  const g=L.cellsWithin(6,6,1,true).find(([x,y])=>y!==6);S=fight(yard,[['rogue',5,6],['knight',7,6]],[['goblin',...g]]);r=S.heroes[0];S.traps=[I(6,6)];r.hp=1;
+  assert(act(S,{t:'move',h:'h0',x:6,y:6}));assert(r.down);assert(skill(S,'h1','revive',6,6));assert(!r.down);same(at(r),[6,6]);b=JSON.stringify(S);assert(!skill(S,'h0','stab',...g),'no AP left');assert.strictEqual(JSON.stringify(S),b)});
+test('Backstab’s flank bonus needs another hero next to the foe, not two hexes off',()=>{const hit=(x,y)=>{const S=fight(yard,[['rogue',5,6],['knight',x,y]],[['goblin',6,6]]);assert(skill(S,'h0','stab',6,6));return 60-S.foes[0].hp};
+  assert(L.hd(7,6,6,6)===1&&L.hd(8,6,6,6)===2);assert.strictEqual(hit(7,6),hit(12,9)+L.skOf(L.mkHero('a','x','rogue'),'stab').flank);assert.strictEqual(hit(8,6),hit(12,9))});
+test('once the Warden falls, the foes left standing never get another turn',()=>{const S=fight(hall,[['knight',5,8],['mage',3,8]],[['warden',6,8,{hp:1}],['goblin',7,8]]);assert(skill(S,'h0','strike',6,8));same([S.phase,S.mode],['won','combat']);
+  const b=JSON.stringify(S);assert(!act(S,{t:'end'}));assert.strictEqual(JSON.stringify(S),b)});
+test('the stairs are one hex: a hero in their row or column but off them is refused',()=>{for(const [x,y] of[[5,8],[9,6]]){const S=fight(yard,[['knight',x,y]]);S.mode='explore';S.foes=[];S.loot=[{k:'stairs',x:9,y:8}];const was=JSON.stringify(S);
+  assert(!act(S,{t:'descend',h:'h0'}),x+','+y);assert.strictEqual(JSON.stringify(S),was)}});
+test('a foe that can get no closer stays put, and its card says it waits',()=>{const al=[[4,7],[5,7]].find(([x,y])=>L.hd(x,y,4,8)===1&&L.hd(x,y,5,8)===1),S=fight([...hall,al],[['knight',2,8]],[['goblin',3,8],['goblin',4,8],['goblin',5,8]]),f=S.foes[2];S.heroes[0].hp=S.heroes[0].mhp=900;
+  assert(/can’t get any closer/.test(L.intentTxt(S,f)),L.intentTxt(S,f));act(S,{t:'end'});same(at(f),[5,8],'not into the nook beside it, which is no nearer')});
+test('heroes join in the party room only, and six at most',()=>{const S=room();assert(L.apply(S,'cat',{t:'add',cls:'mage',name:'C2'}));const b=JSON.stringify(S);assert(!L.apply(S,'dan',{t:'add',cls:'mage',name:'D1'}),'a seventh');assert.strictEqual(JSON.stringify(S),b);
+  assert(L.apply(S,'ann',{t:'rm',id:byName(S,'C2')})&&L.apply(S,'ann',{t:'start'}));for(const phase of['play','won','lost']){S.phase=phase;const r=JSON.stringify(S);assert(!L.apply(S,'ann',{t:'add',cls:'mage',name:'A3'}),phase);assert.strictEqual(JSON.stringify(S),r)}});
 console.log('PASS: fallen heroes, resting foes, lone heroes, players who leave, giving up, the party room and the End turn question, elites, intents and damage previews');
