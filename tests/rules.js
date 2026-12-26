@@ -400,4 +400,9 @@ test('waking other foes on a floor with a vault does not announce the vault',()=
 test('a player moves only their own heroes',()=>{const S=fight(yard,[['knight',5,6],['mage',5,7]],[['goblin',12,9]]);S.heroes[1].owner='p1';const b=JSON.stringify(S);
   for(const [u,h] of[['p0','h1'],['p1','h0'],['p0','h9'],['p0',undefined]])assert(!L.apply(S,u,{t:'move',h,x:6,y:6}),u+' '+h);assert.strictEqual(JSON.stringify(S),b);assert(L.apply(S,'p1',{t:'move',h:'h1',x:6,y:7}))});
 test('a foe far off walks its full pace toward the party',()=>{const S=fight(row(8,2,24),[['knight',2,8]],[['brute',23,8],['goblin',4,8]]),f=S.foes[0],mv=L.foeMv(f);S.heroes[0].hp=S.heroes[0].mhp=900;assert(mv>1);act(S,{t:'end'});same(at(f),[23-mv,8])});
+test('a player who has ended their turn moves no more that round, while the others still can',()=>{const S=fight(yard,[['knight',5,6],['mage',5,7]],[['goblin',12,9]]);S.heroes[1].owner='p1';assert(act(S,{t:'end'}));const b=JSON.stringify(S);
+  assert(!act(S,{t:'move',h:'h0',x:6,y:6}));assert.strictEqual(JSON.stringify(S),b);assert(L.apply(S,'p1',{t:'move',h:'h1',x:6,y:7}))});
+test('the last hero falling on a rune ends the run without an enemy turn',()=>{const S=fight(hall,[['mage',3,8]],[['goblin',12,8]]);S.traps=[I(4,8)];S.heroes[0].hp=1;assert(act(S,{t:'move',h:'h0',x:4,y:8}));
+  assert.strictEqual(S.phase,'lost');assert(!S.log.some(l=>/Enemy turn/.test(l.t)),S.log.map(l=>l.t)+'')});
+test('a foe with two heroes equally near and equally hurt goes for the first of the party',()=>{for(const [a,b] of[[7,9],[9,7]]){const S=fight(hall,[['knight',a,8],['mage',b,8]],[['goblin',8,8]]);assert.strictEqual(L.intent(S,S.foes[0]).at.n,'H0',a+' '+b)}});
 console.log('PASS: fallen heroes, resting foes, lone heroes, players who leave, giving up, the party room and the End turn question, elites, intents and damage previews');

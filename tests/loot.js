@@ -89,4 +89,5 @@ test('a new run starts with empty slots and bag',()=>{const S=game(['knight']);S
 test('loot is made for the higher of the floor and the best hero’s level',()=>{const S=game(['knight','mage']);for(const [f,a,b] of[[1,5,2],[4,1,2],[3,3,1]]){S.floor=f;S.heroes[0].lvl=a;S.heroes[1].lvl=b;const it=L.dropLoot(S,0,0);assert.strictEqual(it.ilvl,Math.max(f,a,b),[f,a,b]+'')}});
 test('a chest record that lacks its worn or left-behind list is dropped on load',()=>{const S=game(['knight']),c=L.mapOf(S).rooms[0].cells[6];S.loot=[{k:'chest',x:c[0],y:c[1]}];assert(L.apply(S,'p0',{t:'move',h:'h0',x:c[0],y:c[1]}));same(L.migrate(plain(S)).found,S.found);
   for(const k of['eq','lost'])for(const bad of[undefined,null,'x',{}]){const o=plain(S);bad===undefined?delete o.found[k]:o.found[k]=bad;assert.strictEqual(L.migrate(o).found,null,k+' '+bad)}});
+test('items found by chance come in every rarity, legendary included',()=>{const n=[0,0,0,0];for(let s=0;s<4000;s++)n[L.genItem(L.rng(s*7+1),1+s%10).rar]++;assert(n.every(x=>x>0),n+'')});
 console.log('PASS: loot rules');
