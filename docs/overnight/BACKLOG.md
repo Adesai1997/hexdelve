@@ -126,3 +126,8 @@ That night the page was first tried in Firefox and WebKit (the engine behind Saf
 ## Found on the night of 2026-12-24 (proposals, not asked for by Alan)
 No defect was found that night. The rules give identical results in Chrome's, Firefox's and Safari's engines, and three mutation samples closed 21 test gaps (no rule changed). For information only:
 80. In a dead-end corridor with a rune and no way round, a foe that could reach the rune this turn stops beside it and crosses only on its next turn (row of floor 2,8 to 16,8, knight at 2,8, goblin at 12,8, rune at 8,8: the goblin goes to 9,8, then 8,8 taking the rune, then 4,8). The foe card tells the truth each turn. Cross at once, or keep the pause?
+
+## Found on the night of 2026-12-25 (proposals, not asked for by Alan)
+No defect was found that night. Four more mutation samples closed 27 test gaps (no rule changed). For information only, all about hand-made saves or party data that normal play never produces:
+81. Loading doesn't check that a worn weapon suits the hero's class (a knight could load wearing a bow), and accepts foes with 0 HP or less. Play never makes either. Refuse such data on load, or leave it?
+82. The rules let a fallen hero lying on the stairs take the party down; the page shows no Descend button for them. Out of a fight a hero stays down only with no free hex anywhere, so a living hero would be on the stairs too and could go down anyway. Nothing changes for players.
