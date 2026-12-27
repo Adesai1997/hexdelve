@@ -131,3 +131,6 @@ No defect was found that night. The rules give identical results in Chrome's, Fi
 No defect was found that night. Four more mutation samples closed 27 test gaps (no rule changed). For information only, all about hand-made saves or party data that normal play never produces:
 81. Loading doesn't check that a worn weapon suits the hero's class (a knight could load wearing a bow), and accepts foes with 0 HP or less. Play never makes either. Refuse such data on load, or leave it?
 82. The rules let a fallen hero lying on the stairs take the party down; the page shows no Descend button for them. Out of a fight a hero stays down only with no free hex anywhere, so a living hero would be on the stairs too and could go down anyway. Nothing changes for players.
+
+## Found on the night of 2026-12-26 (proposals, not asked for by Alan)
+No defect was found that night, and no new proposal. Five more mutation samples (rounds 8 to 12) closed 29 test gaps with 26 tests (no rule changed). For information only: nothing a player would notice.
