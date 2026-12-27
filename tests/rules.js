@@ -426,4 +426,6 @@ test('a player who has ended their turn uses no skill that round either, while t
   assert(!skill(S,'h0','strike',6,6));assert.strictEqual(JSON.stringify(S),b);assert(L.apply(S,'p1',{t:'skill',h:'h1',s:'bolt',x:6,y:6}))});
 test('Prayer is worth asking about for a wounded ally at the very edge of its area, and heals them there',()=>{const S=fight(row(8,2,24),[['cleric',3,8],['knight',4,8]],[['goblin',24,8]]),[c,k]=S.heroes,a=L.skOf(c,'prayer').aoe;k.x=3+a;k.hp=10;
   assert.strictEqual(L.hd(c.x,c.y,k.x,k.y),a);assert(L.useful(S,c,'prayer'));assert(skill(S,'h0','prayer',3,8));assert(k.hp>10,'healed: '+k.hp)});
+test('a hero felled by the blast of the foe they struck stays down, however big the blow and its lifesteal',()=>{const S=fight(hall,[['knight',5,8],['mage',2,8]],[['goblin',6,8,{...boom,hp:100,mhp:100}],['goblin',12,8]]),k=S.heroes[0];Object.assign(k,{hp:1,pow:200});
+  k.eq.trinket={id:'a',slot:'trinket',base:'x',rar:0,ilvl:1,n:'x',af:[],st:{leech:20}};assert(skill(S,'h0','strike',6,8));assert.strictEqual(bursts(S),1);assert(k.down&&k.hp===0,'no lifesteal from beyond');apart(S)});
 console.log('PASS: fallen heroes, resting foes, lone heroes, players who leave, giving up, the party room and the End turn question, elites, intents and damage previews');
