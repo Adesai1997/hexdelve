@@ -90,4 +90,6 @@ test('loot is made for the higher of the floor and the best hero’s level',()=>
 test('a chest record that lacks its worn or left-behind list is dropped on load',()=>{const S=game(['knight']),c=L.mapOf(S).rooms[0].cells[6];S.loot=[{k:'chest',x:c[0],y:c[1]}];assert(L.apply(S,'p0',{t:'move',h:'h0',x:c[0],y:c[1]}));same(L.migrate(plain(S)).found,S.found);
   for(const k of['eq','lost'])for(const bad of[undefined,null,'x',{}]){const o=plain(S);bad===undefined?delete o.found[k]:o.found[k]=bad;assert.strictEqual(L.migrate(o).found,null,k+' '+bad)}});
 test('items found by chance come in every rarity, legendary included',()=>{const n=[0,0,0,0];for(let s=0;s<4000;s++)n[L.genItem(L.rng(s*7+1),1+s%10).rar]++;assert(n.every(x=>x>0),n+'')});
+test('a legendary item has a name of its own, a rare one does not',()=>{for(let s=0;s<600;s++){const it=L.genItem(L.rng(s),1+s%10,{min:2+s%2});assert.strictEqual(it.n.includes(', '+it.base+' of '),it.rar===3,it.rar+' '+it.n)}});
+test('a full bag with a tie for least value leaves the oldest of them behind and keeps the new find',()=>{const S=game(['knight']);for(let i=0;i<L.BAG;i++)S.bag.push(item('b'+i,'armor',{arm:2}));assert.strictEqual(L.stow(S,item('n','armor',{arm:2})).id,'b0');assert(S.bag.some(b=>b.id==='n'))});
 console.log('PASS: loot rules');

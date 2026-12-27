@@ -103,4 +103,5 @@ test('an action made on another floor or in another run is refused, without k or
   // The choice is a general one, as those may be taken again: one for the class never is
   const S=ways.pick[0](),h=S.heroes[0];h.due=1;const first=h.pick.join(),u=h.pick.find(x=>!L.UP[x].cls);assert(L.apply(S,'a',{t:'pick',h:h.id,id:u,of:first}));assert.strictEqual(S.heroes[0].due,0);S.heroes[0].pick=[u,...S.heroes[0].pick.filter(x=>x!==u)].slice(0,3);
   const b=plain(S);assert(!L.apply(S,'a',{t:'pick',h:h.id,id:u,of:first}),'the same press from the other tab');same(S,b);for(const of of['',u,7])assert(!L.apply(S,'a',{t:'pick',h:h.id,id:u,of}));assert(L.apply(plain(S),'a',{t:'pick',h:h.id,id:u}),'an older page sends no of');assert(L.apply(S,'a',{t:'pick',h:h.id,id:u,of:S.heroes[0].pick.join()}))});
+test('effects without a place on the map, a text or a colour are dropped on load, good ones stay',()=>{const S=plain(play[0]),ok={x:3,y:4,s:'-2',c:'#fff'};S.fx=[ok,{...ok,x:'3'},{...ok,y:4.5},{...ok,s:7},{...ok,c:7},{x:3,y:4,s:'d'},{}];same(L.loadState(S).fx,[ok])});
 console.log('PASS: odd data and texts');
