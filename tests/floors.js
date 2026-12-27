@@ -65,4 +65,6 @@ test('a short way round a rune is taken even when it needs more than one turn',(
   act(S,{t:'end'});assert(f.y>8,'it heads into the way round, not up to the rune: '+[f.x,f.y]);act(S,{t:'end'});act(S,{t:'end'});same(S.traps,[I(10,8)]);assert.strictEqual(f.hp,60);assert.strictEqual(L.hd(f.x,f.y,4,8),1,'and it still comes')});
 test('an elite has more health than an ordinary foe of its kind on the same floor',()=>{let n=0;for(let s=1;s<=60;s++)for(const f of[1,3]){const S=floor(s,f,3);
   for(const e of S.foes.filter(x=>x.el))for(const o of S.foes.filter(x=>!x.el&&x.kind===e.kind)){n++;assert(e.mhp>o.mhp,`${e.kind}: elite ${e.mhp}, ordinary ${o.mhp}`)}}assert(n>20,'pairs: '+n)});
+test('a hero a rune fells and an ally lifts in the same round has no steps left that round',()=>{const S=fight(hall,[['knight',3,8,{hp:1}],['cleric',5,8]],[['goblin',12,8]],[[4,8]]),h=S.heroes[0];assert(act(S,{t:'move',h:'h0',x:4,y:8}));assert(h.down);
+  assert(act(S,{t:'skill',h:'h1',s:'revive',x:4,y:8}));assert(!h.down);assert(!act(S,{t:'move',h:'h0',x:3,y:8}));same([h.x,h.y],[4,8])});
 console.log('PASS: floors');

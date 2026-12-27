@@ -422,4 +422,8 @@ test('the Warden’s call is in the log only when servants come',()=>{for(const 
   const n=S.foes.length-1;if(n)came++;assert(open||n===0,'no hex is free: '+n);assert.strictEqual(S.log.filter(l=>/calls up its servants/.test(l.t)).length,n?1:0,open+' round '+r)}assert(!open||came,'in some round servants come')}});
 test('when poison fells the last hero the run is over before any foe has its turn, as its card says',()=>{const S=fight(hall,[['knight',5,8]],[['goblin',6,8,{hp:2,st:{poison:1,pd:3}}]]),h=S.heroes[0],f=S.foes[0];h.hp=2;h.st={poison:1,pd:5};
   assert.strictEqual(L.intent(S,f).k,'none');act(S,{t:'end'});assert.strictEqual(S.phase,'lost');assert.strictEqual(f.hp,2,'its own poison did not run')});
+test('a player who has ended their turn uses no skill that round either, while the others still can',()=>{const S=fight(yard,[['knight',5,6],['mage',5,7]],[['goblin',6,6]]);S.heroes[1].owner='p1';assert(act(S,{t:'end'}));const b=JSON.stringify(S);
+  assert(!skill(S,'h0','strike',6,6));assert.strictEqual(JSON.stringify(S),b);assert(L.apply(S,'p1',{t:'skill',h:'h1',s:'bolt',x:6,y:6}))});
+test('Prayer is worth asking about for a wounded ally at the very edge of its area, and heals them there',()=>{const S=fight(row(8,2,24),[['cleric',3,8],['knight',4,8]],[['goblin',24,8]]),[c,k]=S.heroes,a=L.skOf(c,'prayer').aoe;k.x=3+a;k.hp=10;
+  assert.strictEqual(L.hd(c.x,c.y,k.x,k.y),a);assert(L.useful(S,c,'prayer'));assert(skill(S,'h0','prayer',3,8));assert(k.hp>10,'healed: '+k.hp)});
 console.log('PASS: fallen heroes, resting foes, lone heroes, players who leave, giving up, the party room and the End turn question, elites, intents and damage previews');
