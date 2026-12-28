@@ -55,7 +55,7 @@ All six batches are on main (36ebb19). index.html is byte for byte what it was b
 
 ## The run
 
-- **Time:** 23:09 to 06:15. Batch 0 was the baseline. Batches 1 to 6 were six rounds of 80 planted bugs each. 63, 57, 61, 53, 56 and 47 were caught at once (one more hung the tests, which counts as caught). 16, 23, 19, 26, 24 and 33 got through. Of those, 6, 7, 4, 7, 3 and 3 were real gaps, and each one now has a test.
+- **Time:** 23:09 to 06:06. Batch 0 was the baseline. Batches 1 to 6 were six rounds of 80 planted bugs each. 63, 57, 61, 53, 56 and 47 were caught at once (one more hung the tests, which counts as caught). 16, 23, 19, 26, 24 and 33 got through. Of those, 6, 7, 4, 7, 3 and 3 were real gaps, and each one now has a test.
 - **Agents:** 6, one per round. Each sorted the bugs that got through and wrote the tests. I ran the planted bugs myself and checked each agent's work.
 - **Usage:** I can't measure it from here. It was a heavy night: six agents, and about 6.5 hours of two-core machine time for the planted-bug runs.
 - **Spending:** none. No sign-ins, no writes to the party database, and no change to sharing or the page's permissions.
