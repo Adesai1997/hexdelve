@@ -111,4 +111,6 @@ test('party data with a body between fights: it can neither take gear off nor pu
   assert(!L.apply(T,'a',{t:'unequip',h:k.id,slot:'armor'}),'take off');assert(!L.apply(T,'a',{t:'equip',h:k.id,id:'g2'}),'put on');same(T,b);assert(T.heroes[1].hp===0&&T.heroes[1].down)});
 test('party data with a resting Bone Warden that poison fells: the run is won there, and no foe acts after it',()=>{const S=room('mage'),h=S.heroes[0],[a,b]=S.foes;S.foes=[{...b,id:'w',kind:'warden',hp:3,mhp:70,awake:false,g:2,st:{poison:2,pd:5}},{...a,dmg:9}];
   const T=L.loadState(plain(S));assert(T);assert(L.apply(T,'a',{t:'end'}));assert.strictEqual(T.phase,'won');assert.strictEqual(T.heroes[0].hp,h.hp,'nobody is hit after the win');assert.strictEqual(T.log[T.log.length-1].t,'The Bone Warden crumbles. The Depths are yours.')});
+test('party data with a count of level-ups owed that is negative, fractional or no number at all: it loads as none owed',()=>{const S=play.find(S=>S.heroes.some(h=>h.lvl>1)),i=S.heroes.findIndex(h=>h.lvl>1);
+  for(const d of[-2,-1,.5,1.5,'1',true,[1],{}]){const x=plain(S);x.heroes[i].due=d;const T=L.loadState(x);assert(T,JSON.stringify(d));assert.strictEqual(T.heroes[i].due,0,JSON.stringify(d))}});
 console.log('PASS: odd data and texts');

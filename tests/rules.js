@@ -451,4 +451,18 @@ test('the card of a foe on its last hit point whose turn never comes as the run 
 test('a foe that can reach a hex it strikes from this turn goes there and strikes, wherever it starts',()=>{let n=0;for(const kind of['goblin','brute'])for(const[x,y]of yard){if(x===6&&y===6)continue;
   const S=fight(yard,[['knight',6,6]],[[kind,x,y]]),h=S.heroes[0],f=S.foes[0];h.hp=h.mhp=900;if(!L.foeSteps(S,f).q.some(c=>L.fcanHit(S,f,c%W,(c/W)|0,h)))continue;n++;
   assert(act(S,{t:'end'}));assert(L.fcanHit(S,f,f.x,f.y,h)&&h.hp<900,`${kind} from ${x},${y} stops at ${f.x},${f.y}`)}assert(n>12,'starts in reach: '+n)});
+test('a ranged foe that can reach a hex it can shoot from goes there and shoots: a hex in range but behind a wall does not count',()=>{const wall=[[8,5],[8,6],[8,7],[10,7],[6,8]].map(([x,y])=>I(x,y)),pen=yard.filter(([x,y])=>!wall.includes(I(x,y)));let n=0,blind=0;
+  for(const kind of Object.keys(L.FO).filter(k=>L.FO[k].r>1))for(const[hx,hy]of[[5,6],[11,6],[7,8]])for(const[x,y]of pen){if(x===hx&&y===hy)continue;
+    const S=fight(pen,[['knight',hx,hy]],[[kind,x,y]]),h=S.heroes[0],f=S.foes[0],q=L.foeSteps(S,f).q;h.hp=h.mhp=900;if(!q.some(c=>L.fcanHit(S,f,c%W,(c/W)|0,h))||L.intent(S,f).k!=='go')continue;n++;
+    if(q.some(c=>L.hd(c%W,(c/W)|0,hx,hy)<=L.FO[kind].r&&!L.fcanHit(S,f,c%W,(c/W)|0,h)))blind++;
+    assert(act(S,{t:'end'}));assert(L.fcanHit(S,f,f.x,f.y,h)&&h.hp<900,`${kind} from ${x},${y}, hero at ${hx},${hy}: stops at ${f.x},${f.y}`)}
+  assert(n>50&&blind>20,`starts in reach: ${n}, of them with a hex in range but out of sight on the way: ${blind}`)});
+test('a sleeper that a burst kills before its round dies once: its poison never ticks on the body, and its card says the blast takes it',()=>{
+  const S=fight(hall,[['knight',3,8]],[['goblin',9,8,{g:2,awake:false,hp:1,el:'explosive',st:{poison:2,pd:3}}],['bat',10,8,{g:3,awake:false,hp:1,st:{poison:2,pd:3}}]]),b=S.foes[1],name=L.foeName(b);S.heroes[0].hp=S.heroes[0].mhp=900;
+  assert.strictEqual(L.intent(S,b).k,'blast');assert.strictEqual(L.intentTxt(S,b),'Likely to be caught in a blast before it acts.');assert(act(S,{t:'end'}));
+  same(S.log.filter(l=>l.t.startsWith(name)).map(l=>l.t),[name+' is caught in the blast.']);assert.strictEqual(S.foes.length,0);assert.strictEqual(S.heroes[0].hp,900)});
+test('a hero down when a fight begins and lifted in its first round has no AP for a skill that round either',()=>{
+  const S=fight(yard,[['knight',4,6],['rogue',6,6]],[['goblin',10,6,{awake:false}]]),r=S.heroes[1];S.mode='explore';fall(r);
+  assert(act(S,{t:'move',h:'h0',x:5,y:6}));assert.strictEqual(S.mode,'combat');assert(skill(S,'h0','revive',6,6));assert(!r.down);
+  assert.strictEqual(r.ap,0);for(const id of L.CL[r.cls].sk)assert(!L.skillOk(S,r,id),id);assert(!L.canStill(S,r),'the End turn question leaves them out');const b=JSON.stringify(S);assert(!skill(S,'h1','step',8,6),'Shadowstep');assert.strictEqual(JSON.stringify(S),b)});
 console.log('PASS: fallen heroes, resting foes, lone heroes, players who leave, giving up, the party room and the End turn question, elites, intents and damage previews');
