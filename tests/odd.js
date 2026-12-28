@@ -120,4 +120,7 @@ test('party data with another class’s upgrade, or one the game does not know, 
 test('party data with a foe armored past any blow: a hit still takes at least 1 HP, as the card says',()=>{const S=room('mage');S.foes[0].arm=99;const T=L.loadState(plain(S)),h=T.heroes[0],f=T.foes[0],was=f.hp;
   for(const st of[{},{vuln:2}]){f.st=st;const p=L.preview(T,h,'bolt',f);assert(p.d>=1,JSON.stringify(st));assert(L.previewTxt(T,h,'bolt',f).includes(`${p.d} damage`))}
   const p=L.preview(T,h,'bolt',f);assert(L.apply(T,'a',{t:'skill',h:h.id,s:'bolt',x:f.x,y:f.y}));assert.strictEqual(was-f.hp,p.d);assert(was-f.hp>=1)});
+test('party data with more heroes than a party room takes is refused, in the room and in a run',()=>{const S=L.newState('t','a');let n=0;while(n<50&&L.apply(S,'a',{t:'add',cls:Object.keys(L.CL)[n%Object.keys(L.CL).length],name:'x'+n}))n++;assert(n>1&&n<50,'the room stops at '+n);
+  const more=X=>{const x=plain(X);x.heroes.push({...x.heroes[0],id:'more'});return x};assert(L.loadState(plain(S)),'a full room loads');assert.strictEqual(L.loadState(more(S)),null,'one more in the room');
+  assert(L.apply(S,'a',{t:'start'}));assert(L.loadState(plain(S)),'a full party’s run loads');assert.strictEqual(L.loadState(more(S)),null,'one more in the run')});
 console.log('PASS: odd data and texts');
