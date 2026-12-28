@@ -72,4 +72,7 @@ test('a skill upgrade’s two texts name each number it changes in words, and th
     assert(g.startsWith(name+' ')&&g.endsWith('.'),g);const said=g.slice(name.length+1,-1).split(', ');assert.strictEqual(said.length,diff.length,g);
     diff.forEach(([,a,b],i)=>{const m=/^([+-])\d+ [a-z ]+$/.exec(said[i]);assert(m,g);assert.strictEqual(m[1],b>a?'+':'-',g);n++})}
   assert(n>=30,'numbers checked: '+n)});
+test('a skill that reaches one hex says it hits an adjacent foe, and once it reaches further, how far',()=>{const seen={near:0,far:0};for(const c of CLS)for(const u of['',...UPS.filter(u=>L.UP[u].sk&&L.UP[u].cls===c)])for(const id of L.CL[c].sk){if(!L.SK[id].d.includes('{near}'))continue;
+  const h=L.mkHero('a','x',c);if(u)h.up=[u];const t=L.skTxt(h,id),r=L.skRange(h,L.skOf(h,id));assert(r===1?t.includes('an adjacent foe')&&!/within/.test(t):t.includes('a foe within '+r),`${c} ${u} ${id}: ${t}`);seen[r===1?'near':'far']++}
+  assert(seen.near&&seen.far,JSON.stringify(seen))});
 console.log('PASS: level-up choices');
