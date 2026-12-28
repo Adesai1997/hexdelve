@@ -134,3 +134,6 @@ No defect was found that night. Four more mutation samples closed 27 test gaps (
 
 ## Found on the night of 2026-12-26 (proposals, not asked for by Alan)
 No defect was found that night, and no new proposal. Five more mutation samples (rounds 8 to 12) closed 29 test gaps with 26 tests (no rule changed). For information only: nothing a player would notice.
+
+## Found on the night of 2026-12-27 (proposals, not asked for by Alan)
+No defect was found that night, and no new proposal. Six more mutation samples (rounds 13 to 18) closed 30 test gaps with 28 tests (no rule changed). For information only: nothing a player would notice.
