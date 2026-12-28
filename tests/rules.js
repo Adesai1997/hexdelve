@@ -439,4 +439,16 @@ test('a hero who lay down through a whole enemy turn and is lifted waits for the
 test('End turn question: a step that can only end on an ally is not worth asking about, a free hex beside one is, on every row',()=>{for(const y of[7,8]){
   let S=fight(row(y,5,6),[['knight',5,y],['knight',6,y]],[['goblin',12,2]]);assert(L.paths(S,S.heroes[0]).d[I(6,y)]>0,'the way leads onto the ally');assert(!L.canStill(S,S.heroes[0]),'row '+y+': nowhere to stop');
   S=fight([...row(y,5,6),[6,y+1]],[['knight',5,y],['knight',6,y+1]],[['goblin',12,2]]);assert(L.canStill(S,S.heroes[0]),'row '+y+': the free hex counts')}});
+test('a step in a fight costs a point of move: after a walk only what is left can be walked that round',()=>{const cls=Object.keys(L.CL).sort((a,b)=>L.CL[b].mv-L.CL[a].mv)[0],S=fight(row(8,2,16),[[cls,2,8]],[['goblin',16,8]]),h=S.heroes[0],mv=h.mv;assert(mv>1);
+  assert(act(S,{t:'move',h:'h0',x:3,y:8}));same([h.x,h.mp],[3,mv-1]);const b=JSON.stringify(S);assert(!act(S,{t:'move',h:'h0',x:4+h.mp,y:8}),'a step past what is left');assert.strictEqual(JSON.stringify(S),b);
+  assert(act(S,{t:'move',h:'h0',x:3+h.mp,y:8}));assert.strictEqual(h.mp,0);assert(!L.paths(S,h).d.some(d=>d>0),'no step left at all')});
+test('Shadowstep onto a chest opens it and onto a shrine touches it, as a walk there does',()=>{const S=fight(yard,[['rogue',5,6]],[['goblin',12,9]]);S.loot=[{k:'chest',x:7,y:6}];assert(skill(S,'h0','step',7,6));assert(S.loot[0].used);assert.strictEqual(S.found&&S.found.h,'h0');
+  const T=fight(yard,[['rogue',5,6]],[['goblin',12,9]]),r=T.heroes[0];T.loot=[{k:'shrine',x:7,y:6}];r.hp=1;assert(skill(T,'h0','step',7,6));assert(T.loot[0].used&&r.hp>1);assert(T.log.some(l=>/touches the shrine/.test(l.t)))});
+test('End turn question: a foe on its last hit point in reach of an area skill still counts, a dead one does not',()=>{const S=fight(yard,[['mage',5,6]],[['goblin',6,6,{hp:1}]]),g=S.heroes[0];
+  for(const id of['nova','fireball'])assert(L.useful(S,g,id),id);S.foes[0].hp=0;for(const id of['nova','fireball'])assert(!L.useful(S,g,id),id+', nobody left')});
+test('the card of a foe on its last hit point whose turn never comes as the run is lost first: it waits, no blast takes it',()=>{const S=fight(hall,[['knight',5,8]],[['goblin',6,8,{dmg:99}],['goblin',4,8,{hp:1}]]),f=S.foes[1];
+  assert(L.intent(S,S.foes[0]).hits[0].down);assert.strictEqual(L.intent(S,f).k,'none');assert.strictEqual(L.intentTxt(S,f),'Likely to wait.');assert(act(S,{t:'end'}));assert.strictEqual(S.phase,'lost');assert(S.foes.includes(f)&&f.hp===1)});
+test('a foe that can reach a hex it strikes from this turn goes there and strikes, wherever it starts',()=>{let n=0;for(const kind of['goblin','brute'])for(const[x,y]of yard){if(x===6&&y===6)continue;
+  const S=fight(yard,[['knight',6,6]],[[kind,x,y]]),h=S.heroes[0],f=S.foes[0];h.hp=h.mhp=900;if(!L.foeSteps(S,f).q.some(c=>L.fcanHit(S,f,c%W,(c/W)|0,h)))continue;n++;
+  assert(act(S,{t:'end'}));assert(L.fcanHit(S,f,f.x,f.y,h)&&h.hp<900,`${kind} from ${x},${y} stops at ${f.x},${f.y}`)}assert(n>12,'starts in reach: '+n)});
 console.log('PASS: fallen heroes, resting foes, lone heroes, players who leave, giving up, the party room and the End turn question, elites, intents and damage previews');
