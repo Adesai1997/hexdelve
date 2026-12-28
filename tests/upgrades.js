@@ -65,4 +65,11 @@ test('a class upgrade counts once: a second copy in a save, or one already taken
   const S=game(['mage','knight'],21,'ab');Object.assign(S.heroes[0],{lvl:3,up:['blaze'],pick:['blaze','tough','power']});refuse(S,'a',{t:'pick',h:'h0',id:'blaze'});refuse(S,'a',{t:'pick',h:'h0',id:'blaze',of:'blaze,tough,power'});
   assert(L.apply(S,'a',{t:'pick',h:'h0',id:'tough'}));same(S.heroes[0].up,['blaze','tough']);assert.strictEqual(L.skOf(S.heroes[0],'fireball').aoe,L.SK.fireball.aoe+1)});
 test('a general upgrade’s text starts with its first stat, capitalised once',()=>{let n=0;for(const u of UPS){if(L.UP[u].cls)continue;const t=L.upTxt(L.mkHero('a','x','knight'),u),s=L.upDiff(L.mkHero('a','x','knight'),u)[0][0];assert(t.startsWith(s[0].toUpperCase()+s.slice(1)+' '),t);n++}assert(n>=5,'general upgrades: '+n)});
+test('a skill upgrade’s two texts name each number it changes in words, and the list of those taken signs it the way it goes: + up, - down',()=>{let n=0;
+  for(const u of UPS){const U=L.UP[u];if(!U.sk)continue;const h=L.mkHero('a','x',U.cls),name=L.SK[U.sk].n,diff=L.upDiff(h,u),t=L.upTxt(h,u),g=L.upGain(u);
+    assert(t.startsWith(name+': ')&&t.endsWith('.'),t);const parts=t.slice(name.length+2,-1).split(', ');assert.strictEqual(parts.length,diff.length,t);
+    diff.forEach(([w,a,b],i)=>{assert(typeof w==='string'&&/^[a-z][a-z ]*$/.test(w),u+': '+w);assert(parts[i].startsWith(`${w} ${a} to ${b}`),t)});
+    assert(g.startsWith(name+' ')&&g.endsWith('.'),g);const said=g.slice(name.length+1,-1).split(', ');assert.strictEqual(said.length,diff.length,g);
+    diff.forEach(([,a,b],i)=>{const m=/^([+-])\d+ [a-z ]+$/.exec(said[i]);assert(m,g);assert.strictEqual(m[1],b>a?'+':'-',g);n++})}
+  assert(n>=30,'numbers checked: '+n)});
 console.log('PASS: level-up choices');

@@ -113,4 +113,11 @@ test('party data with a resting Bone Warden that poison fells: the run is won th
   const T=L.loadState(plain(S));assert(T);assert(L.apply(T,'a',{t:'end'}));assert.strictEqual(T.phase,'won');assert.strictEqual(T.heroes[0].hp,h.hp,'nobody is hit after the win');assert.strictEqual(T.log[T.log.length-1].t,'The Bone Warden crumbles. The Depths are yours.')});
 test('party data with a count of level-ups owed that is negative, fractional or no number at all: it loads as none owed',()=>{const S=play.find(S=>S.heroes.some(h=>h.lvl>1)),i=S.heroes.findIndex(h=>h.lvl>1);
   for(const d of[-2,-1,.5,1.5,'1',true,[1],{}]){const x=plain(S);x.heroes[i].due=d;const T=L.loadState(x);assert(T,JSON.stringify(d));assert.strictEqual(T.heroes[i].due,0,JSON.stringify(d))}});
+test('party data with another class’s upgrade, or one the game does not know, among those a hero took or is offered: it loads as if they were not there',()=>{let n=0;
+  for(const S of play)S.heroes.forEach((h,i)=>{if(!Array.isArray(h.up)||!Array.isArray(h.pick)||!h.up.length&&!h.pick.length)return;const want=L.loadState(plain(S)),other=Object.keys(L.UP).find(u=>L.UP[u].cls&&L.UP[u].cls!==h.cls);assert(want);
+    for(const k of['up','pick'])for(const u of[other,'nope']){const x=plain(S);x.heroes[i][k]=[u,...x.heroes[i][k]];const T=L.loadState(x);assert(T,`${k} ${u}`);same(T,want,`${k} ${u}`);n++}});
+  assert(n>=20,'cases: '+n)});
+test('party data with a foe armored past any blow: a hit still takes at least 1 HP, as the card says',()=>{const S=room('mage');S.foes[0].arm=99;const T=L.loadState(plain(S)),h=T.heroes[0],f=T.foes[0],was=f.hp;
+  for(const st of[{},{vuln:2}]){f.st=st;const p=L.preview(T,h,'bolt',f);assert(p.d>=1,JSON.stringify(st));assert(L.previewTxt(T,h,'bolt',f).includes(`${p.d} damage`))}
+  const p=L.preview(T,h,'bolt',f);assert(L.apply(T,'a',{t:'skill',h:h.id,s:'bolt',x:f.x,y:f.y}));assert.strictEqual(was-f.hp,p.d);assert(was-f.hp>=1)});
 console.log('PASS: odd data and texts');

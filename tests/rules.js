@@ -465,4 +465,16 @@ test('a hero down when a fight begins and lifted in its first round has no AP fo
   const S=fight(yard,[['knight',4,6],['rogue',6,6]],[['goblin',10,6,{awake:false}]]),r=S.heroes[1];S.mode='explore';fall(r);
   assert(act(S,{t:'move',h:'h0',x:5,y:6}));assert.strictEqual(S.mode,'combat');assert(skill(S,'h0','revive',6,6));assert(!r.down);
   assert.strictEqual(r.ap,0);for(const id of L.CL[r.cls].sk)assert(!L.skillOk(S,r,id),id);assert(!L.canStill(S,r),'the End turn question leaves them out');const b=JSON.stringify(S);assert(!skill(S,'h1','step',8,6),'Shadowstep');assert.strictEqual(JSON.stringify(S),b)});
+test('a stunned foe’s card draws no threat area, and it does lose its turn: it stays put and hits nobody',()=>{const S=fight(hall,[['knight',4,8]],[['goblin',5,8]]),h=S.heroes[0],f=S.foes[0];h.hp=h.mhp=900;
+  const T=plain(S);assert(L.threat(T,T.foes[0]).hit.includes(I(4,8)),'unstunned, it threatens the knight');assert(skill(S,'h0','bash',5,8));assert(f.st.stun>0);
+  assert.strictEqual(L.intent(S,f).k,'stun');assert.strictEqual(L.intentTxt(S,f),'Stunned, so it loses its coming turn.');same(L.threat(S,f),{go:[],hit:[]});
+  assert(act(S,{t:'end'}));same(at(f),[5,8]);assert.strictEqual(h.hp,900);assert(!f.st.stun&&L.threat(S,f).hit.includes(I(4,8)),'the stun is over, so the area is back')});
+test('the Bone Warden calls a servant onto the hex of a foe that died earlier that round',()=>{const S=fight(hall,[['knight',3,8]],[['goblin',7,8,{hp:2,st:{poison:2,pd:2}}],['warden',6,8]]),h=S.heroes[0];h.hp=h.mhp=900;
+  const r=[1,2,3,4,5,6,7,8,9].find(r=>{const T=plain(S);T.round=r;return L.intent(T,T.foes[1]).calls>1});assert(r,'a round it calls more than one');S.round=r;
+  assert(act(S,{t:'end'}));assert(S.log.some(l=>l.t==='Goblin succumbs to poison.'),'the goblin dies first');const calls=S.foes.filter(f=>f.kind==='goblin');
+  assert(calls.length>1&&calls.some(f=>f.x===7&&f.y===8),'the dead goblin’s hex is free for a servant: '+JSON.stringify(calls.map(at)));apart(S)});
+test('the log keeps its newest lines: once full, each new line pushes out the oldest, never one in the middle',()=>{const S=fight(hall,[['knight',4,8]],[['goblin',5,8,{hp:900,mhp:900}]]),h=S.heroes[0];h.hp=h.mhp=1e6;let dropped=0;
+  for(let r=0;r<40;r++){const old=[...S.log];assert(act(S,{t:'end'}));const kept=old.filter(e=>S.log.includes(e));dropped+=old.length-kept.length;
+    assert(kept.every((e,i)=>e===old[old.length-kept.length+i]),'what stays is the newest part of the old log');assert(kept.every((e,i)=>e===S.log[i]),'and comes first, in order')}
+  assert(dropped>20,'lines dropped: '+dropped)});
 console.log('PASS: fallen heroes, resting foes, lone heroes, players who leave, giving up, the party room and the End turn question, elites, intents and damage previews');
