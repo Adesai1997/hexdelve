@@ -3,7 +3,7 @@
 // Earlier rounds are rebuilt from HEAD's index.html with `mutate.js gen N SEED`, so this is only valid while index.html is unchanged since d91123f.
 // After a round, add its [N, seed] to ROUNDS. Once index.html changes, the candidates change: start over from seed 1 with an empty ROUNDS.
 const {execFileSync}=require('child_process'),fs=require('fs'),path=require('path'),os=require('os');
-const ROUNDS=[[75,1],[80,2],[90,3],[95,4],[97,5],[102,6],[118,7],[117,8],[150,9],[169,10],[167,11],[180,12],[193,13],[232,14]];
+const ROUNDS=[[75,1],[80,2],[90,3],[95,4],[97,5],[102,6],[118,7],[117,8],[150,9],[169,10],[167,11],[180,12],[193,13],[232,14],[269,15]];
 const M=path.join(__dirname,'mutate.js'),TMP=process.argv[3]||fs.mkdtempSync(path.join(os.tmpdir(),'pick-'));
 const gen=(n,seed)=>{const out=path.join(TMP,'g'+seed+'_'+n);if(!fs.existsSync(path.join(out,'mutants.json')))execFileSync(process.execPath,[M,'gen',String(n),String(seed)],{env:{...process.env,OUT:out}});return JSON.parse(fs.readFileSync(path.join(out,'mutants.json'),'utf8'))};
 const key=m=>m.s+':'+m.e+':'+m.rep,seen=new Set();
