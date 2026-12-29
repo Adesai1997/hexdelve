@@ -27,6 +27,7 @@ test('other texts in a state are cut and cleaned the same way',()=>{const S=plai
   for(const t of[T.bag[0].n,T.bag[0].base,T.heroes[0].eq.trinket.n,T.log[T.log.length-1].t,T.code,...T.heroes[0].items])assert(/^y+$/.test(t)&&t.length<=500,t.length);
   // Names of real items are never cut
   let most=0;for(let s=1;s<20000;s++){const n=L.genItem(L.rng(s*7717),1+s%10,{min:s%4}).n;most=Math.max(most,n.length)}assert(most<80,most)});
+test('the kind of a log line from a party is cut short as well, and a hero’s id there stays whole',()=>{const S=plain(play[0]),id=S.heroes[0].id;S.log.push({t:'a',k:'k'.repeat(50)},{t:'b',k:id});const [a,b]=L.loadState(S).log.slice(-2);assert.strictEqual(a.k,'k'.repeat(9));assert.strictEqual(b.k,id)});
 
 // Everything the page works out from a state without changing it. Returns the texts
 function look(S){const t=[],say=x=>{assert.strictEqual(typeof x,'string');t.push(x)},num=(...a)=>a.forEach(x=>assert(Number.isFinite(x),'shown as a number: '+x));say(S.code);S.log.forEach(l=>say(l.t));
@@ -106,6 +107,7 @@ test('an action made on another floor or in another run is refused, without k or
 test('effects without a place on the map, a text or a colour are dropped on load, good ones stay',()=>{const S=plain(play[0]),ok={x:3,y:4,s:'-2',c:'#fff'};S.fx=[ok,{...ok,x:'3'},{...ok,y:4.5},{...ok,s:7},{...ok,c:7},{x:3,y:4,s:'d'},{}];same(L.loadState(S).fx,[ok])});
 test('loot of a kind the game does not know, or off the map, is refused; good loot loads',()=>{const S=plain(play[0]);S.loot.push({k:'chest',x:3,y:4});assert(L.loadState(S));for(const l of[{k:'gold',x:3,y:4},{k:'chest',x:-1,y:4},{k:'chest',x:W,y:4},{k:'shrine',x:3,y:H},{k:'stairs',x:1.5,y:4},{k:'chest'}]){const x=plain(play[0]);x.loot.push(l);assert.strictEqual(L.loadState(x),null,JSON.stringify(l))}});
 test('a party document that is no object at all loads as nothing, and migrate says so without a throw',()=>{for(const o of[7,.5,0,'g/ABCDE','',true,false,null,undefined,[],[{}]]){assert.strictEqual(L.loadState(o),null,String(o));assert.strictEqual(L.migrate(o),null,String(o))}});
+test('party data of an older run with a hole in its hero list: migrate goes on without a throw, and the page refuses it',()=>{const S=plain(play[0]);S.useed=S.seed+1;S.heroes.push(null);const M=L.migrate(S);assert(M&&M.useed===S.seed);assert.strictEqual(L.loadState(S),null)});
 test('party data with a body between fights: it can neither take gear off nor put it on, and stays a body on 0 HP',()=>{const S=room('mage'),k=S.heroes[1],gem={id:'g1',slot:'armor',base:'Quilted Robe',rar:0,ilvl:1,n:'Quilted Robe',af:[],st:{mhp:4}};
   S.mode='explore';S.foes=[];k.eq.armor=gem;k.mhp+=4;S.bag=[{...gem,id:'g2',slot:'trinket',base:'Copper Ring',n:'Copper Ring'}];const T=L.loadState(plain(S));assert(T&&T.heroes[1].down);const b=plain(T);
   assert(!L.apply(T,'a',{t:'unequip',h:k.id,slot:'armor'}),'take off');assert(!L.apply(T,'a',{t:'equip',h:k.id,id:'g2'}),'put on');same(T,b);assert(T.heroes[1].hp===0&&T.heroes[1].down)});

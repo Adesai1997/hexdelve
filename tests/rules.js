@@ -403,6 +403,8 @@ test('a foe that can get no closer does not step on a rune that brings it no nea
   act(S,{t:'end'});same(at(f),[5,8]);assert.strictEqual(f.hp,60)});
 test('a shaman never mends a foe that died earlier in the round',()=>{const S=fight(yard,[['knight',5,6]],[['goblin',6,6,{hp:3,st:{poison:2,pd:5}}],['shaman',8,6]]);S.heroes[0].hp=S.heroes[0].mhp=900;act(S,{t:'end'});
   assert(S.log.some(l=>l.t==='Goblin succumbs to poison.'));assert(!S.foes.some(f=>f.id==='f0'),'it stays dead');assert(!S.log.some(l=>/ mends /.test(l.t)))});
+test('a shaman mends a foe on its last hit point',()=>{const S=fight(yard,[['knight',5,6]],[['goblin',6,6,{hp:1}],['shaman',8,6]]);S.heroes[0].hp=S.heroes[0].mhp=900;assert.strictEqual(L.intent(S,S.foes[1]).k,'mend');act(S,{t:'end'});
+  assert(S.foes[0].hp>1,'still on 1 HP');assert(S.log.some(l=>l.t==='Goblin shaman mends the goblin.'),S.log.map(l=>l.t).join(' | '))});
 test('poison that leaves a resting foe on 1 HP does not kill it',()=>{const S=fight(hall,[['knight',2,8]],[['goblin',3,8],['goblin',12,8,{awake:false,g:2,hp:4,st:{poison:2,pd:3}}]]);S.heroes[0].hp=S.heroes[0].mhp=900;act(S,{t:'end'});
   const f=S.foes.find(f=>f.id==='f1');assert(f&&f.hp===1,JSON.stringify(f));assert(!S.log.some(l=>/succumbs/.test(l.t)))});
 test('waking other foes on a floor with a vault does not announce the vault',()=>{const S=L.newState('t','p0');L.apply(S,'p0',{t:'add',cls:'knight'});assert(act(S,{t:'start'}));let s=0;do{S.seed=S.lseed=S.useed=++s;L.populate(S)}while(S.vault<0||!S.foes.some(f=>f.g!==S.vault));

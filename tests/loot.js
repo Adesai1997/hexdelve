@@ -18,6 +18,9 @@ test('20,000 items respect slots, caps, affixes and JSON',()=>{const names=new S
     assert.strictEqual(it.af.length,it.rar);assert.strictEqual(new Set(it.af).size,it.af.length);it.af.forEach(a=>assert(L.AF[a]&&it.st[a]>0));
     const ks=Object.keys(it.st);assert(ks.length>0);ks.forEach(k=>assert(KEYS.includes(k)&&Number.isInteger(it.st[k])&&it.st[k]>0&&it.st[k]<=L.ST[k].cap,it.n+' '+k));
     if(it.st.rng)assert(['bow','staff'].includes(it.w))}assert(names.size>1500,'variety '+names.size)});
+test('no item shows more of a stat than a hero can count from gear',()=>{for(let s=0;s<20000;s++){const it=L.genItem(L.rng(s*7+3),1+s%10,{id:'i'+s,min:s%4});for(const k in it.st)if(L.ST[k].all)assert(it.st[k]<=L.ST[k].all,it.n+' '+k)}});
+test('a rare item is named for both its affixes: the first before the base, the second after',()=>{let n=0;for(let s=0;s<4000;s++){const it=L.genItem(L.rng(s*11+5),1+s%10,{id:'i'+s,min:2});if(it.rar!==2)continue;n++;const [a,b]=it.af;
+  assert(L.AF[a].p.some(p=>L.AF[b].s.some(x=>it.n===`${p} ${it.base} ${x}`)),it.n)}assert(n>1000,'rare items '+n)});
 test('odd options still give a valid item',()=>{for(const o of[undefined,null,{slot:'__proto__'},{cls:'nobody'},{min:99},{q:-5},{q:99}]){const it=L.genItem(L.rng(3),NaN,o);assert(L.SLOTS.includes(it.slot)&&it.ilvl===1&&L.RAR[it.rar])}});
 test('common weapons stay near +1 power, deeper floors roll better',()=>{const share=[];for(let f=1;f<=3;f++){let hi=0;for(let s=0;s<6000;s++){const it=L.genItem(L.rng(s*13+f),f);if(it.rar>1)hi++;if(it.w&&!it.rar)assert(it.st.pow<=1+(f>2))}share.push(hi/6000)}console.log('    rare or better by floor:',share.map(x=>(x*100).toFixed(0)+'%').join(', '));assert(share[0]<share[1]&&share[1]<share[2]&&share[0]<.2)});
 test('options: class, slot and lowest rarity',()=>{for(let s=0;s<600;s++){const c=CLS[s%6],it=L.genItem(L.rng(s),2,{cls:c,slot:'weapon',min:2});assert(it.rar>=2&&L.canUse({cls:c},it))}});
@@ -53,6 +56,8 @@ test('crit doubles and is capped, lifesteal heals, poison never weakens, cooldow
   d=duel('knight',{trinket:item('a','trinket',{cdr:1})});d.hit('bash');assert.strictEqual(d.h.cd.bash,2)});
 test('lifesteal heals only from damage dealt: a skill that hurts nobody heals nothing',()=>{for(let i=0;i<40;i++){const d=duel('knight',{trinket:item('a','trinket',{leech:20})});d.h.hp=10;d.S.rc=i;
   assert(L.apply(d.S,'p0',{t:'skill',h:'h0',s:'hold',x:d.h.x,y:d.h.y}));assert.strictEqual(d.h.hp,10,'Hold the line, roll '+i)}});
+test('lifesteal at full health shows no heal and uses up no roll',()=>{for(let i=0;i<20;i++){const a=duel('knight',{trinket:item('a','trinket',{leech:20})}),b=duel('knight',{});a.S.rc=b.S.rc=i;assert(a.hit('strike')&&b.hit('strike'));
+  assert.strictEqual(a.h.hp,a.h.mhp);assert(!a.S.fx.some(f=>f.x===a.h.x&&f.y===a.h.y&&f.s.startsWith('+')),'a heal number over a hero at full health');assert.strictEqual(a.S.rc,b.S.rc,'roll '+i)}});
 test('range gear stretches far attacks only, and the foe is in sight',()=>{let hit=0;for(let seed=1;seed<30;seed++){const S=game(['ranger'],seed),h=S.heroes[0],m=L.mapOf(S);assert.strictEqual(L.skRange(h,L.SK.shot),6);L.wear(h,'weapon',item('a','weapon',{rng:1},{w:'bow'}));assert.strictEqual(L.skRange(h,L.SK.shot),7);assert.strictEqual(L.sight(h),7);assert.strictEqual(L.skRange(h,L.SK.revive),1);assert.strictEqual(L.skRange(h,L.SK.mend),4);
   for(let y=0;y<L.H;y++)for(let x=0;x<W;x++)if(m.t[I(x,y)]&&L.hd(h.x,h.y,x,y)===7){foe(S,x,y);assert.strictEqual(L.validTarget(S,h,'shot',x,y),L.vis(S).has(I(x,y)));if(L.vis(S).has(I(x,y)))hit++;S.foes=[]}}assert(hit>5,'cells at range 7: '+hit)});
 
