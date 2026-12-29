@@ -64,6 +64,8 @@ test('a class upgrade counts once: a second copy in a save, or one already taken
   // In play, odd data can still put a taken class upgrade on offer
   const S=game(['mage','knight'],21,'ab');Object.assign(S.heroes[0],{lvl:3,up:['blaze'],pick:['blaze','tough','power']});refuse(S,'a',{t:'pick',h:'h0',id:'blaze'});refuse(S,'a',{t:'pick',h:'h0',id:'blaze',of:'blaze,tough,power'});
   assert(L.apply(S,'a',{t:'pick',h:'h0',id:'tough'}));same(S.heroes[0].up,['blaze','tough']);assert.strictEqual(L.skOf(S.heroes[0],'fireball').aoe,L.SK.fireball.aoe+1)});
+test('a choice on offer counts as a level on load: one upgrade taken and one on offer is one too many at level 2, and fits at level 3',()=>{const load=lvl=>{const x=plain(game(['mage'],21));Object.assign(x.heroes[0],{lvl,up:['tough'],pick:['tough','power'],due:0});return L.loadState(x).heroes[0]};
+  let h=load(2);same([h.up,h.pick,h.due],[[],[],0]);h=load(3);same([h.up,h.pick,h.due],[['tough'],['tough','power'],0])});
 test('a general upgrade’s text starts with its first stat, capitalised once',()=>{let n=0;for(const u of UPS){if(L.UP[u].cls)continue;const t=L.upTxt(L.mkHero('a','x','knight'),u),s=L.upDiff(L.mkHero('a','x','knight'),u)[0][0];assert(t.startsWith(s[0].toUpperCase()+s.slice(1)+' '),t);n++}assert(n>=5,'general upgrades: '+n)});
 test('a skill upgrade’s two texts name each number it changes in words, and the list of those taken signs it the way it goes: + up, - down',()=>{let n=0;
   for(const u of UPS){const U=L.UP[u];if(!U.sk)continue;const h=L.mkHero('a','x',U.cls),name=L.SK[U.sk].n,diff=L.upDiff(h,u),t=L.upTxt(h,u),g=L.upGain(u);
