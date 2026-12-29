@@ -167,6 +167,9 @@ test('only a member starts a run or takes the party back to the room, and only o
   assert(L.apply(S,'ann',{t:'lobby'}));const c=byName(S,'C1');assert(L.apply(S,'ann',{t:'rm',id:c}));const r=JSON.stringify(S);assert(!L.apply(S,'bob',{t:'lobby'})&&!L.apply(S,'ann',{t:'lobby'}));assert.strictEqual(JSON.stringify(S),r);same(S.log,[{t:'C1 was taken out of the party.',k:c}]);
   // A solo game: its one player goes back too, also only once
   const T=L.newState('solo','solo');T.solo=true;assert(L.apply(T,'solo',{t:'add',cls:'mage'})&&L.apply(T,'solo',{t:'start'}));T.phase='lost';assert(L.apply(T,'solo',{t:'lobby'}));T.log.push({t:'x',k:''});assert(!L.apply(T,'solo',{t:'lobby'}));assert.strictEqual(T.log.length,1)});
+// Start is sent from the party room without k, so a second press that lands once the run has begun finds only the phase in its way
+test('a second press of Start that arrives once the run has begun changes nothing',()=>{const S=room();assert(L.apply(S,'ann',{t:'start'}));
+  for(const phase of['play','won','lost']){S.phase=phase;const b=JSON.stringify(S);for(const u of['ann','bob'])assert(!L.apply(S,u,{t:'start'}),phase+' '+u);assert.strictEqual(JSON.stringify(S),b,phase)}});
 // Elite foes
 const boom={el:'explosive',hp:1,mhp:60,dmg:4},bursts=S=>S.log.filter(l=>/ bursts\.$/.test(l.t)).length;// a blast of 6
 test('each kind of elite does what its card says',()=>{
