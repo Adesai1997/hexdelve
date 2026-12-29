@@ -485,6 +485,8 @@ test('a hero down when a fight begins and lifted in its first round has no AP fo
   assert.strictEqual(r.ap,0);for(const id of L.CL[r.cls].sk)assert(!L.skillOk(S,r,id),id);assert(!L.canStill(S,r),'the End turn question leaves them out');const b=JSON.stringify(S);assert(!skill(S,'h1','step',8,6),'Shadowstep');assert.strictEqual(JSON.stringify(S),b)});
 test('a hero with no AP left can not Revive either, and the body stays down',()=>{const S=fight(hall,[['knight',5,8],['rogue',6,8]],[['goblin',12,8]]),[k,r]=S.heroes;fall(r);k.ap=0;const b=JSON.stringify(S);
   assert(!L.skillOk(S,k,'revive'));assert(!skill(S,'h0','revive',6,8));assert.strictEqual(JSON.stringify(S),b);assert(r.down)});
+test('no skill is free: with no AP left a hero can use none of its class’s skills, even at a target it could hit',()=>{for(const c of Object.keys(L.CL)){const S=fight(yard,[[c,5,6],['knight',6,6]],[['goblin',5,7]]),h=S.heroes[0];S.heroes.forEach(x=>x.hp--);h.ap=0;
+  for(const id of L.CL[c].sk){const t=yard.find(([x,y])=>L.validTarget(S,h,id,x,y));assert(t,c+' '+id+': a target');assert(!L.skillOk(S,h,id),c+' '+id);const b=JSON.stringify(S);assert(!skill(S,'h0',id,...t),c+' '+id);assert.strictEqual(JSON.stringify(S),b)}}});
 test('a stunned foe’s card draws no threat area, and it does lose its turn: it stays put and hits nobody',()=>{const S=fight(hall,[['knight',4,8]],[['goblin',5,8]]),h=S.heroes[0],f=S.foes[0];h.hp=h.mhp=900;
   const T=plain(S);assert(L.threat(T,T.foes[0]).hit.includes(I(4,8)),'unstunned, it threatens the knight');assert(skill(S,'h0','bash',5,8));assert(f.st.stun>0);
   assert.strictEqual(L.intent(S,f).k,'stun');assert.strictEqual(L.intentTxt(S,f),'Stunned, so it loses its coming turn.');same(L.threat(S,f),{go:[],hit:[]});
