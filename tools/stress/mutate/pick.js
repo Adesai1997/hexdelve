@@ -4,7 +4,7 @@
 // After a round, add its [N, seed] to ROUNDS, or [N, seed, cap] when it ran with CAP=cap in the environment (CAP=8 node pick.js 19: with the cap of 4 a seed
 // reaches at most 476 mutants, and from seed 19 on fewer than 80 of those are new). Once index.html changes, the candidates change: start over from seed 1 with an empty ROUNDS.
 const {execFileSync}=require('child_process'),fs=require('fs'),path=require('path'),os=require('os');
-const ROUNDS=[[75,1],[80,2],[90,3],[95,4],[97,5],[102,6],[118,7],[117,8],[150,9],[169,10],[167,11],[180,12],[193,13],[232,14],[269,15],[317,16],[363,17],[451,18],[670,19,8]];
+const ROUNDS=[[75,1],[80,2],[90,3],[95,4],[97,5],[102,6],[118,7],[117,8],[150,9],[169,10],[167,11],[180,12],[193,13],[232,14],[269,15],[317,16],[363,17],[451,18],[670,19,8],[758,20,8]];
 const M=path.join(__dirname,'mutate.js'),TMP=process.argv[3]||fs.mkdtempSync(path.join(os.tmpdir(),'pick-'));
 const gen=(n,seed,cap=4)=>{const out=path.join(TMP,'g'+seed+'_'+n+(cap===4?'':'_c'+cap));if(!fs.existsSync(path.join(out,'mutants.json')))execFileSync(process.execPath,[M,'gen',String(n),String(seed)],{env:{...process.env,OUT:out,CAP:String(cap)}});return JSON.parse(fs.readFileSync(path.join(out,'mutants.json'),'utf8'))};
 const key=m=>m.s+':'+m.e+':'+m.rep,seen=new Set();
