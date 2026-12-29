@@ -384,6 +384,8 @@ test('a hero lifted in the round they lay down in waits for the next round to ac
   assert(act(S,{t:'move',h:'h0',x:6,y:6}));assert(r.down);assert(skill(S,'h1','revive',6,6));assert(!r.down);same(at(r),[6,6]);b=JSON.stringify(S);assert(!skill(S,'h0','stab',...g),'no AP left');assert.strictEqual(JSON.stringify(S),b)});
 test('Backstab’s flank bonus needs another hero next to the foe, not two hexes off',()=>{const hit=(x,y)=>{const S=fight(yard,[['rogue',5,6],['knight',x,y]],[['goblin',6,6]]);assert(skill(S,'h0','stab',6,6));return 60-S.foes[0].hp};
   assert(L.hd(7,6,6,6)===1&&L.hd(8,6,6,6)===2);assert.strictEqual(hit(7,6),hit(12,9)+L.skOf(L.mkHero('a','x','rogue'),'stab').flank);assert.strictEqual(hit(8,6),hit(12,9))});
+test('a flanking blow shows “flank” on the foe, a blow without the bonus does not',()=>{const shown=(x,y)=>{const S=fight(yard,[['rogue',5,6],['knight',x,y]],[['goblin',6,6]]);assert(skill(S,'h0','stab',6,6));return S.fx.filter(f=>f.s==='flank').map(f=>[f.x,f.y])};
+  same(shown(7,6),[[6,6]]);same(shown(12,9),[])});
 test('once the Warden falls, the foes left standing never get another turn',()=>{const S=fight(hall,[['knight',5,8],['mage',3,8]],[['warden',6,8,{hp:1}],['goblin',7,8]]);assert(skill(S,'h0','strike',6,8));same([S.phase,S.mode],['won','combat']);
   const b=JSON.stringify(S);assert(!act(S,{t:'end'}));assert.strictEqual(JSON.stringify(S),b)});
 test('the stairs are one hex: a hero in their row or column but off them is refused',()=>{for(const [x,y] of[[5,8],[9,6]]){const S=fight(yard,[['knight',x,y]]);S.mode='explore';S.foes=[];S.loot=[{k:'stairs',x:9,y:8}];const was=JSON.stringify(S);
@@ -437,6 +439,9 @@ test('when poison fells the last hero the run is over before any foe has its tur
   assert.strictEqual(L.intent(S,f).k,'none');act(S,{t:'end'});assert.strictEqual(S.phase,'lost');assert.strictEqual(f.hp,2,'its own poison did not run')});
 test('a player who has ended their turn uses no skill that round either, while the others still can',()=>{const S=fight(yard,[['knight',5,6],['mage',5,7]],[['goblin',6,6]]);S.heroes[1].owner='p1';assert(act(S,{t:'end'}));const b=JSON.stringify(S);
   assert(!skill(S,'h0','strike',6,6));assert.strictEqual(JSON.stringify(S),b);assert(L.apply(S,'p1',{t:'skill',h:'h1',s:'bolt',x:6,y:6}))});
+test('a hero can not use another class’s skill, and the try changes nothing',()=>{const S=fight(yard,[['knight',5,6]],[['goblin',6,6]]),h=S.heroes[0];h.ap=9;const b=JSON.stringify(S);let n=0;
+  for(const c in L.CL)for(const id of L.CL[c].sk)if(!L.CL[h.cls].sk.includes(id)){n++;for(const [x,y] of[[6,6],[5,6],[7,7]])assert(!skill(S,'h0',id,x,y),id+' at '+x+','+y)}
+  assert(n>10,'skills tried: '+n);assert.strictEqual(JSON.stringify(S),b)});
 test('Prayer is worth asking about for a wounded ally at the very edge of its area, and heals them there',()=>{const S=fight(row(8,2,24),[['cleric',3,8],['knight',4,8]],[['goblin',24,8]]),[c,k]=S.heroes,a=L.skOf(c,'prayer').aoe;k.x=3+a;k.hp=10;
   assert.strictEqual(L.hd(c.x,c.y,k.x,k.y),a);assert(L.useful(S,c,'prayer'));assert(skill(S,'h0','prayer',3,8));assert(k.hp>10,'healed: '+k.hp)});
 test('a hero felled by the blast of the foe they struck stays down, however big the blow and its lifesteal',()=>{const S=fight(hall,[['knight',5,8],['mage',2,8]],[['goblin',6,8,{...boom,hp:100,mhp:100}],['goblin',12,8]]),k=S.heroes[0];Object.assign(k,{hp:1,pow:200});
@@ -478,6 +483,8 @@ test('a hero down when a fight begins and lifted in its first round has no AP fo
   const S=fight(yard,[['knight',4,6],['rogue',6,6]],[['goblin',10,6,{awake:false}]]),r=S.heroes[1];S.mode='explore';fall(r);
   assert(act(S,{t:'move',h:'h0',x:5,y:6}));assert.strictEqual(S.mode,'combat');assert(skill(S,'h0','revive',6,6));assert(!r.down);
   assert.strictEqual(r.ap,0);for(const id of L.CL[r.cls].sk)assert(!L.skillOk(S,r,id),id);assert(!L.canStill(S,r),'the End turn question leaves them out');const b=JSON.stringify(S);assert(!skill(S,'h1','step',8,6),'Shadowstep');assert.strictEqual(JSON.stringify(S),b)});
+test('a hero with no AP left can not Revive either, and the body stays down',()=>{const S=fight(hall,[['knight',5,8],['rogue',6,8]],[['goblin',12,8]]),[k,r]=S.heroes;fall(r);k.ap=0;const b=JSON.stringify(S);
+  assert(!L.skillOk(S,k,'revive'));assert(!skill(S,'h0','revive',6,8));assert.strictEqual(JSON.stringify(S),b);assert(r.down)});
 test('a stunned foe’s card draws no threat area, and it does lose its turn: it stays put and hits nobody',()=>{const S=fight(hall,[['knight',4,8]],[['goblin',5,8]]),h=S.heroes[0],f=S.foes[0];h.hp=h.mhp=900;
   const T=plain(S);assert(L.threat(T,T.foes[0]).hit.includes(I(4,8)),'unstunned, it threatens the knight');assert(skill(S,'h0','bash',5,8));assert(f.st.stun>0);
   assert.strictEqual(L.intent(S,f).k,'stun');assert.strictEqual(L.intentTxt(S,f),'Stunned, so it loses its coming turn.');same(L.threat(S,f),{go:[],hit:[]});
