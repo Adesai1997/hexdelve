@@ -14,7 +14,8 @@ const fs=require('fs'),path=require('path'),{spawn,execFileSync}=require('child_
 const ROOT=path.resolve(__dirname,'..','..','..'),OUT=process.env.OUT||path.join(__dirname,'out');
 const SUITES=(process.env.SUITES||'saves,loot,upgrades,floors,odd,rules').split(',');
 const LIMIT={saves:40,loot:40,upgrades:50,floors:60,odd:120,rules:200};// seconds a suite may take on a mutant (about three times its time on two busy cores); over it counts as killed
-const CAP=4;
+// at most CAP mutants a function per gen; CAP=n in the environment raises it (pick.js does for rounds from 19 on, once a cap of 4 gave fewer than 80 new)
+const CAP=+process.env.CAP||4;
 const head=()=>execFileSync('git',['-C',ROOT,'show','HEAD:index.html'],{encoding:'utf8',maxBuffer:1<<26});
 
 // ---- weights by the name of the definition a line belongs to
