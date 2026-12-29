@@ -137,3 +137,6 @@ No defect was found that night, and no new proposal. Five more mutation samples 
 
 ## Found on the night of 2026-12-27 (proposals, not asked for by Alan)
 No defect was found that night, and no new proposal. Six more mutation samples (rounds 13 to 18) closed 30 test gaps with 28 tests (no rule changed). For information only: nothing a player would notice.
+
+## Found on the night of 2026-12-28 (proposals, not asked for by Alan)
+No defect was found that night, and no new proposal. Six and a bit more mutation samples (rounds 19 to 24, and 69 mutants of round 25) closed 24 test gaps with 24 tests (no rule changed). For information only: nothing a player would notice. Two of the tests hold that a hero with no AP left can use no skill, so a skill made to cost 0 AP would now fail them (see NOTES).
