@@ -485,4 +485,7 @@ test('an area skill that fells an explosive foe with exactly its last hit point:
   for(const swap of[false,true]){const fs=[['goblin',7,8,{el:'explosive',dmg:6}],['brute',8,8,{hp:25}]],S=fight(row(8,2,14),[['mage',3,8]],swap?fs.reverse():fs),h=S.heroes[0],e=S.foes.find(f=>f.el),b=S.foes.find(f=>f.kind==='brute');
     e.hp=e.mhp=L.preview(S,h,'fireball',e,[7,8]).d;const p=L.preview(S,h,'fireball',b,[7,8]),say=L.previewTxt(S,h,'fireball',b,[7,8]),real=loss(S,'fireball',[7,8])[S.foes.indexOf(b)];
     assert(p.b>0&&/with a burst/.test(say),say);assert.strictEqual(Math.min(p.d,b.hp),real,say);assert.strictEqual(p.kills==='yes',real>=b.hp,say)}});
+test('a round is never called for silence when no action has a time yet, as in an older party save',()=>{const IDLE=120000,S=fight(yard,[['knight',5,6],['mage',5,7]],[['goblin',12,9]]);S.heroes[1].owner='p1';fall(S.heroes[0]);S.at=0;const b=JSON.stringify(S);
+  assert(!act(S,{t:'force',now:IDLE*9}));assert.strictEqual(JSON.stringify(S),b);S.at=1;assert(act(S,{t:'force',now:IDLE*9}),'with a time it is')});
+test('aiming a skill that does not exist finds no hex',()=>{const S=fight(row(8,2,14),[['mage',2,8]],[['goblin',6,8]]);assert.strictEqual(L.aimAt(S,S.heroes[0],'nope',S.foes[0]),null)});
 console.log('PASS: fallen heroes, resting foes, lone heroes, players who leave, giving up, the party room and the End turn question, elites, intents and damage previews');

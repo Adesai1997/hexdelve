@@ -123,4 +123,5 @@ test('party data with a foe armored past any blow: a hit still takes at least 1 
 test('party data with more heroes than a party room takes is refused, in the room and in a run',()=>{const S=L.newState('t','a');let n=0;while(n<50&&L.apply(S,'a',{t:'add',cls:Object.keys(L.CL)[n%Object.keys(L.CL).length],name:'x'+n}))n++;assert(n>1&&n<50,'the room stops at '+n);
   const more=X=>{const x=plain(X);x.heroes.push({...x.heroes[0],id:'more'});return x};assert(L.loadState(plain(S)),'a full room loads');assert.strictEqual(L.loadState(more(S)),null,'one more in the room');
   assert(L.apply(S,'a',{t:'start'}));assert(L.loadState(plain(S)),'a full party’s run loads');assert.strictEqual(L.loadState(more(S)),null,'one more in the run')});
+test('a stun of more than one turn says how many it takes',()=>{for(const n of[2,3])assert.strictEqual(L.effects({st:{stun:n}})[0],`Stunned: loses its next ${n} turns.`)});
 console.log('PASS: odd data and texts');
