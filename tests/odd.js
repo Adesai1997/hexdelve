@@ -130,4 +130,5 @@ test('party data with more heroes than a party room takes is refused, in the roo
   const more=X=>{const x=plain(X);x.heroes.push({...x.heroes[0],id:'more'});return x};assert(L.loadState(plain(S)),'a full room loads');assert.strictEqual(L.loadState(more(S)),null,'one more in the room');
   assert(L.apply(S,'a',{t:'start'}));assert(L.loadState(plain(S)),'a full party’s run loads');assert.strictEqual(L.loadState(more(S)),null,'one more in the run')});
 test('a stun of more than one turn says how many it takes',()=>{for(const n of[2,3])assert.strictEqual(L.effects({st:{stun:n}})[0],`Stunned: loses its next ${n} turns.`)});
+test('a hero whose gear is null in party data loads with empty slots',()=>{for(const X of[lobby,play[0]]){const S=plain(X);S.heroes[0].eq=null;const T=L.loadState(S);assert(T,'loads');same(T.heroes[0].eq,Object.fromEntries(L.SLOTS.map(s=>[s,null])))}});
 console.log('PASS: odd data and texts');
