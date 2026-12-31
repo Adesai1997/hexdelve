@@ -750,10 +750,18 @@ async def adrift(*pgs):
             await pg.keyboard.press('Escape'); x,y,_=await pg.evaluate(CENTRE,[f['x'],f['y']]); await settle(pg); await (pg.touchscreen.tap(x,y) if touch else pg.mouse.click(x,y)); await settle(pg)
             if not touch: await pg.mouse.move(5,5); await settle(pg)
             assert await pg.locator(f'#foe.pin[data-f="{f["id"]}"]').is_visible(),f"no card of foe {f['id']} to scroll under at {size}"; await sweep(f,f'at {size}')
-        if touch and size=='375x667':# the page scrolled until the map is off the screen: no strip of the pinned card stays behind to take taps, and it is back with the map
+        if touch and size in('375x667','568x320'):# the page scrolled until the map is off the screen: no strip of the pinned card stays behind to take taps, and it is back with the map
             await pg.evaluate("()=>scrollTo(0,document.documentElement.scrollHeight)"); await settle(pg); r=await pg.evaluate("()=>{const c=document.querySelector('#foe'),m=document.querySelector('#mapw').getBoundingClientRect(),q=c.getBoundingClientRect(),e=document.elementFromPoint(q.left+q.width/2,Math.max(1,q.top+q.height/2));return{gone:m.bottom<=0,vis:getComputedStyle(c).visibility,hit:!!e&&c.contains(e)}}")
             assert r['gone'],f'the page does not scroll the map off the screen at {size}: {r}'; assert r['vis']=='hidden' and not r['hit'],f'a strip of the card stays on the page with the map out of sight: {r}'
             await pg.evaluate("()=>scrollTo(0,0)"); await settle(pg); assert await pg.locator('#foe.pin').is_visible(),'the card is back with the map'
+            # the same with the focus on the card's close button, for each foe, upright (card above or below it) and sideways (card beside it, held at the top before 2026-12-30): the card keeps the focus but goes off the screen with the map, so no strip of it lies over the page (End turn)
+            for e in S['foes']:
+                await pg.keyboard.press('Escape'); x,y,_=await pg.evaluate(CENTRE,[e['x'],e['y']]); await settle(pg); await pg.touchscreen.tap(x,y); await settle(pg); assert await pg.locator(f'#foe.pin[data-f="{e["id"]}"]').is_visible(),f"no card of foe {e['id']} to focus at {size}"
+                await pg.focus('#foex'); assert await pg.evaluate("()=>document.activeElement&&document.activeElement.id")=='foex',f"the close button of foe {e['id']}'s card does not take the focus at {size}"
+                await pg.evaluate("()=>scrollTo(0,document.documentElement.scrollHeight)"); await settle(pg); r=await pg.evaluate("()=>{const c=document.querySelector('#foe'),m=document.querySelector('#mapw').getBoundingClientRect(),q=c.getBoundingClientRect(),e=document.elementFromPoint(q.left+q.width/2,15);return{gone:m.bottom<=0,card:[q.left,q.top,q.right,q.bottom].map(Math.round),h:innerHeight,vis:getComputedStyle(c).visibility,hit:!!e&&c.contains(e),fk:document.activeElement&&document.activeElement.id}}")
+                assert r['gone'],f'the page does not scroll the map off the screen at {size}: {r}'; assert (r['card'][3]<=0 or r['card'][1]>=r['h'] or r['vis']=='hidden') and not r['hit'],f"a strip of foe {e['id']}'s focused card stays on the page with the map out of sight at {size}: {r}"; assert r['fk']=='foex',f"foe {e['id']}'s card lost the focus when the map went off the screen at {size}: {r}"
+                await pg.evaluate("()=>scrollTo(0,0)"); await settle(pg); assert await pg.locator('#foe.pin').is_visible(),f"foe {e['id']}'s focused card is not back with the map at {size}"
+            await pg.evaluate("()=>document.activeElement.blur()")
         if size=='568x320':# turned upright with the card open: the map goes to the picked hero, far from this foe
             await pg.set_viewport_size({'width':320,'height':568}); await settle(pg); await sweep(f,f'once turned from {size}',True)
     assert all(out.values()),f'the foe never left the box on every side, so not all was checked: {out}'
