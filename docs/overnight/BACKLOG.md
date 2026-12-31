@@ -143,3 +143,7 @@ No defect was found that night, and no new proposal. Six and a bit more mutation
 
 ## Found on the night of 2026-12-29 (proposals, not asked for by Alan)
 No defect was found that night, and no new proposal. The last three mutation samples (round 25 in full, rounds 26 and 27) closed 2 test gaps with 2 tests (no rule changed), and finished the sample: every one of the 2135 small faults the tool can plant in the rules has now been tried. For information only: nothing a player would notice. Every item a night may take without Alan's word is done.
+
+## Found on the night of 2026-12-30 (proposals, not asked for by Alan)
+One clear defect found that night was fixed at once (0e79a59: a foe card holding the keyboard focus left a strip over End turn once the map was scrolled off the screen). This one is a layout choice: wait for Alan's word.
+83. On a phone, a chest opened in a fight puts its panel over the bottom of the screen. Pressing End turn with AP left then asks "End turn anyway?", and its buttons can fall under the chest panel (seen at 320x568). Close is on the panel and the page scrolls, so nobody is stuck. Scroll the question above the panel, close the panel when End turn is pressed, or leave it? Goes with 48 and 64.
