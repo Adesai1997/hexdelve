@@ -268,7 +268,11 @@ class Run:
                 s.pg.mouse.move(p['x'],p['y']); s.ff(200); s.st['hovers']+=1; o=s.check(False,'hover a foe')
                 if not o['card'] or f['kind'] not in json.dumps(o['card']).lower() and False: s.fail('card: hovering a foe in sight shows no card',dict(foe=f))
                 if r<3*P: s.pg.mouse.move(3,3); s.ff(200); return
-            s.tap(p['x'],p['y']); o=s.check(False,'pin a foe'); s.st['cards']+=1
+            was=s.ui()['pinned']==f['id']; s.tap(p['x'],p['y']); o=s.check(False,'pin a foe'); s.st['cards']+=1
+            # A tap on the foe that is pinned already unpins it (hit() toggles the pin), and the next tap pins it again (2026-12-31)
+            if was:
+                if s.ui()['pinned'] is not None: s.fail('card: a tap on the pinned foe does not unpin it',dict(foe=f,ui=s.ui())); return
+                s.tap(p['x'],p['y']); s.check(False,'pin a foe again')
             if s.ui()['pinned']!=f['id']: s.fail('card: a tap on a foe in sight does not pin it',dict(foe=f,ui=s.ui()))
             if stay: s.st['pins']+=1; s.log.append('pin')
             else: s.close_card(); s.ff(200);
