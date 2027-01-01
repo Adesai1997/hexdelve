@@ -171,7 +171,10 @@ def session(br,spec,events=None,n=500,deadline=None,quiet=False):
                 f1=page.evaluate(FOCUS)
                 if f0 and f0==f1 and page.evaluate("()=>document.querySelectorAll('button:not([disabled]),input,summary,[tabindex=\"0\"]').length")>2:
                     page.keyboard.press('Tab'); f2=page.evaluate(FOCUS); page.keyboard.press('Tab'); f3=page.evaluate(FOCUS)
-                    if f2==f0 and f3==f0: F.append('focus: Tab does not leave '+f0)
+                    # Past the page's last tab stop Chromium hands the focus to the browser and wraps; headless Firefox keeps it where it is (2026-12-31). So only a trap that also holds Shift+Tab is flagged; the page blocks neither key
+                    if f2==f0 and f3==f0:
+                        page.keyboard.press('Shift+Tab')
+                        if page.evaluate(FOCUS)==f0: F.append('focus: Tab does not leave '+f0)
             if o['ph']=='play': st['runs'].add((o['cr'],o['seed'])); st['floor']=max(st['floor'],o['fl'])
             if o['ph']!=last:
                 if o['ph']=='won': st['won']+=1
