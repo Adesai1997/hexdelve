@@ -44,7 +44,8 @@ python3 tools/stress/monkey/card.py                               # where the fo
 Seeded taps, clicks, keys, held keys, scrolls, resizes, flips, reloads and typed names at 1280x860, 375x667 and 844x390, starting from a fresh party or from prepared saves (a fight, a chest, a level-up, the boss, nearly won, nearly lost; `gen.js` makes them from the page's rules). After every event: page errors, the state against `okState` and `loadState`, the stored run against memory, units and limits, focus on something hidden, a screen with no way on, sideways scroll, `undefined` or `NaN` in any text, growth of nodes and listeners.
 
 Reading it: one JSON line a session (`ev` inputs, `floor`, `scr` screens seen, `fail`) and a `TOTAL` line with `fails`, the session numbers that failed. `fail` starts with the kind: `hscroll:`, `stuck:`, `save:`, `focus:` and so on.
-A session number alone names its size, start and seed, so `run 23 1 500 5` plays session 23 again. `replay` prints the step and the failure each time: `3 None` means all 3 events passed. `foe-card.min.json` is the night's find, reduced: it passes on the current page and fails on the one before the fix:
+A session number alone names its size, start and seed, so `run 23 1 500 5` plays session 23 again. `replay` prints the step and the failure each time: `3 None` means all 3 events passed. A `focus: Tab does not leave` flag needs Shift+Tab to be held too: at the page's last tab stop headless Firefox keeps the focus where Chromium wraps (2026-12-31).
+`foe-card.min.json` is the night's find, reduced: it passes on the current page and fails on the one before the fix:
 `git show 517ad8a:index.html > tools/stress/monkey/out/old.html; PAGE=tools/stress/monkey/out/old.html python3 tools/stress/monkey/monkey.py replay tools/stress/monkey/foe-card.min.json`
 
 ## deep/ : whole solo runs by real input
@@ -59,7 +60,7 @@ python3 tools/stress/deep/poison.py                                   # what a p
 The repo's bot picks each action and the harness carries it out as a player would: taps or clicks on hexes and buttons, or keys alone, from the party room to the boss, the end screen and a new run. On the side it reloads, turns the phone, opens and pins foe cards and lets a monkey loose for a few inputs. After every action the page's state must equal the rules played on a copy, and the floor, the party rows, the hero card, the foe card and the log must say what the state holds. Foe cards are held against the round that follows.
 
 Reading it: the `RESULT` line has `res` (won, lost, unfinished when the time ran out), `deep` (the deepest floor), `fails` and `notes`. A fail starts with its kind (`state:`, `intent:`, `card:`, `show:`, `stuck:`, `reload:`, `flow:`) and is kept in `out/fail-<name>-<n>.json` with the last inputs (`trace`), the state before (`pre`) and the action. A note (`carry: ...`, `covered: ...`) says the harness could not press something; it is a defect only if a player could not either.
-Replaying: the same command plays the same run (the page's clock is held). There is no reducer: add the number of actions after the seconds to stop just after the failing step (the `step` in the failure file). `LAPSE=0.5` makes the bot blunder, so runs are lost and that end screen is played too.
+Replaying: the same command plays the same run (the page's clock is held) on an idle machine; under load a run can take another path, as `hexpt` waits in real time. There is no reducer: add the number of actions after the seconds to stop just after the failing step (the `step` in the failure file). `LAPSE=0.5` makes the bot blunder, so runs are lost and that end screen is played too.
 
 ## rules/ : the rules alone, in node
 
