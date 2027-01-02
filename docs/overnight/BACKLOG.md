@@ -150,3 +150,6 @@ One clear defect found that night was fixed at once (0e79a59: a foe card holding
 
 ## Found on the night of 2026-12-31 (proposals, not asked for by Alan)
 No defect was found that night, and no new proposal. The hunts used fresh dice: 5000 fuzzed fights, 2650 checked bot runs, the monkey in Chrome's engine and, for the first time on a long hunt, in Firefox, 8 whole runs by real input and 12 online co-op runs on the mock store. Two test tools had blind spots, fixed in the tools only (the page did not change): Firefox keeps the keyboard focus on the page's last button when Tab is pressed, and a second tap on a pinned foe card unpins it. For information only: nothing a player would notice.
+
+## Found on the night of 2027-01-01 (proposals, not asked for by Alan)
+No defect was found that night, and no new proposal. The hunts used fresh dice: 4153 fuzzed fights, 2650 checked bot runs, the monkey in Chrome's engine and in WebKit (Safari's engine), 8 whole runs by real input and 12 online co-op runs on the mock store. One co-op run showed the known late-write case of item 74(c) once; it did not come back on reruns. For information only: nothing a player would notice.
