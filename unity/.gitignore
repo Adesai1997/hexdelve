@@ -1,0 +1,14 @@
+# .NET builds of the rules outside Unity
+RulesTests/bin/
+RulesTests/obj/
+RulesStandard/bin/
+RulesStandard/obj/
+# Unity, once a project lives here
+/Library/
+/Temp/
+/Logs/
+/UserSettings/
+/obj/
+/Build/
+/Builds/
+*.csproj.user
